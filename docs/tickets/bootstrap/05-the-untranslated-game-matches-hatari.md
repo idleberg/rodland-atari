@@ -1,6 +1,6 @@
 # 05: The untranslated game matches Hatari with no input
 
-Status: ready-for-agent
+Status: done
 
 **What to build:** The hybrid dev build runs the whole original on Musashi, with nothing translated, and passes parity against Hatari for everything the game shows by itself. **Nothing is translated before this and ticket 06 pass**, because every later slice trusts them.
 
@@ -30,7 +30,52 @@ Status: ready-for-agent
 
 **Blocked by:** 04 (Hatari reference runs).
 
-- [ ] Parity passes from frame 1 on a run without input that's long enough for the game to show everything it has and start over.
-- [ ] A byte changed on purpose in the port's memory makes parity fail on the next settled frame, with the right name.
-- [ ] The number of settled frames is reported, and there's no long stretch without one.
-- [ ] `mise run test` runs parity on one short run, and skips it without the disk image or the reference.
+- [x] Parity passes from frame 1 on a run without input that's long enough for the game to show everything it has and start over.
+- [x] A byte changed on purpose in the port's memory makes parity fail on the next settled frame, with the right name.
+- [x] The number of settled frames is reported, and there's no long stretch without one.
+- [x] `mise run test` runs parity on one short run, and skips it without the disk image or the reference.
+
+## Comments
+
+**2026-12-30, implementation:** Parity passes on all three runs, from frame 1 to the end. The third is ticket 04's one-player game, which belongs to ticket 06 but already matches.
+
+| Run | Frames | Settled | Longest stretch without one |
+| --- | --- | --- | --- |
+| `attract-loop`, no input | 18,300 | 13,434 | 77, up to frame 1,523 |
+| `attract`, no input | 3,000 | 2,336 | 77, up to frame 1,523 |
+| `one-player` | 3,000 | 2,228 | 66, up to frame 706 |
+
+- The attract mode starts over at frame 14,794, so `attract-loop` goes on through the first demo's second showing. Parity on it takes about 23 seconds.
+- Every VBL, byte from the keyboard controller and end of a load was found where the trace has it. `parity` counts the ones that aren't.
+- `parity --poke 125 31C4` changes a byte on a frame that isn't settled, and the report is `frame 135: $0031C4, BonusPaths+$0 differs`. `mise run test` checks that, and parity on `attract`. It skips both without the disk image or the reference.
+- `parity` also fails when the reference ends before the log does, or when no frame in it was settled.
+
+**The parity mask**, and why each part is in it:
+
+- **What's below each task's stack pointer**, and below `MainLoop`'s. Nothing reads it again. During a load that includes all that `DiskIo` has on the stack, because the port doesn't run it.
+- **What ended tasks left on their stacks**, as in the Amiga port's ADR 0011. An interrupt pushes the registers of that moment there, and later the block is used for something else that doesn't clear it. Each byte is masked only while the port still has the value from when the task ended.
+- **`$13842`–`$13859`**, the registers that `TimerBInt` saves. The trace doesn't have Timer B, so it lands where the port's clock has it.
+- **`$13882`–`$13891`**, the same for `KeyboardInt`. The trace has only its PC and stack pointer, and in a loop, another turn looks the same.
+- **During a load only:** the buffer it reads into, `$43E` (set while `DiskIo` works) and `$FA1A` (the track that the head is on).
+
+Two things aren't masked but copied from the reference: `$0`–`$7`, because the game reads the system ROM's long there, and D0–A6 at frame 1, which the disk's loader left.
+
+**A frame counts as settled** when its VBL found the original in the scheduler, in the waits, in `MainLoop` or in `DiskIo`. So does one at the `rts` that ends a step of `TaskHud`: it holds the VBL back while it draws, so the VBL often comes right there.
+
+**A load's rate outside parity** is measured from 21 loads in 5,500 frames of the attract mode in Hatari:
+
+- 160,425 cycles a sector: the disk turns 5 times a second and has 10 sectors on a track.
+- 6 frames before the first sector, for the head to get there.
+- 16,000,000 cycles when bit 15 of D3 is set, for a wait at `$FA14`.
+- A motor that has stopped takes about 60 frames more to get to speed. That isn't modelled, so such a load is too short.
+
+On its own clock, the port goes through the whole attract mode too, and starts over at frame 14,383.
+
+For ticket 06:
+
+- **Each instruction is already rounded up to 4 cycles.** Without that, the clock was too far off to find the trace's VBLs.
+- **"Not found" isn't a model miss.** `parity` looks for each event around the trace's time, and counts it only if the original never gets to that place. Where the port's own clock would have put it isn't reported yet.
+- A VBL is matched by all the registers and by what's live on the tasks' stacks, because a PC and a stack pointer are the same on every turn of a loop.
+- The game waits until the keyboard controller can take a byte, and the first frames only match with that wait in the port.
+
+The tests pass on macOS and in a Linux container. The new code hasn't been built on Windows yet.

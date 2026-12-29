@@ -58,6 +58,8 @@ These need [Hatari](https://www.hatari-emu.org), on macOS or Linux, and the disk
 - `mise run record <run>` does the same and writes an input log to `tests/fixtures/<run>.log` when you close the window. Leave the mouse and the keys alone until the game is there, or it stops and asks you to start again.
 - `mise run capture <run> [last frame]` plays that log into Hatari without a window, at about 90 frames a second, and writes the reference to `work/ref/<run>/`. If the replay isn't what was recorded, it says where they part.
 
+Then `mise run parity [run]` replays the log on the port, compares its memory with the reference and names the first difference. Without a run, it does every one that has a reference. It needs the disk image but not Hatari.
+
 A log can also be written by hand. [tools/capture.c](tools/capture.c) describes the format of the log and of the reference. The disk image itself is never written to: each run gets a copy in `work/hatari/<run>/`.
 
 ### More

@@ -77,9 +77,11 @@ const uint8_t *ref_next(ref_reader *r)
         if (st != MZ_OK && (st != MZ_STREAM_END || r->z.avail_out))
             return NULL;
     }
-    for (size_t i = 0; i < r->size; i++)
-        r->frame[i] ^= r->delta[i];
-    return r->frame;
+    uint8_t *frame = r->frame;
+    const uint8_t *delta = r->delta;
+    for (size_t i = 0, size = r->size; i < size; i++) /* off r, or it isn't vectorised */
+        frame[i] ^= delta[i];
+    return frame;
 }
 
 void ref_close(ref_reader *r)

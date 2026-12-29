@@ -98,6 +98,13 @@ target_link_libraries(ref PRIVATE miniz)
 add_executable(pack tools/pack.c)
 target_link_libraries(pack PRIVATE ref)
 
+# The hybrid dev build (ADR 0005) and the parity runner. Never shipped.
+add_library(hybrid STATIC src/hybrid.c src/timing.c)
+target_include_directories(hybrid PUBLIC src)
+target_link_libraries(hybrid PUBLIC disk musashi)
+add_executable(parity tools/parity.c)
+target_link_libraries(parity PRIVATE hybrid ref)
+
 # Hatari runs (mise.toml), on macOS and Linux only.
 if(NOT WIN32)
   add_executable(capture tools/capture.c)
@@ -143,3 +150,17 @@ if(NOT WIN32)
   file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_capture_files)
   add_test(NAME capture COMMAND test_capture WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/test_capture_files)
 endif()
+add_executable(test_hybrid tests/test_hybrid.c)
+target_link_libraries(test_hybrid PRIVATE hybrid)
+add_test(NAME hybrid COMMAND test_hybrid)
+add_test(NAME hybrid_data COMMAND test_hybrid data)
+# The game against a reference (ADR 0007), over 3,000 frames. The second one changes a byte at a
+# frame that isn't settled, and wants it named at the next that is. 77: no disk image or no
+# reference, as in CI (ADR 0002)
+add_test(NAME parity COMMAND parity tests/fixtures/attract.log work/ref/attract
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME parity_poke COMMAND parity --poke 125 31C4 tests/fixtures/attract.log work/ref/attract
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(hybrid_data parity parity_poke PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(parity_poke PROPERTIES
+  PASS_REGULAR_EXPRESSION "frame 135: \\$0031C4, BonusPaths\\+\\$0 differs")

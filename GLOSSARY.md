@@ -103,7 +103,7 @@ Memory left out of a parity compare because the port can't match it, such as the
 _Avoid_: ignore list, exclusions
 
 **Settled frame**:
-A frame whose VBL found the original between two task steps, in the scheduler, and not in the middle of a computation. Only settled frames are compared for parity.
+A frame whose VBL found the original between two task steps or waiting for a load, and not in the middle of a computation. Only settled frames are compared for parity.
 _Avoid_: stable frame, clean frame
 
 **Sync**:
