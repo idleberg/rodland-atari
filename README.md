@@ -1,8 +1,8 @@
 # Rod-Land
 
-A native port of the Atari ST version of *Rod-Land* to macOS, Windows and Linux. The game code is translated to C, routine by routine, from the original 68000 program, and it will run on SDL3.
+A native port of the Atari ST version of *Rod-Land* to macOS, Windows and Linux. The game code is translated to C, routine by routine, from the original 68000 program, and it runs on SDL3.
 
-There's nothing to build or play yet. [docs/tickets/](docs/tickets/) has what's next.
+There's nothing to play yet: so far the port only opens an empty window. [docs/tickets/](docs/tickets/) has what's next.
 
 > [!NOTE]
 > This is an unofficial fan project. It isn't affiliated with or endorsed by Jaleco or any other rights holder of *Rod-Land*, and it doesn't include any game data.
@@ -11,7 +11,34 @@ There's nothing to build or play yet. [docs/tickets/](docs/tickets/) has what's 
 
 The port needs the game's disk image, an `.stx` file, and will read all graphics, sound and levels from it.
 
-## More
+## Building
+
+You need [mise](https://mise.jdx.dev) and a C and C++ compiler. mise provides CMake and Ninja, and SDL3 is downloaded during the build. On Linux, SDL3 also needs the development packages that [ci.yml](.github/workflows/ci.yml) installs.
+
+```sh
+mise run build   # builds build/Rod-Land.app on macOS, build/rodland elsewhere
+mise run test    # builds and runs the tests
+mise run play    # builds and starts the port
+```
+
+Escape closes the window.
+
+## Development
+
+`hk install --mise` sets up the git hooks.
+
+Paths on your own machine go in `mise.local.toml`, which git ignores. Nothing uses them yet, and the build and its tests don't need them:
+
+```toml
+[env]
+RODLAND_DISK = "/path/to/the/disk/image"
+HATARI_BIN = "/path/to/hatari"      # default: hatari
+TOS_ROM = "/path/to/the/system/rom" # default: the one that comes with Hatari
+GHIDRA_HOME = "/path/to/ghidra"     # the folder with ghidraRun
+JAVA_HOME = "/path/to/jdk"          # for Ghidra
+```
+
+### More
 
 - [GLOSSARY.md](GLOSSARY.md): the project's terms
 - [docs/adr/](docs/adr/): the decisions that are hard to reverse
@@ -20,4 +47,4 @@ The port needs the game's disk image, an `.stx` file, and will read all graphics
 
 ## Licence
 
-CC0 1.0, for this repo's own work. Rod-Land and its program belong to their rights holders.
+[CC0 1.0](LICENSE.md), for this repo's own work. Rod-Land and its program belong to their rights holders. [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) lists the third-party code that the built executable includes.

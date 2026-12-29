@@ -1,0 +1,24 @@
+# Game bytes and local workspaces (ADR 0002)
+rom/
+out/
+work/
+build/
+mise.local.toml
+# Game bytes wherever they land: disk images, ROMs, unpacked packs, and Hatari's saved files
+*.stx
+*.st
+*.msa
+*.img
+*.wd1772
+*.sav
+*.zip
+*.bin
+*.rom
+
+# Machine-local
+.DS_Store
+.claude/
+.reva/
+*.log
+# ...except the port's own input logs (ADR 0007)
+!tests/fixtures/*.log

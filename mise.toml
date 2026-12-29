@@ -1,0 +1,27 @@
+[tools]
+cmake = "4.3.6"
+ninja = "1.13.1"
+hk = "2.17.0"
+pkl = "0.33.1"
+clang-format = "23.1.7"
+typos = "1.53.0"
+actionlint = "1.7.12"
+shellcheck = "0.11.0" # actionlint runs it on workflow scripts
+
+[env]
+HK_MISE = 1
+
+[tasks.build]
+run = "cmake -B build -G Ninja && cmake --build build"
+
+[tasks.test]
+depends = ["build"]
+run = "ctest --test-dir build --output-on-failure -j 4"
+
+[tasks.play]
+description = "Play the release build"
+depends = ["build"]
+run = '''
+app=build/rodland
+[ "$(uname)" != Darwin ] || app=build/Rod-Land.app/Contents/MacOS/Rod-Land
+"$app"'''

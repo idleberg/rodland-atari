@@ -1,0 +1,9 @@
+[default]
+# addresses, such as $C3BA
+extend-ignore-re = ["\\$[0-9A-F]+\\b"]
+
+[default.extend-words]
+sav = "sav" # the file extension
+
+[files]
+extend-exclude = ["THIRD-PARTY-NOTICES.txt"] # others' names and words

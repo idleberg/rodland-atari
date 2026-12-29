@@ -1,6 +1,6 @@
 # 01: Repo skeleton
 
-Status: ready-for-agent
+Status: ready-for-human
 
 **What to build:** A fresh clone builds and tests with one command on macOS, Linux and Windows, and commits are checked by git hooks. There's no game code yet.
 
@@ -15,8 +15,15 @@ The developer runs every git command, `git init` and `hk install --mise` include
 
 **Blocked by:** None (can start immediately).
 
-- [ ] `mise run build && mise run test` passes from an empty `build/`.
-- [ ] `hk run pre-commit --all` passes, and a misformatted C file makes it fail.
-- [ ] `mise run play` opens the empty window, and Escape closes it.
-- [ ] `git status` shows nothing from `rom/`, `out/`, `work/` or `build/`, and no file with one of the extensions above.
+- [x] `mise run build && mise run test` passes from an empty `build/`.
+- [x] `hk run pre-commit --all` passes, and a misformatted C file makes it fail.
+- [x] `mise run play` opens the empty window, and Escape closes it.
+- [x] `git status` shows nothing from `rom/`, `out/`, `work/` or `build/`, and no file with one of the extensions above.
 - [ ] CI is green on all three systems (needs the repo on GitHub).
+
+## Comments
+
+**2026-12-29, implementation:** Everything but CI is checked on macOS: the tests from an empty `build/`, a Debug build as in CI, and the window, which quits on Escape and on its close button. The hooks were run with `--stash none`. The settings folder's name isn't in the code yet, because nothing is saved before ticket 07. Still to do by hand:
+
+- put the repo on GitHub, so CI can run. Windows and Linux haven't been built yet;
+- `hk install --mise`, once per clone, to set up the hooks.
