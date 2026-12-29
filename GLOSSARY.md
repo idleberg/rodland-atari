@@ -75,7 +75,7 @@ _Avoid_: cost, tick
 ### Verification
 
 **Master run**:
-A recorded play of the original in Hatari, plain play without cheats, replayed to produce an input log and its reference dumps. Each one is named for what it covers.
+A play of the original in Hatari, plain play without cheats, recorded as an input log and replayed to produce its reference dumps. Each one is named for what it covers.
 _Avoid_: recording, session, playthrough
 
 **Scripted run**:
@@ -91,7 +91,7 @@ The original's memory and hardware state at the start of one frame's VBL handler
 _Avoid_: RAM dump, snapshot
 
 **Trace**:
-The part of a reference that says when things happened: for each frame, the PC that its interrupts found the original at.
+The part of a reference that says when things happened: for each frame, the PC that its interrupts found the original at, and where each load in it ended.
 _Avoid_: log (that's the inputs)
 
 **Parity**:

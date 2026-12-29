@@ -50,6 +50,16 @@ The rest needs Ghidra 12.2 and Java 25:
 - `mise run symbols-export` writes its names back. Save the project and close Ghidra first.
 - `mise run reva` installs the pinned [ReVa](https://github.com/cyberkaida/reverse-engineering-assistant) extension, through which agents work in the open project. Turn it on once: "ReVa Application Plugin" under File → Configure in the project window, and "ReVa Plugin" in the CodeBrowser's, then File → Save Tool.
 
+### Running the original
+
+These need [Hatari](https://www.hatari-emu.org), on macOS or Linux, and the disk image:
+
+- `mise run hatari` plays the original from the entry point. The cursor keys and Space are the joystick in port 1, player 1's. Options for Hatari go after `--`, such as `mise run hatari -- --joy1 real` for a real joystick.
+- `mise run record <run>` does the same and writes an input log to `tests/fixtures/<run>.log` when you close the window. Leave the mouse and the keys alone until the game is there, or it stops and asks you to start again.
+- `mise run capture <run> [last frame]` plays that log into Hatari without a window, at about 90 frames a second, and writes the reference to `work/ref/<run>/`. If the replay isn't what was recorded, it says where they part.
+
+A log can also be written by hand. [tools/capture.c](tools/capture.c) describes the format of the log and of the reference. The disk image itself is never written to: each run gets a copy in `work/hatari/<run>/`.
+
 ### More
 
 - [GLOSSARY.md](GLOSSARY.md): the project's terms

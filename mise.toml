@@ -80,3 +80,90 @@ echo "6ed8e3ac49e7cf7d5e3e019c18865f000e68c33f4f4fdd77182d59f2d3c508b6  $zip" | 
 mkdir -p "$ext" && rm -rf "$ext/reverse-engineering-assistant" && unzip -q "$zip" -d "$ext" && rm "$zip"
 echo "reva: installed in $ext"
 '''
+
+# Hatari reference runs (ADR 0007), on macOS and Linux. The debugger's command files are in
+# tools/hatari/, and tools/capture.c has the formats of the log and the reference.
+[tasks.atari]
+description = "For the next three: atari <probe, play, record or capture> <run> [Hatari's options]"
+usage = '''
+arg "<mode>"
+arg "<run>"
+arg "[options]" var=#true
+'''
+hide = true
+quiet = true
+raw = true # stderr has the dumps
+shell = "bash -euo pipefail -c"
+run = '''
+case "${usage_run}" in "" | *[!A-Za-z0-9_-]*) echo "'${usage_run}': a run's name has only letters, digits, - and _" >&2; exit 1 ;; esac
+lib="$PWD/build/libfixrand.so"
+dir="work/hatari/${usage_run}"
+tos="${TOS_ROM:+$(realpath "$TOS_ROM")}" # it may be relative to here
+mkdir -p "$dir" && rm -rf "$dir"/*
+# a copy, because the game writes its high scores to the disk
+cat "${RODLAND_DISK:?set it to your disk image in mise.local.toml}" > "$dir/disk.stx"
+tail -c +9 out/entry.bin > "$dir/entry.bin" # from $8 on
+cp tools/hatari/* "$dir"
+cd "$dir"
+mv "${usage_mode}.ini" run.ini
+for port in 0 1; do printf 'r d0=0\nparse byte.ini\n' > "joy$port.ini"; done
+mkdir home # empty, which keeps the developer's own Hatari settings out
+HOME="$PWD/home" DYLD_INSERT_LIBRARIES="$lib" LD_PRELOAD="$lib" exec "${HATARI_BIN:-hatari}" \
+  --configfile hatari.cfg --machine ste --memsize 0 ${tos:+--tos "$tos"} \
+  --disk-a disk.stx --joy0 none --joy1 none --confirm-quit off --fast-forward on \
+  --parse start.ini ${usage_options:-}
+'''
+
+[tasks.hatari]
+description = "Play the original in Hatari from the entry point ($HATARI_BIN, default hatari): hatari [Hatari's options]"
+usage = 'arg "[options]" var=#true help="such as --joy1 real; by default port 1 is the cursor keys and Space"'
+depends = ["extract"]
+run = "mise run atari play play -- --joy1 keys ${usage_options:-}"
+
+[tasks.record]
+description = "Play the original in Hatari and write the input log to tests/fixtures/<run>.log: record <run> [Hatari's options]"
+usage = '''
+arg "<run>"
+arg "[options]" var=#true help="such as --joy1 real; by default port 1 is the cursor keys and Space"
+'''
+depends = ["extract"]
+shell = "bash -euo pipefail -c"
+run = '''
+log="tests/fixtures/${usage_run}.log"
+[ ! -e "$log" ] || { echo "record: $log exists" >&2; exit 1; }
+mkdir -p tests/fixtures work/recorded
+# input while the disk starts would change the run, so capture compares with a start without any
+start="$(SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy mise run atari probe "${usage_run}" 2>&1 >/dev/null)" ||
+  { echo "$start" >&2; exit 1; }
+entry="$(grep '^@E' <<< "$start")"
+mise run atari record "${usage_run}" -- --joy1 keys ${usage_options:-} 2>&1 >/dev/null |
+  build/capture record "$log" "work/recorded/${usage_run}.txt" "$entry"
+echo "record: $log, $(sed -n 's/^END //p' "$log") frames"
+'''
+
+[tasks.capture]
+description = "Play tests/fixtures/<run>.log into Hatari without a window, up to frame [last_frame] or the log's end, and write the packed reference to work/ref/<run>"
+usage = '''
+arg "<run>"
+arg "[last_frame]"
+'''
+depends = ["extract"]
+shell = "bash -euo pipefail -c"
+run = '''
+run="${usage_run}" ref="$PWD/work/ref/${usage_run}" recorded="work/recorded/${usage_run}.txt"
+case "$run" in "" | *[!A-Za-z0-9_-]*) echo "'$run': a run's name has only letters, digits, - and _" >&2; exit 1 ;; esac
+[ -e "tests/fixtures/$run.log" ] || { echo "capture: no tests/fixtures/$run.log" >&2; exit 1; }
+rm -rf "$ref" && mkdir -p "$ref" "work/hatari/$run"
+export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
+mise run atari capture "$run" -- --cmd-fifo cmd --borders off --statusbar off --frameskips 0 2>&1 >/dev/null |
+  (cd "work/hatari/$run" && ../../../build/capture replay "$OLDPWD/tests/fixtures/$run.log" "$ref" ${usage_last_frame:-}) |
+  build/pack 0x80074 "$ref/ram.bin"
+frames="$(grep -vc '^#' "$ref/trace.txt")"
+# a replay that isn't what was played is no use as a master run
+if [ -e "$recorded" ] && ! cmp -s <(head -n "$((frames + 1))" "$recorded") "$ref/trace.txt"; then
+  echo "capture: the replay differs from what was recorded in $recorded (remove that if the log has changed since), first here:" >&2
+  diff <(head -n "$((frames + 1))" "$recorded") "$ref/trace.txt" | sed -n '2p;/^>/{p;q;}' >&2 || :
+  exit 1
+fi
+echo "capture: $run: $frames frames, ram.bin $(wc -c < "$ref/ram.bin") bytes"
+'''

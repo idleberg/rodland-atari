@@ -1,0 +1,12 @@
+# A one-player game: the title, the start, and a few steps in the first level. The format is in
+# tools/capture.c
+JOY 850 00 80
+JOY 858 00 00
+SHOT 2600
+# right, left, and the rod
+JOY 2620 00 08
+JOY 2700 00 04
+JOY 2800 00 80
+JOY 2810 00 00
+SHOT 2820
+END 3000

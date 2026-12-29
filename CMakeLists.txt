@@ -79,6 +79,34 @@ endif()
 add_executable(dis tools/dis.c)
 target_link_libraries(dis PRIVATE disk musashi)
 
+# The packed reference (ADR 0007), with miniz. The release zip is the amalgamated miniz.c with no
+# build files.
+FetchContent_Declare(miniz
+  URL https://github.com/richgel999/miniz/releases/download/3.1.2/miniz-3.1.2.zip
+  URL_HASH SHA256=f0446d863f9c19926ad9483c523fdc42e42b8d4a6a431d27e09d49c79a140d9a)
+FetchContent_MakeAvailable(miniz)
+add_library(miniz STATIC ${miniz_SOURCE_DIR}/miniz.c)
+target_include_directories(miniz SYSTEM PUBLIC ${miniz_SOURCE_DIR})
+if(MSVC)
+  target_compile_options(miniz PRIVATE /w)
+else()
+  target_compile_options(miniz PRIVATE -w)
+endif()
+add_library(ref STATIC tools/ref.c)
+target_include_directories(ref PUBLIC tools)
+target_link_libraries(ref PRIVATE miniz)
+add_executable(pack tools/pack.c)
+target_link_libraries(pack PRIVATE ref)
+
+# Hatari runs (mise.toml), on macOS and Linux only.
+if(NOT WIN32)
+  add_executable(capture tools/capture.c)
+  # loaded into Hatari, never linked. libfixrand.so on macOS too, so mise.toml has one name for it
+  add_library(fixrand SHARED tools/fixrand.c)
+  target_link_libraries(fixrand PRIVATE ${CMAKE_DL_LIBS})
+  set_target_properties(fixrand PROPERTIES SUFFIX .so)
+endif()
+
 # The game in a window.
 add_executable(rodland WIN32 MACOSX_BUNDLE src/main.c)
 target_link_libraries(rodland PRIVATE SDL3::SDL3-static)
@@ -107,3 +135,11 @@ target_link_libraries(test_dis PRIVATE disk musashi)
 # in a folder of its own, for the files it makes up
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_dis_files)
 add_test(NAME dis COMMAND test_dis WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/test_dis_files)
+add_executable(test_ref tests/test_ref.c)
+target_link_libraries(test_ref PRIVATE ref miniz)
+add_test(NAME ref COMMAND test_ref $<TARGET_FILE:pack>)
+if(NOT WIN32)
+  add_executable(test_capture tests/test_capture.c)
+  file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_capture_files)
+  add_test(NAME capture COMMAND test_capture WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/test_capture_files)
+endif()

@@ -1,0 +1,3 @@
+# No input: what the game shows by itself. The format is in tools/capture.c
+SHOT 800
+END 3000
