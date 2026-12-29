@@ -1,6 +1,6 @@
 # 02: Disk image to memory
 
-Status: ready-for-agent
+Status: done
 
 **What to build:** The port reads the player's disk image, checks it, and builds the entry image: all 512 KB of memory for the entry point, `$4EB4`. A file that isn't Rod-Land, or is damaged, is refused with a clear message.
 
@@ -44,7 +44,17 @@ Copy the developer's disk image into the gitignored `rom/` as `rodland.stx`, onc
 
 **Blocked by:** 01 (Repo skeleton).
 
-- [ ] `mise run extract` writes 46 packs and the entry image.
-- [ ] The accepted hash is checked, and a file with one changed byte in the main program is refused with a message that says what's wrong.
-- [ ] A test feeds it files cut off at many lengths, and records, descriptors and packs whose lengths lie. None crashes, checked with `-fsanitize=address`.
-- [ ] Tests that need the disk image are skipped without `RODLAND_DISK`, as in CI.
+- [x] `mise run extract` writes 46 packs and the entry image.
+- [x] The accepted hash is checked, and a file with one changed byte in the main program is refused with a message that says what's wrong.
+- [x] A test feeds it files cut off at many lengths, and records, descriptors and packs whose lengths lie. None crashes, checked with `-fsanitize=address`.
+- [x] Tests that need the disk image are skipped without `RODLAND_DISK`, as in CI.
+
+## Comments
+
+**2026-12-29, implementation:** `disk_load` fills `disk` with the sectors and `ram` with the entry image. `out/entry.bin` is the same as the image the trial ran from in Hatari, byte for byte, except for the address at `$0`: the port has `$200000` there, and the trial had a zero. Only macOS is checked, and CI hasn't run on it yet. For later tickets:
+
+- **Damage in the other 45 packs can go unnoticed.** Each has to unpack to its stated size, but a changed literal byte still does. The checksum in a sector's descriptor doesn't help: it's for the sector's ID, not its data, in all 1,600 sectors.
+- A few single-byte changes in the main program's pack are accepted, 5 of the 500 tried. They make a copy come from another place that has the same bytes, so the program and its hash don't change.
+- Only the sectors from `$1400` to the end of the last pack have to be there without an error. Any other sector that can't be read is zeros in `disk`, and `disk_load` doesn't say so. Ticket 05 has to know that if `DiskIo` reads one, such as for the high scores.
+- `disk_unpack` checks a pack against the room it's given. Code that unpacks into `ram` has to pass what's left from the address on, not all of `RAM_SIZE`.
+- The last pack ends right before `$5AE2F`, so `$5AE2E` is its last byte.

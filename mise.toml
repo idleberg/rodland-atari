@@ -18,6 +18,11 @@ run = "cmake -B build -G Ninja && cmake --build build"
 depends = ["build"]
 run = "ctest --test-dir build --output-on-failure -j 4"
 
+[tasks.extract]
+description = "Write the entry image and every pack to out/"
+depends = ["build"]
+run = 'build/extract "${RODLAND_DISK:?set it to your disk image in mise.local.toml}" out'
+
 [tasks.play]
 description = "Play the release build"
 depends = ["build"]

@@ -19,6 +19,7 @@ You need [mise](https://mise.jdx.dev) and a C and C++ compiler. mise provides CM
 mise run build   # builds build/Rod-Land.app on macOS, build/rodland elsewhere
 mise run test    # builds and runs the tests
 mise run play    # builds and starts the port
+mise run extract # writes the entry image and every pack to out/, for the reverse-engineering tools
 ```
 
 Escape closes the window.
@@ -27,7 +28,7 @@ Escape closes the window.
 
 `hk install --mise` sets up the git hooks.
 
-Paths on your own machine go in `mise.local.toml`, which git ignores. Nothing uses them yet, and the build and its tests don't need them:
+Paths on your own machine go in `mise.local.toml`, which git ignores. The build doesn't need them, and tests that need the disk image are skipped without it:
 
 ```toml
 [env]

@@ -15,7 +15,7 @@ endif()
 # MSVC's runtime goes in the binary: else players need its redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-# SDL3, static, for the playable executable only. Fetched before our C
+# SDL3, static, for the playable executable and the dev tools. Fetched before our C
 # standard and warning flags: SDL's warnings aren't ours to fix.
 include(FetchContent)
 FetchContent_Declare(SDL3
@@ -38,6 +38,14 @@ else()
   add_compile_options(-Wall -Wextra -Wpedantic -fno-common)
 endif()
 
+# The game's memory, and the disk image loader that fills it at launch (ADR 0002). The extract
+# tool writes it out for the RE tools.
+set(DISK_SOURCES src/disk.c src/sha256.c src/mem.c)
+add_library(disk STATIC ${DISK_SOURCES})
+target_include_directories(disk PUBLIC src)
+add_executable(extract tools/extract.c)
+target_link_libraries(extract PRIVATE disk SDL3::SDL3-static)
+
 # The game in a window.
 add_executable(rodland WIN32 MACOSX_BUNDLE src/main.c)
 target_link_libraries(rodland PRIVATE SDL3::SDL3-static)
@@ -47,5 +55,17 @@ if(APPLE)
 endif()
 
 enable_testing()
-add_executable(test_smoke tests/test_smoke.c)
-add_test(NAME smoke COMMAND test_smoke)
+add_executable(test_mem tests/test_mem.c)
+target_link_libraries(test_mem PRIVATE disk)
+add_test(NAME mem COMMAND test_mem)
+# The disk image is untrusted, so the loader is built into its test, with AddressSanitizer.
+add_executable(test_disk tests/test_disk.c ${DISK_SOURCES})
+target_include_directories(test_disk PRIVATE src)
+if(NOT MSVC)
+  target_compile_options(test_disk PRIVATE -fsanitize=address)
+  target_link_options(test_disk PRIVATE -fsanitize=address)
+endif()
+add_test(NAME disk COMMAND test_disk)
+add_test(NAME disk_data COMMAND test_disk data)
+# 77: no RODLAND_DISK, as in CI (ADR 0002)
+set_tests_properties(disk_data PROPERTIES SKIP_RETURN_CODE 77)

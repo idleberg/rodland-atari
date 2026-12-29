@@ -19,7 +19,7 @@ The developer runs every git command, `git init` and `hk install --mise` include
 - [x] `hk run pre-commit --all` passes, and a misformatted C file makes it fail.
 - [x] `mise run play` opens the empty window, and Escape closes it.
 - [x] `git status` shows nothing from `rom/`, `out/`, `work/` or `build/`, and no file with one of the extensions above.
-- [ ] CI is green on all three systems (needs the repo on GitHub).
+- [x] CI is green on all three systems (needs the repo on GitHub).
 
 ## Comments
 
