@@ -39,6 +39,17 @@ GHIDRA_HOME = "/path/to/ghidra"     # the folder with ghidraRun
 JAVA_HOME = "/path/to/jdk"          # for Ghidra
 ```
 
+### Reading the original
+
+`mise run dis <start> <end>` disassembles a range of the original, in hex, after `mise run extract`. It shows the names from [re/symbols.txt](re/symbols.txt).
+
+The rest needs Ghidra 12.2 and Java 25:
+
+- `mise run import` rebuilds the Ghidra project in `work/ghidra/` from the disk image and applies the names in `re/symbols.txt`. It throws away any name that hasn't been exported.
+- `mise run ghidra` opens the project.
+- `mise run symbols-export` writes its names back. Save the project and close Ghidra first.
+- `mise run reva` installs the pinned [ReVa](https://github.com/cyberkaida/reverse-engineering-assistant) extension, through which agents work in the open project. Turn it on once: "ReVa Application Plugin" under File → Configure in the project window, and "ReVa Plugin" in the CodeBrowser's, then File → Save Tool.
+
 ### More
 
 - [GLOSSARY.md](GLOSSARY.md): the project's terms

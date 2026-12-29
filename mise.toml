@@ -30,3 +30,53 @@ run = '''
 app=build/rodland
 [ "$(uname)" != Darwin ] || app=build/Rod-Land.app/Contents/MacOS/Rod-Land
 "$app"'''
+
+[tasks.dis]
+description = "Disassemble the original: dis <start> <end>, in hex, e.g. 4EB4 4F04"
+# not depends = ["build"]: its output would come before every listing
+run = '''
+log="$(cmake -B build -G Ninja 2>&1 && cmake --build build --target dis 2>&1)" || { echo "$log" >&2; exit 1; }
+build/dis out/entry.bin re/symbols.txt'''
+
+# Ghidra (ticket 03). The project is work/ghidra/Rodland, with the one program entry.bin.
+# analyzeHeadless exits with 0 even if a script fails, so the tasks look for its last message.
+[tasks.import]
+description = "Rebuild work/ghidra/Rodland from out/ and re/symbols.txt; drops any name not yet exported"
+depends = ["extract"]
+run = '''
+: "${GHIDRA_HOME:?set it in mise.local.toml}"
+rm -rf work/ghidra && mkdir -p work/ghidra
+"$GHIDRA_HOME/support/analyzeHeadless" work/ghidra Rodland -import out/entry.bin \
+  -processor 68000:BE:32:default -loader BinaryLoader -loader-baseAddr 0 \
+  -scriptPath tools -scriptlog work/ghidra/import.log -preScript SymbolsImport.java re/symbols.txt
+grep -q "SymbolsImport: applied" work/ghidra/import.log ||
+  { rm -rf work/ghidra; echo "import: SymbolsImport.java failed, see above" >&2; exit 1; }
+'''
+
+[tasks.symbols-export]
+description = "Write the Ghidra project's names back to re/symbols.txt (save and close Ghidra first)"
+run = '''
+rm -f work/ghidra/export.log
+"${GHIDRA_HOME:?set it in mise.local.toml}/support/analyzeHeadless" work/ghidra Rodland -process entry.bin -noanalysis \
+  -scriptPath tools -scriptlog work/ghidra/export.log -postScript SymbolsExport.java re/symbols.txt
+grep -q "SymbolsExport: wrote" work/ghidra/export.log ||
+  { echo "symbols-export: failed, see above; re/symbols.txt is as it was" >&2; exit 1; }
+'''
+
+[tasks.ghidra]
+description = "Open work/ghidra/Rodland in Ghidra; ReVa serves it to agents on localhost:8080"
+run = '"${GHIDRA_HOME:?set it in mise.local.toml}/ghidraRun" "$PWD/work/ghidra/Rodland.gpr"'
+
+[tasks.reva]
+description = "Install the ReVa 7.3.2 Ghidra extension into this user's Ghidra 12.2 settings"
+run = '''
+v="$(sed -n 's/^application.version=//p' "${GHIDRA_HOME:?set it in mise.local.toml}/Ghidra/application.properties")"
+[ "$v" = 12.2 ] || { echo "reva: the pinned build is for Ghidra 12.2, not $v" >&2; exit 1; }
+case "$(uname)" in Darwin) ext="$HOME/Library/ghidra" ;; *) ext="${XDG_CONFIG_HOME:-$HOME/.config}/ghidra" ;; esac
+ext="$ext/ghidra_${v}_PUBLIC/Extensions"
+zip="$(mktemp)"
+curl -fsSL -o "$zip" https://github.com/cyberkaida/reverse-engineering-assistant/releases/download/v7.3.2/ghidra_12.2_PUBLIC_20261113_reverse-engineering-assistant.zip
+echo "6ed8e3ac49e7cf7d5e3e019c18865f000e68c33f4f4fdd77182d59f2d3c508b6  $zip" | shasum -a 256 -c - >/dev/null || { echo "reva: checksum mismatch" >&2; exit 1; }
+mkdir -p "$ext" && rm -rf "$ext/reverse-engineering-assistant" && unzip -q "$zip" -d "$ext" && rm "$zip"
+echo "reva: installed in $ext"
+'''

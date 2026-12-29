@@ -1,6 +1,6 @@
 # 03: Ghidra and symbols
 
-Status: ready-for-agent
+Status: done
 
 **What to build:** The entry image opens in a Ghidra project with most of the game already named, and names round-trip to `re/symbols.txt`. A `dis` tool disassembles a range from the command line.
 
@@ -58,7 +58,30 @@ Status: ready-for-agent
 
 **Blocked by:** 02 (Disk image to memory).
 
-- [ ] `mise run import` builds the project from scratch with the seeded names.
-- [ ] Every routine in the first two rows of the comparison has its name, or a comment below says why not.
-- [ ] A rename in Ghidra is in `re/symbols.txt` after `mise run symbols-export`, and survives a fresh import.
-- [ ] Import, then export, gives back the same file byte for byte.
+- [x] `mise run import` builds the project from scratch with the seeded names.
+- [x] Every routine in the first two rows of the comparison has its name, or a comment below says why not.
+- [x] A rename in Ghidra is in `re/symbols.txt` after `mise run symbols-export`, and survives a fresh import.
+- [x] Import, then export, gives back the same file byte for byte.
+
+## Comments
+
+**2026-12-29, implementation:** `re/symbols.txt` has 465 names, and import, then export, gives it back byte for byte. A routine and a variable renamed in Ghidra were in the file after the export, and still there after a fresh import and another export. With a wrong line in the file, `import` fails, and without a project `symbols-export` fails and leaves the file alone. `mise run ghidra` and `mise run reva` are copied from the other ports and haven't been run here.
+
+The comparison was done again over the Amiga port's 260 routines, by aligning both programs from start to end instead of looking for runs of 5. That finds more: 177 same, 36 near, 16 part and 31 missing. All 213 same and near routines have their name.
+
+How the names were given:
+
+- The same code has the Amiga port's name. So does new code that's called from the same places with the same arguments, such as `TileBlit`, unless the name is of Amiga hardware.
+- These have no counterpart, so their names aren't used: `TaskCodeSum`, `CopylockKeyCheck`, `CopperPlanesSet`, `TextPlanesSet`, `CopperListInit` (`ScreenInit` is there instead), `CopperWrite`, `CopperClear`, `QueueClear`, `BlitStart`, `LoaderBlitWait`, `CiaDelay`, `CiaTimerPoll`, `CiaTimerStart`, `VblTick` (`VblHandler`, `VblRunTick` and `VblFrame` share its work), `PaletteWriteList` (in `PaletteSet`), `DiskRead` (in `DiskIo`), `TaskSfxC`, `InstrumentTable`, `MusicSamples` and `MainImageStart`.
+- `CopperList` and `CopperListOther` have their names from matched code, but they point to the two screens here: the shown one and the one being drawn.
+- `TaskList3` is `TaskListFrame` here, since this version runs it.
+- There's one free list, `FreeList`, for the Amiga version's `FreeListHigh` and `FreeListChip`. `DiskHeadPos` and `SavedVec60` weren't looked for.
+- The hardware registers are at `$FFFF8240` and the like in the file and in Ghidra, not at `$FF8240`. The game only uses short addresses, and Ghidra extends them to 32 bits.
+
+For later tickets:
+
+- **The Amiga's `TickCount` is two counters here.** `FrameCount` (`$131F2`) goes up once per frame, and `WaitTicks` waits on it. The one at `$131EE` goes up once for each run of the VBL handler that ran ticks, however many it ran. It has no name yet.
+- **`$1381E` isn't how many frames a tick takes**, as the table above says, but how many frames the VBL handler waits for before it runs their ticks. With 2, it runs two ticks every second frame, the second one as a catch-up tick: the game keeps its speed and shows half the pictures. It's `FramesPerPicture`.
+- **Sound effects `$A` to `$C` have other numbers than in the Amiga version.** `$A` here is `$B` there, `$B` is `$D`, and `$C` is `$A`. `0` to `8` are the same. `TaskSfx9` has its name only from its place in `SfxTable`: no matched code plays it.
+- `BankFreeUnused` and `BankLoadPending` start earlier than in the Amiga version: if the largest free block is under 64 KB, they first free every bank.
+- `MainInit` doesn't call `KeyboardInit` where the Amiga version does. It calls `$C568`, which is only an `rts`. `HardwareInit` and `InstallVblHandler` call `KeyboardInit` instead.

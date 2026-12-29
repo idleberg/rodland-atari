@@ -46,6 +46,39 @@ target_include_directories(disk PUBLIC src)
 add_executable(extract tools/extract.c)
 target_link_libraries(extract PRIVATE disk SDL3::SDL3-static)
 
+# Musashi (ADR 0005), for the hybrid dev build, the tests and the tools; nothing that ships links
+# it. Upstream has no tags, so it's pinned to a commit.
+FetchContent_Declare(musashi
+  URL https://github.com/kstenerud/Musashi/archive/313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd.tar.gz
+  URL_HASH SHA256=8bed9e28e7e5377256d41aff80a99c9e917a24e7392d9219e1c45c40ad4000e5)
+FetchContent_MakeAvailable(musashi)
+add_executable(m68kmake ${musashi_SOURCE_DIR}/m68kmake.c)
+set(MUSASHI_GEN ${CMAKE_BINARY_DIR}/musashi)
+file(MAKE_DIRECTORY ${MUSASHI_GEN})
+add_custom_command(OUTPUT ${MUSASHI_GEN}/m68kops.c ${MUSASHI_GEN}/m68kops.h
+  COMMAND m68kmake ${MUSASHI_GEN} ${musashi_SOURCE_DIR}/m68k_in.c
+  DEPENDS m68kmake ${musashi_SOURCE_DIR}/m68k_in.c)
+add_library(musashi STATIC ${musashi_SOURCE_DIR}/m68kcpu.c ${MUSASHI_GEN}/m68kops.c
+  ${musashi_SOURCE_DIR}/m68kdasm.c ${musashi_SOURCE_DIR}/softfloat/softfloat.c)
+target_include_directories(musashi SYSTEM PUBLIC ${musashi_SOURCE_DIR} ${MUSASHI_GEN})
+# Musashi's own warnings aren't ours to fix
+if(MSVC)
+  target_compile_options(m68kmake PRIVATE /w)
+  target_compile_options(musashi PRIVATE /w)
+else()
+  target_compile_options(m68kmake PRIVATE -w)
+  target_compile_options(musashi PRIVATE -w)
+  target_link_libraries(musashi PUBLIC m)
+endif()
+# m68k_execute setjmps for bus errors on every call, and Apple's setjmp saves
+# the signal mask, two syscalls per instruction: 4 times slower hybrid
+if(APPLE)
+  target_compile_definitions(musashi PRIVATE setjmp=_setjmp longjmp=_longjmp)
+endif()
+
+add_executable(dis tools/dis.c)
+target_link_libraries(dis PRIVATE disk musashi)
+
 # The game in a window.
 add_executable(rodland WIN32 MACOSX_BUNDLE src/main.c)
 target_link_libraries(rodland PRIVATE SDL3::SDL3-static)
@@ -69,3 +102,8 @@ add_test(NAME disk COMMAND test_disk)
 add_test(NAME disk_data COMMAND test_disk data)
 # 77: no RODLAND_DISK, as in CI (ADR 0002)
 set_tests_properties(disk_data PROPERTIES SKIP_RETURN_CODE 77)
+add_executable(test_dis tests/test_dis.c)
+target_link_libraries(test_dis PRIVATE disk musashi)
+# in a folder of its own, for the files it makes up
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_dis_files)
+add_test(NAME dis COMMAND test_dis WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/test_dis_files)

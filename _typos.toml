@@ -1,9 +1,10 @@
 [default]
-# addresses, such as $C3BA
-extend-ignore-re = ["\\$[0-9A-F]+\\b"]
+# addresses, such as $C3BA, and those in re/symbols.txt
+extend-ignore-re = ["\\$[0-9A-F]+\\b", "(?m)^[0-9A-F]{8} "]
 
 [default.extend-words]
 sav = "sav" # the file extension
+AER = "AER" # a register of the interrupt controller
 
 [files]
 extend-exclude = ["THIRD-PARTY-NOTICES.txt"] # others' names and words
