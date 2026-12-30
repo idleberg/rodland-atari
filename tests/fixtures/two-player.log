@@ -1,0 +1,55 @@
+# A two-player game, with both in the first level together until each has lost a life. Player 1 is
+# port 1, the second byte. The format is in tools/capture.c
+JOY 850 80 80
+JOY 858 00 00
+SHOT 2600
+# both left to the ladder and up it, player 2 behind player 1
+JOY 2620 04 04
+JOY 2694 04 01
+JOY 2750 04 08
+JOY 2756 01 08
+JOY 2786 01 00
+# player 1 puts up a ladder and climbs it, and player 2 stays on the floor below
+JOY 2790 01 81
+JOY 2796 01 00
+JOY 2812 08 00
+JOY 2830 08 01
+JOY 2860 00 01
+JOY 2884 00 08
+JOY 2890 00 00
+SHOT 2894
+# both use the rod, again and again, until an enemy gets through
+JOY 2900 80 80
+JOY 2908 00 00
+JOY 2930 80 80
+JOY 2938 00 00
+JOY 2960 80 80
+JOY 2968 00 00
+JOY 2990 80 80
+JOY 2998 00 00
+JOY 3020 80 80
+JOY 3028 00 00
+JOY 3050 80 80
+JOY 3058 00 00
+JOY 3080 80 80
+JOY 3088 00 00
+JOY 3110 80 80
+JOY 3118 00 00
+SHOT 3140
+JOY 3140 80 80
+JOY 3148 00 00
+JOY 3170 80 80
+JOY 3178 00 00
+JOY 3200 80 80
+JOY 3208 00 00
+JOY 3230 80 80
+JOY 3238 00 00
+JOY 3260 80 80
+JOY 3268 00 00
+JOY 3290 80 80
+JOY 3298 00 00
+JOY 3320 80 80
+JOY 3328 00 00
+# from here on there are catch-up ticks: while one player has lost a life, the other one plays on
+SHOT 3400
+END 3800

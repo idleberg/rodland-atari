@@ -1,12 +1,52 @@
-# A one-player game: the title, the start, and a few steps in the first level. The format is in
-# tools/capture.c
+# A one-player game: the title, the start, and the first level up to the loss of a life. The format
+# is in tools/capture.c
 JOY 850 00 80
 JOY 858 00 00
 SHOT 2600
-# right, left, and the rod
-JOY 2620 00 08
-JOY 2700 00 04
-JOY 2800 00 80
-JOY 2810 00 00
-SHOT 2820
-END 3000
+# left to the ladder, up, and right along the next floor
+JOY 2620 00 04
+JOY 2694 00 01
+JOY 2750 00 08
+JOY 2786 00 00
+# fire and up puts up a ladder. Up that, and right a bit
+JOY 2790 00 81
+JOY 2796 00 00
+JOY 2830 00 01
+JOY 2884 00 08
+JOY 2890 00 00
+SHOT 2894
+# the rod, again and again: it catches enemies and swings them, until one gets through
+JOY 2900 00 80
+JOY 2908 00 00
+JOY 2930 00 80
+JOY 2938 00 00
+JOY 2960 00 80
+JOY 2968 00 00
+JOY 2990 00 80
+JOY 2998 00 00
+JOY 3020 00 80
+JOY 3028 00 00
+JOY 3050 00 80
+JOY 3058 00 00
+JOY 3080 00 80
+JOY 3088 00 00
+JOY 3110 00 80
+JOY 3118 00 00
+SHOT 3140
+JOY 3140 00 80
+JOY 3148 00 00
+JOY 3170 00 80
+JOY 3178 00 00
+JOY 3200 00 80
+JOY 3208 00 00
+JOY 3230 00 80
+JOY 3238 00 00
+JOY 3260 00 80
+JOY 3268 00 00
+JOY 3290 00 80
+JOY 3298 00 00
+JOY 3320 00 80
+JOY 3328 00 00
+# the life is lost, and the next one starts
+SHOT 3380
+END 3600

@@ -27,7 +27,7 @@ typedef struct {
     enum { EVENT_KEYBOARD, EVENT_LOADED, EVENT_VBL } what;
     uint8_t byte;      /* EVENT_KEYBOARD: from the keyboard controller */
     uint32_t pc, sp;   /* what it interrupted. EVENT_LOADED: where DiskIo returns to */
-    int64_t cycle;     /* at the handler's first instruction */
+    int64_t cycle;     /* at the handler's first instruction. EVENT_LOADED: at DiskIo's rts */
     bool exact;        /* it interrupted these too: */
     uint32_t regs[16]; /* D0-D7, A0-A6 and SR */
 } hybrid_event;
@@ -40,7 +40,17 @@ typedef struct {
     /* Whether the original's tasks are where the reference has them at the EVENT_VBL. The registers
        can't tell that: a list of tasks that wait looks the same each time around. */
     bool (*tasks_there)(void);
+    /* Called with the original where the port's own clock would have had the EVENT_VBL, to look at
+       it. Or NULL. */
+    void (*own_vbl)(void);
 } hybrid_sync;
+
+/* How far the port's own clock was off at the reference's last VBL (ADR 0008). */
+typedef struct {
+    bool known;  /* not in a load, which has no code, and not if the VBL couldn't be found */
+    bool missed; /* a model miss: it would have come at another instruction */
+    int64_t off; /* the port's cycle at the reference's place, less the reference's */
+} hybrid_own_vbl;
 
 /* A load that's going on. The original's part of it isn't run, so what DiskIo has on its stack and
    in the buffer meanwhile isn't there. */
@@ -52,12 +62,16 @@ typedef struct {
 
 extern hybrid_sync Sync;
 extern hybrid_load Load;
+extern hybrid_own_vbl OwnVbl;
 extern long Frame; /* the last one whose VBL handler has started, from 1 */
 extern int64_t Clock;
 extern long Misplaced[3];     /* events that couldn't come where the reference has them, by what */
 extern void (*VblHook)(void); /* called when a frame's VBL handler is about to start, or NULL */
 extern void (*TaskExitHook)(uint32_t task); /* called when a task ends, with its block, or NULL */
+/* Called when a load starts, for the cycle at which it's over. NULL: at the port's own rate. */
+extern int64_t (*LoadEndHook)(void);
 extern uint8_t Joystick[2]; /* the bytes for port 0 and port 1, on the port's own clock */
+extern uint8_t Key;         /* and one from the keyboard, which is 0 again once it's in */
 
 #define IO_START 0xFF8000u
 #define IO_SIZE 0x8000u

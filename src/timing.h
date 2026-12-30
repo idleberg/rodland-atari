@@ -1,9 +1,13 @@
 #ifndef TIMING_H
 #define TIMING_H
 
-/* 68000 cycles (ADR 0008): Musashi's, corrected for the instructions that it counts wrong. The
-   Atari rounds each access to memory up to 4 cycles, and here that's each instruction. Never
-   shipped. */
+/* 68000 cycles (ADR 0008): Musashi's, corrected for the instructions that it counts wrong, and
+   rounded up as the Atari does. The waits for its hardware are in hybrid.c. Never shipped. */
+
+#include <stdbool.h>
+
+/* The last instruction left 2 cycles over (timing.c). */
+extern bool TimingLeftOver;
 
 /* Initialises Musashi as a 68000 and corrects its cycle table. */
 void timing_init(void);

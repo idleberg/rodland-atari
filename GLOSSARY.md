@@ -57,7 +57,7 @@ One run of the VBL task list, which is one step of the game. Normally one per fr
 _Avoid_: frame, step
 
 **Catch-up tick**:
-A tick that the VBL handler runs with drawing off, right after another one, because the frame before took too long. So the game keeps its speed and drops pictures.
+A tick that the VBL handler runs with drawing off, right after another one, so the game keeps its speed and drops pictures. It does that when a frame took too long, and in a level it does it every second frame, because the game only draws every second one there.
 _Avoid_: skipped frame, frame drop
 
 **Task**:
@@ -115,7 +115,7 @@ The last frame of a run through which Musashi ran none of the game: everything u
 _Avoid_: progress, coverage
 
 **Model miss**:
-An interrupt that the port's own clock would have placed somewhere else than the trace, as parity reports it. Misses don't fail parity.
+An interrupt that the port's own clock would have placed somewhere else than the trace, as parity reports it. Misses don't fail parity. The ones that matter change how many ticks a frame gets, and parity counts them apart.
 _Avoid_: desync, drift
 
 ### Shell

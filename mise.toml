@@ -143,16 +143,20 @@ echo "record: $log, $(sed -n 's/^END //p' "$log") frames"
 
 [tasks.parity]
 description = "Replay tests/fixtures/<run>.log on the hybrid and compare with work/ref/<run>; with no run, every one that has a reference"
-usage = 'arg "[run]"'
+usage = '''
+arg "[run]"
+flag "--no-sync" help="run on the port's own clock, and compare how many ticks each frame gets"
+'''
 depends = ["build"]
 run = '''
+[ "${usage_no_sync:-}" = true ] && own=--no-sync || own=
 if [ -n "${usage_run:-}" ]; then set -- "tests/fixtures/${usage_run}.log"; else set -- tests/fixtures/*.log; fi
 status=0 checked=
 for log; do
   run="$(basename "$log" .log)"
   echo "parity: run $run"
   # 77 is a skip: no disk image, or no reference captured for this run
-  if build/parity "$log" "work/ref/$run"; then checked=1
+  if build/parity $own "$log" "work/ref/$run"; then checked=1
   elif [ $? -ne 77 ]; then status=1 checked=1; fi
 done
 [ -n "$checked" ] || exit 77 # every run skipped

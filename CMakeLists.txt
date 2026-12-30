@@ -161,6 +161,26 @@ add_test(NAME parity COMMAND parity tests/fixtures/attract.log work/ref/attract
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME parity_poke COMMAND parity --poke 125 31C4 tests/fixtures/attract.log work/ref/attract
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-set_tests_properties(hybrid_data parity parity_poke PROPERTIES SKIP_RETURN_CODE 77)
+foreach(run one-player two-player)
+  add_test(NAME parity_${run} COMMAND parity tests/fixtures/${run}.log work/ref/${run}
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+endforeach()
+# With one of the game's inputs changed, from right to left, parity fails a frame later.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/fixtures/one-player.log)
+file(READ tests/fixtures/one-player.log changed)
+string(REPLACE "JOY 2750 00 08" "JOY 2750 00 04" changed "${changed}")
+file(WRITE ${CMAKE_BINARY_DIR}/changed.log "${changed}")
+add_test(NAME parity_input COMMAND parity ${CMAKE_BINARY_DIR}/changed.log work/ref/one-player
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# On the port's own clock, every frame of the game gets the ticks that it has in Hatari (ADR 0008).
+add_test(NAME parity_no_sync
+  COMMAND parity --no-sync tests/fixtures/one-player.log work/ref/one-player
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(hybrid_data parity parity_poke parity_one-player parity_two-player parity_input
+  parity_no_sync PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(parity_input PROPERTIES
+  PASS_REGULAR_EXPRESSION "frame 2751: \\$0124DD, JoyPort1\\+\\$1 differs")
+set_tests_properties(parity_no_sync PROPERTIES
+  PASS_REGULAR_EXPRESSION "every frame has the reference's ticks")
 set_tests_properties(parity_poke PROPERTIES
   PASS_REGULAR_EXPRESSION "frame 135: \\$0031C4, BonusPaths\\+\\$0 differs")

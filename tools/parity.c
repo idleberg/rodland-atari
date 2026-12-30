@@ -1,12 +1,21 @@
-/* parity [--poke FRAME ADDRESS] LOG REF: replays an input log on the hybrid from the entry point,
-   and compares it with the reference that `mise run capture` wrote to the folder REF (ADR 0007).
-   Run from the repo root, for re/symbols.txt. Never shipped.
+/* parity [--poke FRAME ADDRESS | --no-sync] LOG REF: replays an input log on the hybrid from the
+   entry point, and compares it with the reference that `mise run capture` wrote to the folder REF
+   (ADR 0007). Run from the repo root, for re/symbols.txt. Never shipped.
 
    REF/trace.txt decides where each frame starts, where each byte from the keyboard controller
    comes, and when a load is over (ADR 0008). Memory, the palette, the screen address and the sound
    chip's registers are compared at the start of each settled frame's VBL handler. parity stops at
    the first difference outside the parity mask, and names it. --poke changes the byte at ADDRESS,
    in hex, at the start of FRAME, and parity has to fail then.
+
+   It also reports the catch-up ticks, and the model misses: where the port's own clock would have
+   had a VBL at another instruction than the reference. The ones that count are those that change
+   how many ticks a frame gets.
+
+   With --no-sync, the port's own clock decides where the interrupts come. Only the loads last as
+   long as in the reference: that's the disk's time, and with another the log's inputs would come at
+   the wrong moments. Memory isn't compared, because it has traces of what each VBL interrupted.
+   What's reported is how long every frame gets the ticks that it has in the reference.
 
    Exits 0 on parity, 1 on a difference or a reference that ends before the log, 2 on bad arguments,
    and 77 (skip) without RODLAND_DISK or the reference. */
@@ -37,6 +46,8 @@
 #define TASK_STACK_END 0x112
 #define MAIN_STACK 0x1371E /* MainLoop's own */
 #define MAIN_STACK_END 0x1381E
+#define FRAMES_PER_PICTURE 0x1381E
+#define TICKS_RUN 0x138D0
 #define VBL_RUNNING 0x138DE
 
 #define MAX_EVENTS 32 /* in a frame */
@@ -59,6 +70,19 @@ typedef struct {
 static frame *Frames; /* [1..Last], and [0] from the entry point to frame 1 */
 static input *Inputs;
 static long InputCount, End, Last, Settled, LastSettled, Longest, LongestAt; /* End is the log's */
+static bool NoSync;
+typedef struct {
+    uint16_t run;            /* TicksRun */
+    int per_picture;         /* FramesPerPicture */
+    long catch_ups, overdue; /* catch-up ticks, and those that weren't due anyway */
+} ticks;
+static ticks Ticks, RefTicks;
+static long Parted; /* with --no-sync, the first frame that didn't get the reference's ticks */
+static struct {     /* how the port's own clock does (ADR 0008) */
+    long vbls, misses, tick_misses;
+    int64_t sum, most; /* cycles that it's off */
+} Model;
+static bool OwnRunning; /* VBL_RUNNING where the port's own clock has the next VBL */
 static ref_reader *Ref;
 static const uint8_t *Dump; /* the reference at the start of the next frame */
 static long PokeFrame;
@@ -332,24 +356,89 @@ static bool compare(long n)
            same(n, "the sound chip", Dump + DUMP_PSG, Psg, 16);
 }
 
-static uint32_t be32(const uint8_t *p)
+static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
+static uint32_t be32(const uint8_t *p) { return (uint32_t)be16(p) << 16 | be16(p + 2); }
+
+/* For Sync. */
+static void own_vbl(void) { OwnRunning = rd8(VBL_RUNNING); }
+
+/* Counts the ticks that the frame before got, from the memory at the start of this one. The VBL
+   handler runs as many as frames have passed, once there are enough for a picture, and all but the
+   first are catch-up ticks. In a level, that's two every second frame. It runs none if it
+   interrupted an earlier one that's still at work. */
+static int count_ticks(ticks *t, const uint8_t *memory)
 {
-    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+    uint16_t run = be16(memory + TICKS_RUN);
+    int got = (uint16_t)(run - t->run);
+    if (got > 1)
+        t->catch_ups += got - 1;
+    if (t->per_picture && got > t->per_picture)
+        t->overdue += got - t->per_picture;
+    t->run = run;
+    t->per_picture = be16(memory + FRAMES_PER_PICTURE);
+    return got;
+}
+
+/* How the port's own clock did at this VBL. */
+static void count_misses(void)
+{
+    if (!OwnVbl.known)
+        return;
+    int64_t off = llabs(OwnVbl.off);
+    Model.vbls++;
+    Model.misses += OwnVbl.missed;
+    Model.tick_misses += OwnRunning != !!rd8(VBL_RUNNING);
+    Model.sum += OwnVbl.off;
+    if (off > Model.most)
+        Model.most = off;
+}
+
+/* --- On the port's own clock --- */
+
+/* The log's inputs for frame n. */
+static void play(long n)
+{
+    static long next_joy, next_key;
+    const input *in;
+    while ((in = next_input('J', &next_joy, n)))
+        Joystick[0] = (uint8_t)in->a, Joystick[1] = (uint8_t)in->b;
+    if (!Key && (in = next_input('K', &next_key, n)))
+        Key = (uint8_t)in->a;
+}
+
+/* For LoadEndHook. If the reference ends in a load, so does the port. */
+static int64_t next_load_end(void)
+{
+    static long n;
+    static int i;
+    for (; n < Last; n++, i = 0)
+        while (i < Frames[n].count)
+            if (Frames[n].events[i++].what == EVENT_LOADED)
+                return Frames[n].events[i - 1].cycle;
+    return INT64_MAX;
 }
 
 /* At the start of each frame's VBL handler. */
 static void start_frame(void)
 {
     long n = Frame;
+    int got = count_ticks(&Ticks, ram);
     if (n == PokeFrame)
         ram[PokeAt] ^= 0xFF;
-    if (settled(Frames[n].pc)) {
-        if (!compare(n))
-            exit(1);
-        Settled++;
-        LastSettled = n;
-    } else if (n - LastSettled > Longest) {
-        Longest = n - LastSettled, LongestAt = n;
+    if (NoSync) {
+        if (got != count_ticks(&RefTicks, Dump) && !Parted)
+            Parted = n - 1;
+        play(n);
+    } else {
+        count_misses();
+        if (settled(Frames[n].pc)) {
+            if (!compare(n))
+                exit(1);
+            Settled++;
+            LastSettled = n;
+        } else if (n - LastSettled > Longest) {
+            Longest = n - LastSettled, LongestAt = n;
+        }
     }
     if (n == 1) /* the disk's loader left something in them, which isn't in the entry image */
         for (int r = 0; r < 15; r++)
@@ -359,13 +448,46 @@ static void start_frame(void)
 
     if (!(Dump = ref_next(Ref)))
         die("ram.bin ends before frame %ld, or is damaged", n + 1);
+    if (NoSync)
+        return;
     hybrid_event *vbl = &Frames[n].events[Frames[n].count - 1];
     vbl->exact = true;
     for (int r = 0; r < 15; r++)
         vbl->regs[r] = be32(Dump + DUMP_REGS + 4 * r);
     uint32_t sp = be32(Dump + DUMP_REGS + 4 * 15) % RAM_SIZE;
-    vbl->regs[15] = (uint32_t)Dump[sp] << 8 | Dump[sp + 1];
-    Sync = (hybrid_sync){Frames[n].events, (size_t)Frames[n].count, tasks_there};
+    vbl->regs[15] = be16(Dump + sp);
+    Sync = (hybrid_sync){Frames[n].events, (size_t)Frames[n].count, tasks_there, own_vbl};
+}
+
+static void report(void)
+{
+    printf("parity: frames 1-%ld match in all %ld settled frames, at most %ld without one "
+           "(up to frame %ld)\n",
+           Last, Settled, Longest, LongestAt);
+    printf("parity: not found where the reference has them: %ld VBLs, %ld bytes from the keyboard "
+           "controller, %ld ends of loads\n",
+           Misplaced[EVENT_VBL], Misplaced[EVENT_KEYBOARD], Misplaced[EVENT_LOADED]);
+    printf("parity: %ld catch-up ticks, %ld of them because a frame took too long\n",
+           Ticks.catch_ups, Ticks.overdue);
+    printf("parity: %ld model misses in %ld VBLs, and %ld of them change a frame's ticks; the "
+           "clock is "
+           "at most %lld cycles off, and %lld when added up\n",
+           Model.misses, Model.vbls, Model.tick_misses, (long long)Model.most,
+           (long long)Model.sum);
+}
+
+static void report_own_clock(void)
+{
+    if (Parted)
+        printf("parity: on the port's own clock, frame %ld is the first without the reference's "
+               "ticks\n",
+               Parted);
+    else
+        puts("parity: on the port's own clock, every frame has the reference's ticks");
+    printf(
+        "parity: %ld catch-up ticks, %ld of them because a frame took too long; the reference has "
+        "%ld and %ld\n",
+        Ticks.catch_ups, Ticks.overdue, RefTicks.catch_ups, RefTicks.overdue);
 }
 
 /* False if RODLAND_DISK isn't set. */
@@ -393,8 +515,9 @@ int main(int argc, char **argv)
     bool poking = argc == 6 && !strcmp(argv[1], "--poke") &&
                   sscanf(argv[2], "%ld%c", &PokeFrame, &rest) == 1 &&
                   sscanf(argv[3], "%x%c", &poke, &rest) == 1 && poke < RAM_SIZE;
-    if (argc != 3 && !poking) {
-        fputs("usage: parity [--poke FRAME ADDRESS] LOG REF\n", stderr);
+    NoSync = argc == 4 && !strcmp(argv[1], "--no-sync");
+    if (argc != 3 && !poking && !NoSync) {
+        fputs("usage: parity [--poke FRAME ADDRESS | --no-sync] LOG REF\n", stderr);
         return 2;
     }
     PokeAt = poke;
@@ -417,19 +540,20 @@ int main(int argc, char **argv)
         die("ram.bin has no frame, or is damaged");
     memcpy(ram, Dump, 8); /* the system ROM's, which the game reads into registers (ticket 02) */
     host_init();
-    Sync = (hybrid_sync){Frames[0].events, 1, NULL};
+    if (NoSync)
+        LoadEndHook = next_load_end;
+    else
+        Sync = (hybrid_sync){Frames[0].events, 1, NULL, own_vbl};
     VblHook = start_frame;
     TaskExitHook = leave_stack;
     if (!host_run(Last, err, sizeof err))
         die("%s", err);
-    printf("parity: frames 1-%ld match in all %ld settled frames, at most %ld without one "
-           "(up to frame %ld)\n",
-           Last, Settled, Longest, LongestAt);
-    printf("parity: not found where the reference has them: %ld VBLs, %ld bytes from the keyboard "
-           "controller, %ld ends of loads\n",
-           Misplaced[EVENT_VBL], Misplaced[EVENT_KEYBOARD], Misplaced[EVENT_LOADED]);
+    if (NoSync)
+        report_own_clock();
+    else
+        report();
     ref_close(Ref);
-    if (!Settled)
+    if (!Settled && !NoSync)
         die("no settled frame, so nothing was compared");
     if (Last < End)
         die("the reference ends before the log, which goes on to frame %ld", End);
