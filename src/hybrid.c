@@ -11,7 +11,7 @@
 #include "game.h"
 #include "m68k.h"
 #include "mem.h"
-#include "sched.h"
+#include "scheduler.h"
 #include "timing.h"
 #include "traps.h"
 

@@ -3,7 +3,7 @@
 
    Most VBLs find the original in the routines up to YieldN, and parity compares memory there. So
    they keep its stack and registers, and charge each instruction by itself. */
-#include "sched.h"
+#include "scheduler.h"
 
 #include <stdio.h>
 #include <stdlib.h>

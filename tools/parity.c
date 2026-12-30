@@ -37,7 +37,7 @@
 #include "m68k.h"
 #include "mem.h"
 #include "ref.h"
-#include "sched.h"
+#include "scheduler.h"
 #include "traps.h"
 #include "video.h"
 
