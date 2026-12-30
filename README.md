@@ -64,13 +64,13 @@ The rest needs Ghidra 12.2 and Java 25:
 
 These need [Hatari](https://www.hatari-emu.org), on macOS or Linux, and the disk image:
 
-- `mise run hatari` plays the original from the entry point. The cursor keys and Space are the joystick in port 1, player 1's. Options for Hatari go after `--`, such as `mise run hatari -- --joy1 real` for a real joystick.
-- `mise run record <run>` does the same and writes an input log to `tests/fixtures/<run>.log` when you close the window. Leave the mouse and the keys alone until the game is there, or it stops and asks you to start again.
+- `mise run hatari` plays the original from the entry point. Player 1 has the cursor keys and Space, player 2 has W, A, S, D and Shift. H is the Atari's Help key and N its Space bar, which the game reads as keys. Options for Hatari go after `--`, such as `mise run hatari -- --joy1 real` for a real joystick.
+- `mise run record <run>` does the same and writes an input log to `tests/fixtures/<run>.log` when you close the window. What you press before the game is there waits for it.
 - `mise run capture <run> [last frame]` plays that log into Hatari without a window, at about 90 frames a second, and writes the reference to `work/ref/<run>/`. If the replay isn't what was recorded, it says where they part.
 
 Then `mise run parity [run]` replays the log on the port, compares its memory and the pictures that the log asks for with the reference and names the first difference. Without a run, it does every one that has a reference. It needs the disk image but not Hatari. With `--no-sync`, the port runs on its own clock and only the ticks of each frame are compared. With `--original <name>`, a routine that's in C runs on Musashi instead, which tells whether its C is what's wrong. `--original all` does that for everything.
 
-A log can also be written by hand. [tools/capture.c](tools/capture.c) describes the format of the log and of the reference. The disk image itself is never written to: each run gets a copy in `work/hatari/<run>/`.
+A log can also be written by hand or by a program. [tools/capture.c](tools/capture.c) describes the format of the log and of the reference. The disk image itself is never written to: each run gets a copy in `work/hatari/<run>/`.
 
 ### More
 

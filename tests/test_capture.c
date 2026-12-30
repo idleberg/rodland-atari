@@ -18,9 +18,11 @@ typedef struct {
     const char *warn;   /* printed in frame 2 */
     int frames;         /* it's closed after this many */
     bool dumps;         /* as capture.ini has it, not record.ini */
-    /* what the player does in each frame, if it doesn't dump */
+    /* what the player does in each frame, if it doesn't dump. A late key was pressed at the end of
+       the frame before */
     struct {
         int port0, port1, key;
+        bool late;
     } live[8];
 } fake;
 
@@ -99,13 +101,19 @@ static void hatari(const fake *f, int fifo)
         if (f->dumps && pictured(picture))
             fprintf(told, "%d screenshot %s\n", n, picture);
         fflush(told);
+        if (f->live[n].late)
+            interrupt(0x1540, 0, f->live[n].key);
         interrupt(0x9600, 0, 0xFFFFFFFD);
         interrupt(0xBE00, 0xC4D2, f->dumps ? injected("joy0.ini") : f->live[n].port0);
         interrupt(0xE600, 0xC4DE, f->dumps ? injected("joy1.ini") : f->live[n].port1);
-        if (f->live[n].key)
+        if (f->live[n].key && !f->live[n].late) {
+            printf("@K\n");
             interrupt(0x10E00, 0, f->live[n].key);
+        }
         if (n == 2) /* the end of a load */
             printf("@L$1b91c$f4f4$2d8a0\n");
+        if (f->live[n + 1].late)
+            printf("@K\n");
         fflush(stdout);
         if (strstr(cmd, "quit"))
             break;
@@ -171,6 +179,25 @@ static void test_a_master_run_gives_the_log_and_the_trace(void)
          " | 80 005BC8 02D8CA 58880 | 19 005BC8 02D8CA 69120\n"
          "4 005BCC 01381A 128 | FD 005BC8 02D8CA 38400 | 01 005BC8 02D8CA 48640"
          " | 00 005BC8 02D8CA 58880 | 99 005BC8 02D8CA 69120\n");
+}
+
+/* A replay sends a key when the frame that the log has it in starts. So that has to be the one in
+   which Hatari got it, though the game gets it in the next. */
+static void test_a_key_is_in_the_frame_in_which_it_was_pressed(void)
+{
+    fake f = Quiet;
+    f.live[2].key = 0x19;
+    f.live[3].key = 0xFFFFFF99, f.live[3].late = true;
+    f.live[3].port1 = 0x80;
+    assert(capture(&f, "record", "run.log", "trace.txt", NULL) == 0);
+    same(load("run.log"), "# The input log of a run (ADR 0007), as in tools/capture.c\n"
+                          "HATARI 2.6.1\n"
+                          "ENTRY 950 8788\n"
+                          "KEY 2 19\n"
+                          "KEY 2 99\n"
+                          "JOY 3 00 80\n"
+                          "JOY 4 00 00\n"
+                          "END 4\n");
 }
 
 static void test_a_replay_plays_the_log_and_writes_every_frame(void)
@@ -303,6 +330,7 @@ static void test_a_master_run_that_started_differently_is_refused_at_once(void)
 int main(void)
 {
     test_a_master_run_gives_the_log_and_the_trace();
+    test_a_key_is_in_the_frame_in_which_it_was_pressed();
     test_a_replay_plays_the_log_and_writes_every_frame();
     test_a_log_that_makes_no_sense_is_refused();
     test_the_last_frame_can_be_given();

@@ -146,6 +146,9 @@ if(NOT WIN32)
   # loaded into Hatari, never linked. libfixrand.so on macOS too, so mise.toml has one name for it
   add_library(fixrand SHARED tools/fixrand.c)
   target_link_libraries(fixrand PRIVATE ${CMAKE_DL_LIBS})
+  if(APPLE)
+    target_link_options(fixrand PRIVATE -Wl,-U,_SDL_PollEvent) # Hatari's
+  endif()
   set_target_properties(fixrand PROPERTIES SUFFIX .so)
 endif()
 

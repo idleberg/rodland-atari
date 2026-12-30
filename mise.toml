@@ -115,7 +115,7 @@ mkdir home # empty, which keeps the developer's own Hatari settings out
 HOME="$PWD/home" DYLD_INSERT_LIBRARIES="$lib" LD_PRELOAD="$lib" exec "${HATARI_BIN:-hatari}" \
   --configfile hatari.cfg --machine ste --memsize 0 ${tos:+--tos "$tos"} \
   --disk-a disk.stx --joy0 none --joy1 none --confirm-quit off --fast-forward on \
-  --parse start.ini ${usage_options:-}
+  --keymap keymap.txt --parse start.ini ${usage_options:-}
 '''
 
 [tasks.hatari]
@@ -136,11 +136,11 @@ run = '''
 log="tests/fixtures/${usage_run}.log"
 [ ! -e "$log" ] || { echo "record: $log exists" >&2; exit 1; }
 mkdir -p tests/fixtures work/recorded
-# input while the disk starts would change the run, so capture compares with a start without any
+# the start has to be the same as one without input (ADR 0007), so capture compares the two
 start="$(SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy mise run atari probe "${usage_run}" 2>&1 >/dev/null)" ||
   { echo "$start" >&2; exit 1; }
 entry="$(grep '^@E' <<< "$start")"
-mise run atari record "${usage_run}" -- --joy1 keys ${usage_options:-} 2>&1 >/dev/null |
+RECORDING=1 mise run atari record "${usage_run}" -- --joy1 keys ${usage_options:-} 2>&1 >/dev/null |
   build/capture record "$log" "work/recorded/${usage_run}.txt" "$entry"
 echo "record: $log, $(sed -n 's/^END //p' "$log") frames"
 '''

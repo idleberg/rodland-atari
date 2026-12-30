@@ -197,6 +197,7 @@ static void test_SpriteDraw32(void)
         set_a(3, PICTURE + 0xF000 + 4 * rnd(100));
         set_a(4, 160 * rnd(150) + 8 * rnd(20) - 160);
         call(0xD08C);
+        op_long(0x23CC, HEAP + 8); /* move.l A4,HEAP+8: PlayerSmash uses what's left there */
         compare("SpriteDraw32", 0xD08C);
     }
 }

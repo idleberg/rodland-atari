@@ -15,7 +15,7 @@ Status: ready-for-human
 **Blocked by:** 06 (One and two player games match).
 
 - [x] The pictures match Hatari's at the title, a story page and a level, and at a frame with a palette split.
-- [ ] They match at a boss. A scripted run may not get that far. If so, this moves to the first master run that has one, and ticket 09 says which.
+- [x] They match at a boss. A scripted run may not get that far. If so, this moves to the first master run that has one, and ticket 09 says which.
 - [ ] A game can be played with the keyboard and with two gamepads.
 - [ ] The developer has listened to it next to Hatari and it sounds the same.
 - [ ] It keeps the original's speed over 10 minutes, with no gaps in the sound.
@@ -54,3 +54,5 @@ For later tickets:
 - ymfm isn't in `THIRD-PARTY-NOTICES.txt` yet, because no release build includes it. Neither is MAME, whose resistances `src/ym.cpp` has.
 - The host and the shell take turns, a frame each (ADR 0010). So a release host needs `host_init`, `host_run`, `Picture`, `PsgHook`, `Joystick` and `Key`, and nothing else for the shell.
 - A key pressed at the same time as another comes a frame later, because `Key` holds one.
+
+**2026-12-30, while slicing milestone 1:** The picture matches at a boss, and no master run was needed for it. `every-level` is a new scripted run through all 40 levels with nine `SHOT`s, and `parity` matches all of them. 10000 is the first boss, with its second screen. 17850, 25050 and 32700 are in the other three boss stages, where the boss itself isn't always in the picture. The rest are three loading screens, the game over and the high scores.

@@ -66,6 +66,7 @@
 #define LOAD_SECTOR 160425
 #define LOAD_SEEK (6 * FRAME_CYCLES)
 #define LOAD_MOTOR_OFF 16000000
+#define DRIVE_ON 1000 /* about, from its first instruction until it selects the drive */
 
 /* How far from the reference's cycle an event is looked for: what the port's clock can be off by.
    A VBL's place is told by all of the registers and stacks, so it can't be mistaken for another. A
@@ -102,6 +103,7 @@ static int64_t NextVbl;  /* on the port's own clock, like the next three */
 static int64_t NextReply;         /* the reply's next byte... */
 static int ReplyLeft;             /* ...and how many there are left */
 static int64_t LoadEnd;           /* when the load is over */
+static int64_t DriveOn;           /* when the drive is selected for it */
 static unsigned LoadRegs[15];     /* what DiskIo found in D0-A6 */
 static int64_t SentAt;            /* when the last byte to the keyboard controller is out */
 static int64_t LineEnd;           /* the next end of a line of the picture... */
@@ -224,7 +226,17 @@ static void disk_io(void)
     if (LoadEndHook)
         LoadEnd = LoadEndHook();
     wr8(Vars + 0x6A, 0xFF);
-    Psg[14] = (Psg[14] & 0xF8) | 5; /* selects drive A */
+    DriveOn = Clock + DRIVE_ON;
+}
+
+/* Drive A while DiskIo has it, and none before and after. At $F92C it lets go of the drive, and the
+   reference's PC may be in what's left then: the end of $F904, of $F52E and of DiskIo itself. */
+static void select_drive(void)
+{
+    uint32_t pc = reg(M68K_REG_PC);
+    bool over = (pc >= 0xF930 && pc < 0xF93C) || (pc >= 0xF630 && pc < 0xF63A) ||
+                (pc >= 0xF528 && pc < 0xF52E);
+    Psg[14] = (Psg[14] & 0xF8) | (Clock >= DriveOn && !over ? 5 : 7);
 }
 
 /* The end of DiskIo. It always finds the disk, so it returns 0. */
@@ -358,9 +370,9 @@ static bool in_disk_io(uint32_t pc) { return pc >= DISK_IO && pc < DISK_IO_END; 
 /* --- What C leaves behind --- */
 
 /* When C hands over to the original, the registers have other things in them than the reference's.
-   The original doesn't use those, but it saves them on the stack with the ones that it needs, and
-   takes them back. They don't tell one place from another, and they're replaced with what the
-   reference has at each VBL (set_place). */
+   The original doesn't use those (but for one A4, ADR 0005), but it saves them on the stack with
+   the ones that it needs, and takes them back. They don't tell one place from another, and they're
+   replaced with what the reference has at each VBL (set_place). */
 static void leave_garbage(void)
 {
     for (int r = 0; r < 15; r++)
@@ -760,6 +772,8 @@ static void step(void)
     uint32_t pc = reg(M68K_REG_PC), sp = reg(M68K_REG_A7);
     bool waiting = Load.on && in_disk_io(pc);
     arrive(pc, 0, waiting);
+    if (waiting && Load.on)
+        select_drive();
     if (deliverable()) {
         if (sched_c_stack(sp)) {
             run_handler();

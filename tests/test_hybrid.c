@@ -247,6 +247,25 @@ static void test_a_load_takes_its_time_and_frames_go_on(void)
     assert(ram[0x20000 + 20 * SECTOR_SIZE] == 0);
 }
 
+/* The drive's light goes on about 1,000 cycles into a load, and off again a little before its end.
+ */
+static uint8_t Drive[10];
+static void note_drive(void) { Drive[Frame] = Load.on ? Psg[14] & 7 : 0xFF; }
+static void test_the_drive_is_selected_a_little_later(void)
+{
+    int early = 0, late = 0;
+    clear();
+    VblHook = note_drive;
+    for (unsigned turns = 9800; turns < 10200; turns += 20) { /* 240 cycles later each time */
+        assert(RUN(3, INTERRUPTS_ON, 0x303C, (uint16_t)turns, 0x51C8, 0xFFFE, /* dbra D0,itself */
+                   0x7200, 0x7401, 0x7600, TO_20000, DISK_IO_CALL, SPIN));
+        early += Drive[2] == 7;
+        late += Drive[2] == 5;
+        assert(Drive[2] == 0xFF || Drive[3] == 5);
+    }
+    assert(early >= 3 && early <= 5 && late > 0);
+}
+
 static void test_what_the_game_writes_goes_to_the_disk(void)
 {
     clear();
@@ -406,6 +425,7 @@ int main(int argc, char **argv)
     test_a_new_screen_address_shows_a_frame_later();
     test_the_sound_chip_gets_each_write_at_its_time();
     test_a_load_takes_its_time_and_frames_go_on();
+    test_the_drive_is_selected_a_little_later();
     test_what_the_game_writes_goes_to_the_disk();
     test_what_isnt_there_stops_it_with_the_reason();
     test_writes_past_the_end_are_dropped();

@@ -79,7 +79,7 @@ A play of the original in Hatari, plain play without cheats, recorded as an inpu
 _Avoid_: recording, session, playthrough
 
 **Scripted run**:
-A short run whose input log was written by hand and played into Hatari, for what doesn't need a person at the controls.
+A run whose input log was written by hand, or by a program with random inputs, and played into Hatari. It's for what doesn't need a person at the controls.
 _Avoid_: test run, demo (the game has its own)
 
 **Input log**:

@@ -28,8 +28,8 @@ static bool at_right(uint32_t at, int16_t x, int16_t before)
 }
 
 /* $D08C */
-void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
-                  uint32_t data, uint32_t at)
+uint32_t SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
+                      uint32_t data, uint32_t at)
 {
     static const strip all = {0xD254, 0xD27A, 0xD350, 148, 0, 2},
                        not_last = {0xD198, 0xD1BE, 0xD24A, 148, 0, 1},
@@ -41,7 +41,7 @@ void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
     charge(0xD08C, 36);
     if (x < (int16_t)(left - 32) || at_right(0xD09A, x, 0)) {
         charge(0xCD06, 16);
-        return;
+        return at;
     }
 
     charge(0xD0AE, 120);
@@ -105,4 +105,5 @@ void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
         at += skip;
     }
     charge(s->end + (words == 1 ? 4 : 6), words == 1 ? -4 + 24 : 24);
+    return at;
 }

@@ -177,6 +177,7 @@ static void read_trace(const char *path)
         *fr = (frame){.pc = pc};
         before->events[before->count++] =
             (hybrid_event){EVENT_VBL, .pc = pc, .sp = sp, .cycle = frame_start(n) + cycle};
+        int64_t last = frame_start(n) + cycle;
         while ((in = next_input('J', &next_joy, n)))
             joy[0] = in->a, joy[1] = in->b;
         for (const char *p = line; (p = strchr(p, '|')); p++) {
@@ -184,14 +185,18 @@ static void read_trace(const char *path)
                 sscanf(p, "| %7s %x %x %u", what, &pc, &sp, &cycle) != 4)
                 die("%s: frame %ld can't be read", path, n);
             hybrid_event e = {EVENT_KEYBOARD, .pc = pc, .sp = sp, .cycle = frame_start(n) + cycle};
+            /* the picture's next frame has begun, and the handler hasn't: it's held back */
+            if (e.cycle < last)
+                e.cycle = frame_start(n + 1) + cycle;
+            last = e.cycle;
             if (!strcmp(what, "DISK")) {
                 e.what = EVENT_LOADED;
             } else if (port < 2) {
                 e.byte = (uint8_t)joy[port++];
             } else if (!strcmp(what, "FD")) {
                 e.byte = 0xFD, port = 0;
-            } else { /* a key, unless the log has no more */
-                while ((in = next_input('K', &next_key, n)) && in->frame < n)
+            } else { /* a key, of this frame or the one before, unless the log has no more */
+                while ((in = next_input('K', &next_key, n)) && in->frame < n - 1)
                     ;
                 if (!in)
                     continue;

@@ -19,7 +19,8 @@
      JOY 850 00 80      from frame 850 on, the joystick reply has $00 for port 0 and $80 for port
                         1, player 1's. Before the first JOY both are $00. $80 is fire, 1 up, 2
                         down, 4 left, 8 right
-     KEY 900 19         the key $19 goes down in frame 900. $99 is the same key going up
+     KEY 900 19         the key $19 goes down in frame 900, and may reach the game in the next
+                        one. $99 is the same key going up
      SHOT 2600          a replay writes the last picture that was whole when frame 2600 started:
                         what frame 2599 showed, each line as it was when the beam got there
      END 5300           the last frame
@@ -72,9 +73,12 @@ static int Count, Next, Last;
 static char Hatari[32];   /* the version it has to be, or empty */
 static unsigned Entry[2]; /* the VBL and cycle it has to come at, or 0 */
 static int Frame;         /* 0 before the entry point */
-static int Port[2];       /* the reply's bytes, as last read */
-static int Held[2];       /* the same, as the log has them so far */
-static uint32_t Int[4];   /* the numbers of the last @I */
+/* The frame in which Hatari last got a key, or 0. fixrand lets in one a frame, and its byte is here
+   long before the next one. */
+static int Pressed;
+static int Port[2];     /* the reply's bytes, as last read */
+static int Held[2];     /* the same, as the log has them so far */
+static uint32_t Int[4]; /* the numbers of the last @I */
 static uint8_t Dump[FRAME_SIZE];
 static int DumpSize; /* what Dump has so far, memory included */
 
@@ -211,7 +215,7 @@ static void frame_end(void)
     Held[0] = Port[0], Held[1] = Port[1];
 }
 
-static void keyboard_byte(int byte)
+static bool keyboard_byte(int byte)
 {
     fprintf(Trace, " | %02X", byte);
     trace_place(Int, 6);
@@ -219,8 +223,13 @@ static void keyboard_byte(int byte)
         Port[0] = byte;
     else if (Int[3] == NEXT_PORT1)
         Port[1] = byte;
-    else if (Log && byte < 0xF8) /* from there on, it's a packet's first byte */
-        fprintf(Log, "KEY %d %02X\n", Frame, byte);
+    else if (Log && byte < 0xF8) { /* from there on, it's a packet's first byte */
+        /* its own frame may be the next one: it takes a while to get here */
+        if (!Pressed)
+            return fail("fixrand didn't see the key $%02X, so a replay can't have it", byte);
+        fprintf(Log, "KEY %d %02X\n", Pressed, byte);
+    }
+    return true;
 }
 
 /* What follows memory in a frame, in dump.ini's order. */
@@ -284,7 +293,10 @@ static bool run(void)
         } else if (!strncmp(line, "@I", 2)) {
             memcpy(Int, v, sizeof Int);
         } else if (!strncmp(line, "@B", 2)) {
-            keyboard_byte(v[0] & 0xFF);
+            if (!keyboard_byte(v[0] & 0xFF))
+                return false;
+        } else if (!strncmp(line, "@K", 2)) {
+            Pressed = Frame;
         } else if (!strncmp(line, "@L", 2)) {
             fputs(" | DISK", Trace);
             trace_place(v, 4);
@@ -329,7 +341,7 @@ int main(int argc, char **argv)
               stderr);
         return 2;
     }
-    Frame = Port[0] = Port[1] = Held[0] = Held[1] = Count = Next = Last = DumpSize = 0;
+    Frame = Pressed = Port[0] = Port[1] = Held[0] = Held[1] = Count = Next = Last = DumpSize = 0;
     Hatari[0] = 0;
     Ref = record ? NULL : argv[3];
     snprintf(path, sizeof path, record ? "%s" : "%s/trace.txt", argv[3]);

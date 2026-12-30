@@ -67,3 +67,11 @@ For later tickets:
 - `DiskIo`'s operation is the low byte of `D3`: 0 reads, 1 writes, 2 formats a track. The high scores are sector `$31F`.
 - **DEL (`$53`) on the loading screen writes the high scores to the disk**, with no game needed: `KEY 100 53` does it. A game over with 10,000 points does too. Hatari writes the `.wd1772` file when it quits. The disk image in `rom/` had the same SHA-256 after both.
 - A frame is 524,404 bytes unpacked and about 1.1 KB packed, and `capture` does about 90 a second. An hour of play would take about 33 minutes and 200 MB.
+
+**2026-12-30, while slicing milestone 1:** A run recorded with many keys in it didn't replay. `record` logged a key in the frame in which it reached the game, but it gets there about 10,000 cycles after Hatari sees it, which can be a frame later. Hatari also looks for keys up to twice in a frame, and a replay only presses them at the first time. So between 1% and 6% of the keys made a replay differ.
+
+`tools/fixrand.c` now lets a key in only at the first look of a frame while recording, and `capture` logs it with that frame (ADR 0007). What's pressed or moved while the disk starts waits for the game, so the start can't be disturbed that way any more.
+
+**What was tested:** `mise run record` as it is, at the Atari's own speed, with made-up keys and mouse movement but without a real window. 3,073 frames with about 800 key presses and releases replayed exactly, and parity passes on them. Two joysticks played at random through 40 levels do too (`every-level`).
+
+**What wasn't:** a person at a real window, a gamepad, and Linux. So the box above is still open, and the first master run will close it.

@@ -1,0 +1,20 @@
+# 21: Coverage audit
+
+Status: needs-triage
+
+**What to build:** The check that nothing is missing, as in the arcade port: `mise run coverage` replays all runs, runs the differential tests, and prints three lists.
+
+1. **Untranslated:** calls from the C to Musashi that are still in the source.
+2. **Unverified:** blocks that neither a run nor a test has run.
+3. **Dead:** the ones that no input can reach, in a file with the reason for each.
+
+It exits 1 while either of the first two has anything in it. Each gap is closed by a differential test, by a run, or by a reasoned entry in the third list.
+
+- `routines.md` has a column for what never ran. That's where to start.
+- Five routines are likely dead: `ObjectLinkChild`, `ObjectSpawnLinked`, `ObjectAllocLinked`, `$64EE` and `BankFreeAll`. If one isn't, translate it here.
+
+**Blocked by:** 17 (The other bonuses), 18 (The EXTRA bonus), 20 (The last boss, second half).
+
+- [ ] `mise run coverage` prints the three lists, and the first two are empty.
+- [ ] Every entry in the third has a reason.
+- [ ] `mise run test` passes.
