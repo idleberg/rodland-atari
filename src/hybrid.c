@@ -46,7 +46,6 @@
 
 /* The picture: 200 lines of 512 cycles, after 63 without one. Timer B counts the end of each, and
    its handler starts 468 cycles into the line, as measured in Hatari. */
-#define LINES 200
 #define LINE 512
 #define LINE_END (63 * LINE + 468 - IRQ_ENTRY)
 
@@ -82,7 +81,9 @@ int64_t Clock;
 void (*VblHook)(void);
 void (*TaskExitHook)(uint32_t task);
 int64_t (*LoadEndHook)(void);
+void (*PsgHook)(unsigned reg, uint8_t value);
 uint8_t Joystick[2], Key, Io[IO_SIZE], Psg[16];
+video_line Picture[SCREEN_H];
 
 static bool VblPending, TimerBPending, KeyboardPending;
 static int Wait;          /* the cycles that the hardware has added to an instruction */
@@ -98,6 +99,7 @@ static unsigned LoadRegs[15]; /* what DiskIo found in D0-A6 */
 static int64_t SentAt;        /* when the last byte to the keyboard controller is out */
 static int64_t LineEnd;       /* the next end of a line of the picture... */
 static int Line;              /* ...and which one that is */
+static uint32_t Screen;       /* the frame's screen address */
 static uint8_t TimerBCount;   /* lines to go */
 static char Stop[200];        /* why host_run can't go on */
 
@@ -140,9 +142,11 @@ static void io_write(uint32_t a, uint8_t v)
         TimerBCount = v;
     else if (a == MFP_IERA && !(v & TIMER_B))
         TimerBPending = false;
-    else if (a == PSG_WRITE)
+    else if (a == PSG_WRITE) {
         Psg[Io[PSG_SELECT] & 15] = v;
-    else if (a == ACIA_DATA) {
+        if (PsgHook && !LookingAhead)
+            PsgHook(Io[PSG_SELECT] & 15, v);
+    } else if (a == ACIA_DATA) {
         SentAt = (SentAt > Clock ? SentAt : Clock) + KEYBOARD_BYTE;
         if (v == ASK_JOYSTICKS)
             NextReply = Clock + REPLY_AT, ReplyLeft = 3;
@@ -272,6 +276,7 @@ static void take(uint32_t vector)
         Frame++;
         Next = 0;
         VblThere = NOT_YET;
+        Screen = (uint32_t)Io[IO_SCREEN_HIGH] << 16 | (uint32_t)Io[IO_SCREEN_MID] << 8;
         if (VblHook)
             VblHook();
     }
@@ -283,17 +288,28 @@ static void receive(uint8_t byte)
     KeyboardPending = true;
 }
 
+/* Keeps the line that has just been shown. */
+static void show_line(void)
+{
+    video_line *l = &Picture[Line];
+    for (unsigned i = 0; i < sizeof l->planes; i++)
+        l->planes[i] = rd8(Screen + (unsigned)Line * sizeof l->planes + i);
+    memcpy(l->palette, Io + IO_PALETTE, sizeof l->palette);
+}
+
 /* The ends of the picture's lines up to now, which Timer B counts. */
 static void count_lines(void)
 {
     while (Clock >= LineEnd) {
+        if (!LookingAhead)
+            show_line();
         if (Io[MFP_TBCR] == 8 && !--TimerBCount) {
             TimerBCount = Io[MFP_TBDR];
             TimerBPending = Io[MFP_IERA] & TIMER_B;
         }
         LineEnd += LINE;
-        if (++Line == LINES)
-            Line = 0, LineEnd += FRAME_CYCLES - LINES * LINE;
+        if (++Line == SCREEN_H)
+            Line = 0, LineEnd += FRAME_CYCLES - SCREEN_H * LINE;
     }
 }
 

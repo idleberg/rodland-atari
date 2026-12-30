@@ -4,9 +4,10 @@
 
    REF/trace.txt decides where each frame starts, where each byte from the keyboard controller
    comes, and when a load is over (ADR 0008). Memory, the palette, the screen address and the sound
-   chip's registers are compared at the start of each settled frame's VBL handler. parity stops at
-   the first difference outside the parity mask, and names it. --poke changes the byte at ADDRESS,
-   in hex, at the start of FRAME, and parity has to fail then.
+   chip's registers are compared at the start of each settled frame's VBL handler. So is the picture
+   that the frame before showed, where the log has a SHOT. parity stops at the first difference
+   outside the parity mask, and names it. --poke changes the byte at ADDRESS, in hex, at the start
+   of FRAME, and parity has to fail then.
 
    It also reports the catch-up ticks, and the model misses: where the port's own clock would have
    had a VBL at another instruction than the reference. The ones that count are those that change
@@ -24,11 +25,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <SDL3/SDL.h>
+
 #include "disk.h"
 #include "hybrid.h"
 #include "m68k.h"
 #include "mem.h"
 #include "ref.h"
+#include "video.h"
 
 /* A frame of the reference, as tools/capture.c has it. */
 #define FRAME_SIZE 0x80074
@@ -62,7 +66,7 @@ typedef struct {
 } frame;
 
 typedef struct {
-    char what; /* J or K, as in the log */
+    char what; /* J, K or S, as in the log */
     long frame;
     unsigned a, b;
 } input;
@@ -83,6 +87,8 @@ static struct {     /* how the port's own clock does (ADR 0008) */
     int64_t sum, most; /* cycles that it's off */
 } Model;
 static bool OwnRunning; /* VBL_RUNNING where the port's own clock has the next VBL */
+static const char *RefDir;
+static long Pictures; /* that match */
 static ref_reader *Ref;
 static const uint8_t *Dump; /* the reference at the start of the next frame */
 static long PokeFrame;
@@ -132,7 +138,8 @@ static void read_log(const char *path)
         input in = {.what = line[0]};
         if (sscanf(line, "END %ld", &End) == 1 ||
             (sscanf(line, "JOY %ld %x %x", &in.frame, &in.a, &in.b) != 3 &&
-             sscanf(line, "KEY %ld %x", &in.frame, &in.a) != 2))
+             sscanf(line, "KEY %ld %x", &in.frame, &in.a) != 2 &&
+             sscanf(line, "SHOT %ld", &in.frame) != 1))
             continue;
         Inputs = grow(Inputs, InputCount, sizeof *Inputs);
         Inputs[InputCount++] = in;
@@ -140,7 +147,7 @@ static void read_log(const char *path)
     fclose(f);
 }
 
-/* The next JOY or KEY from *at on, up to frame n, or NULL. */
+/* The next line of a kind from *at on, up to frame n, or NULL. */
 static const input *next_input(char what, long *at, long n)
 {
     for (; *at < InputCount && Inputs[*at].frame <= n; ++*at)
@@ -356,6 +363,39 @@ static bool compare(long n)
            same(n, "the sound chip", Dump + DUMP_PSG, Psg, 16);
 }
 
+/* Compares the picture that frame n - 1 showed with Hatari's, if the log has a SHOT n. Hatari's has
+   each pixel twice in both directions. */
+static bool compare_picture(long n)
+{
+    static uint32_t port[SCREEN_H][SCREEN_W];
+    static long next;
+    const input *in;
+    char path[4096];
+    while ((in = next_input('S', &next, n)) && in->frame < n)
+        ;
+    if (!in)
+        return true;
+    snprintf(path, sizeof path, "%s/shot_%ld.png", RefDir, n);
+    SDL_Surface *png = SDL_LoadPNG(path), *shot = SDL_ConvertSurface(png, SDL_PIXELFORMAT_XRGB8888);
+    if (!shot || shot->w != 2 * SCREEN_W || shot->h != 2 * SCREEN_H)
+        die("%s isn't there, or isn't a picture of the right size: capture the run again", path);
+    video_draw(Picture, port);
+    for (int y = 0; y < shot->h; y++) {
+        const uint32_t *row = (const uint32_t *)((const uint8_t *)shot->pixels + y * shot->pitch);
+        for (int x = 0; x < shot->w; x++)
+            if ((row[x] & 0xFFFFFF) != port[y / 2][x / 2]) {
+                printf("parity: frame %ld: the picture differs at %d,%d: reference #%06X, port "
+                       "#%06X\n",
+                       n, x / 2, y / 2, (unsigned)row[x] & 0xFFFFFF, (unsigned)port[y / 2][x / 2]);
+                return false;
+            }
+    }
+    SDL_DestroySurface(shot);
+    SDL_DestroySurface(png);
+    Pictures++;
+    return true;
+}
+
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
 static uint32_t be32(const uint8_t *p) { return (uint32_t)be16(p) << 16 | be16(p + 2); }
 
@@ -431,6 +471,8 @@ static void start_frame(void)
         play(n);
     } else {
         count_misses();
+        if (!compare_picture(n))
+            exit(1);
         if (settled(Frames[n].pc)) {
             if (!compare(n))
                 exit(1);
@@ -464,6 +506,8 @@ static void report(void)
     printf("parity: frames 1-%ld match in all %ld settled frames, at most %ld without one "
            "(up to frame %ld)\n",
            Last, Settled, Longest, LongestAt);
+    if (Pictures)
+        printf("parity: pictures that match: %ld\n", Pictures);
     printf("parity: not found where the reference has them: %ld VBLs, %ld bytes from the keyboard "
            "controller, %ld ends of loads\n",
            Misplaced[EVENT_VBL], Misplaced[EVENT_KEYBOARD], Misplaced[EVENT_LOADED]);
@@ -522,6 +566,7 @@ int main(int argc, char **argv)
     }
     PokeAt = poke;
     const char *log = argv[argc - 2], *ref = argv[argc - 1];
+    RefDir = ref;
     if (!read_disk()) {
         puts("parity: skipped, no disk image (RODLAND_DISK)");
         return 77;

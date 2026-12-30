@@ -23,13 +23,10 @@ description = "Write the entry image and every pack to out/"
 depends = ["build"]
 run = 'build/extract "${RODLAND_DISK:?set it to your disk image in mise.local.toml}" out'
 
-[tasks.play]
-description = "Play the release build"
+[tasks.play-dev]
+description = "Play the hybrid dev build (ADR 0005): play-dev [the disk image]"
 depends = ["build"]
-run = '''
-app=build/rodland
-[ "$(uname)" != Darwin ] || app=build/Rod-Land.app/Contents/MacOS/Rod-Land
-"$app"'''
+run = "build/rodland_dev"
 
 [tasks.dis]
 description = "Disassemble the original: dis <start> <end>, in hex, e.g. 4EB4 4F04"
@@ -107,6 +104,7 @@ cp tools/hatari/* "$dir"
 cd "$dir"
 mv "${usage_mode}.ini" run.ini
 for port in 0 1; do printf 'r d0=0\nparse byte.ini\n' > "joy$port.ini"; done
+echo '# no picture' > shot.ini
 mkdir home # empty, which keeps the developer's own Hatari settings out
 HOME="$PWD/home" DYLD_INSERT_LIBRARIES="$lib" LD_PRELOAD="$lib" exec "${HATARI_BIN:-hatari}" \
   --configfile hatari.cfg --machine ste --memsize 0 ${tos:+--tos "$tos"} \
@@ -177,7 +175,7 @@ case "$run" in "" | *[!A-Za-z0-9_-]*) echo "'$run': a run's name has only letter
 [ -e "tests/fixtures/$run.log" ] || { echo "capture: no tests/fixtures/$run.log" >&2; exit 1; }
 rm -rf "$ref" && mkdir -p "$ref" "work/hatari/$run"
 export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
-mise run atari capture "$run" -- --cmd-fifo cmd --borders off --statusbar off --frameskips 0 2>&1 >/dev/null |
+mise run atari capture "$run" -- --cmd-fifo cmd --borders off --statusbar off --drive-led off --frameskips 0 2>&1 >/dev/null |
   (cd "work/hatari/$run" && ../../../build/capture replay "$OLDPWD/tests/fixtures/$run.log" "$ref" ${usage_last_frame:-}) |
   build/pack 0x80074 "$ref/ram.bin"
 frames="$(grep -vc '^#' "$ref/trace.txt")"

@@ -1,3 +1,8 @@
 # No input: what the game shows by itself. The format is in tools/capture.c
+# the title, with a palette split
 SHOT 800
+# the high scores
+SHOT 1900
+# a page of the story, with another split
+SHOT 2700
 END 3000

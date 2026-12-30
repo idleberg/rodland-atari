@@ -2,27 +2,37 @@
 
 A native port of the Atari ST version of *Rod-Land* to macOS, Windows and Linux. The game code is translated to C, routine by routine, from the original 68000 program, and it runs on SDL3.
 
-There's nothing to play yet: so far the port only opens an empty window. [docs/tickets/](docs/tickets/) has what's next.
+The game can be played already, but on a development build: nothing is translated yet, and the original program runs on a 68000 core. No release will have that. [docs/tickets/](docs/tickets/) has what's next.
 
 > [!NOTE]
 > This is an unofficial fan project. It isn't affiliated with or endorsed by Jaleco or any other rights holder of *Rod-Land*, and it doesn't include any game data.
 
 ## Game data
 
-The port needs the game's disk image, an `.stx` file, and will read all graphics, sound and levels from it.
+The port needs the game's disk image, an `.stx` file, and reads all graphics, sound and levels from it. It asks for the file the first time, unless it's on the command line or in `RODLAND_DISK`, and then remembers where it is. It never writes to it, so high scores are lost when you quit.
 
 ## Building
 
 You need [mise](https://mise.jdx.dev) and a C and C++ compiler. mise provides CMake and Ninja, and SDL3 is downloaded during the build. On Linux, SDL3 also needs the development packages that [ci.yml](.github/workflows/ci.yml) installs.
 
 ```sh
-mise run build   # builds build/Rod-Land.app on macOS, build/rodland elsewhere
-mise run test    # builds and runs the tests
-mise run play    # builds and starts the port
-mise run extract # writes the entry image and every pack to out/, for the reverse-engineering tools
+mise run build    # builds everything into build/
+mise run test     # builds and runs the tests
+mise run play-dev # builds and starts the game
+mise run extract  # writes the entry image and every pack to out/, for the reverse-engineering tools
 ```
 
-Escape closes the window.
+## Controls
+
+The first gamepad is player 1's joystick and the second is player 2's, with the bottom face button as fire. The keyboard has the original's own keys:
+
+| Key | |
+| --- | --- |
+| Cursor keys, and either Shift for fire | player 2 |
+| P | pause |
+| M | music on or off |
+| Escape | give up the game |
+| F11 or Alt+Enter | fullscreen, which is the port's own |
 
 ## Development
 
@@ -58,7 +68,7 @@ These need [Hatari](https://www.hatari-emu.org), on macOS or Linux, and the disk
 - `mise run record <run>` does the same and writes an input log to `tests/fixtures/<run>.log` when you close the window. Leave the mouse and the keys alone until the game is there, or it stops and asks you to start again.
 - `mise run capture <run> [last frame]` plays that log into Hatari without a window, at about 90 frames a second, and writes the reference to `work/ref/<run>/`. If the replay isn't what was recorded, it says where they part.
 
-Then `mise run parity [run]` replays the log on the port, compares its memory with the reference and names the first difference. Without a run, it does every one that has a reference. It needs the disk image but not Hatari. With `--no-sync`, the port runs on its own clock and only the ticks of each frame are compared.
+Then `mise run parity [run]` replays the log on the port, compares its memory and the pictures that the log asks for with the reference and names the first difference. Without a run, it does every one that has a reference. It needs the disk image but not Hatari. With `--no-sync`, the port runs on its own clock and only the ticks of each frame are compared.
 
 A log can also be written by hand. [tools/capture.c](tools/capture.c) describes the format of the log and of the reference. The disk image itself is never written to: each run gets a copy in `work/hatari/<run>/`.
 

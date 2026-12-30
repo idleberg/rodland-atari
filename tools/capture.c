@@ -9,8 +9,8 @@
      frames to stdout, for pack, and REF/trace.txt and REF/shot_<frame>.png
 
    Hatari's stderr comes in on stdin, with what the command files in tools/hatari/ print. capture
-   runs in Hatari's folder, where a replay writes joy0.ini, joy1.ini and Hatari's command FIFO,
-   cmd. Exits 0, 1 if the run went wrong, or 2 on bad arguments.
+   runs in Hatari's folder, where a replay writes joy0.ini, joy1.ini, shot.ini and Hatari's command
+   FIFO, cmd. Exits 0, 1 if the run went wrong, or 2 on bad arguments.
 
    The input log is text, a line for each thing, in the order of the frames:
      HATARI 2.6.1       the Hatari it was recorded on, and
@@ -21,7 +21,7 @@
                         down, 4 left, 8 right
      KEY 900 19         the key $19 goes down in frame 900. $99 is the same key going up
      SHOT 2600          a replay writes the last picture that was whole when frame 2600 started:
-                        what frame 2599 showed, from the memory and screen address of its dump
+                        what frame 2599 showed, each line as it was when the beam got there
      END 5300           the last frame
    Lines that start with # and empty ones are skipped.
 
@@ -53,6 +53,7 @@
 
 #define MEMORY_SIZE 0x80000
 #define FRAME_SIZE 0x80074
+#define NO_SHOT "# no picture\n" /* in shot.ini, most of the time */
 
 /* KeyboardIntNext, which says what KeyboardInt's next byte is. 0: a key, or a reply's first byte */
 #define NEXT_PORT0 0xC4D2u
@@ -150,16 +151,23 @@ static bool tell(const char *format, ...)
     return ok || fail("can't write to Hatari's command FIFO");
 }
 
-/* What the game reads as a port's byte, from now on. */
-static bool set_port(int port, unsigned byte)
+/* Replaces a command file that tools/hatari/'s parse on the way. */
+static bool put_commands(const char *path, const char *format, ...)
 {
-    char path[] = "joy0.ini";
-    path[3] = (char)('0' + port);
+    va_list args;
     FILE *f = fopen(path, "w");
-    bool ok = f && fprintf(f, "r d0=$%02X\nparse byte.ini\n", byte) > 0;
+    va_start(args, format);
+    bool ok = f && vfprintf(f, format, args) > 0;
+    va_end(args);
     if (f && fclose(f) != 0)
         ok = false;
     return ok || fail("can't write %s", path);
+}
+
+/* What the game reads as a port's byte, from now on. */
+static bool set_port(int port, unsigned byte)
+{
+    return put_commands(port ? "joy1.ini" : "joy0.ini", "r d0=$%02X\nparse byte.ini\n", byte);
 }
 
 /* At the start of a frame's VBL handler, gives Hatari what the log has for the frame. This is in
@@ -167,6 +175,10 @@ static bool set_port(int port, unsigned byte)
    all of its dump is read. */
 static bool play(void)
 {
+    static bool pictured; /* in the frame before */
+    if (pictured && !put_commands("shot.ini", NO_SHOT))
+        return false;
+    pictured = false;
     for (; Next < Count && Events[Next].frame <= Frame; Next++) {
         const event *e = &Events[Next];
         bool ok;
@@ -175,8 +187,8 @@ static bool play(void)
         else if (e->what == 'K')
             /* in hex, because Hatari takes a single digit for the character */
             ok = tell("hatari-event key%s 0x%02X\n", e->a & 0x80 ? "up" : "down", e->a & 0x7F);
-        else
-            ok = tell("hatari-debug screenshot %s/shot_%d.png\n", Ref, e->frame);
+        else /* not through the FIFO, which Hatari may first look at in the next frame */
+            ok = pictured = put_commands("shot.ini", "screenshot %s/shot_%d.png\n", Ref, e->frame);
         if (!ok)
             return false;
     }

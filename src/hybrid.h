@@ -5,10 +5,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "video.h"
+
 /* The hybrid dev build (ADR 0005): the original runs on Musashi from the entry point, over the
    port's ram, with the little of the Atari's hardware that it uses. Traps by address hand it to C,
    and so far that's only DiskIo. Everything is timed on one clock, in CPU cycles since the entry
    point (ADR 0008). Never shipped. */
+
+#define CPU_HZ 8021247 /* an STE's, for 50 Hz */
 
 /* The start of frame n, which is the first of 313 lines, as Hatari counts them. Frame 1 has begun
    before the entry point, and at 60 Hz, so it isn't a whole one (bootstrap ticket 04). */
@@ -70,6 +74,8 @@ extern void (*VblHook)(void); /* called when a frame's VBL handler is about to s
 extern void (*TaskExitHook)(uint32_t task); /* called when a task ends, with its block, or NULL */
 /* Called when a load starts, for the cycle at which it's over. NULL: at the port's own rate. */
 extern int64_t (*LoadEndHook)(void);
+/* Called when the game writes one of the sound chip's registers, at Clock, or NULL. */
+extern void (*PsgHook)(unsigned reg, uint8_t value);
 extern uint8_t Joystick[2]; /* the bytes for port 0 and port 1, on the port's own clock */
 extern uint8_t Key;         /* and one from the keyboard, which is 0 again once it's in */
 
@@ -80,6 +86,9 @@ extern uint8_t Io[IO_SIZE]; /* the hardware's registers, as last written, and wh
 #define IO_SCREEN_MID 0x203u
 #define IO_PALETTE 0x240u /* 16 words */
 extern uint8_t Psg[16];   /* the sound chip's own */
+/* What the frame that has just ended showed, at the start of each VBL handler. Frame 1 isn't a
+   whole one and shows nothing. */
+extern video_line Picture[SCREEN_H];
 
 /* At the entry point, with the entry image that's in ram (disk.h). */
 void host_init(void);

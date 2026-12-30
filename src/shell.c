@@ -1,0 +1,403 @@
+/* The shell (ADR 0010), on SDL3. Cut down from the arcade port's. */
+#include "shell.h"
+
+#include <SDL3/SDL.h>
+
+#include "audio.h"
+#include "disk.h"
+#include "hybrid.h"
+#include "video.h"
+
+#define DEAD_ZONE 16384 /* of 32767: how far the left stick goes before it's a direction */
+#define FRAME_NS (FRAME_CYCLES * SDL_NS_PER_SECOND / CPU_HZ)
+
+static SDL_Window *Window;
+static SDL_Renderer *Renderer;
+static SDL_Texture *Screen;
+static SDL_Gamepad *Pads[2]; /* each player's, or NULL */
+static Uint64 Due;           /* when the frame now running should have ended */
+
+/* The Atari's codes for the keys where a PC or a Mac has them. Help and Undo are Page Up and Page
+   Down on a keyboard without them. */
+static const uint8_t AtariKey[SDL_SCANCODE_COUNT] = {
+    [SDL_SCANCODE_ESCAPE] = 0x01,
+    [SDL_SCANCODE_1] = 0x02,
+    [SDL_SCANCODE_2] = 0x03,
+    [SDL_SCANCODE_3] = 0x04,
+    [SDL_SCANCODE_4] = 0x05,
+    [SDL_SCANCODE_5] = 0x06,
+    [SDL_SCANCODE_6] = 0x07,
+    [SDL_SCANCODE_7] = 0x08,
+    [SDL_SCANCODE_8] = 0x09,
+    [SDL_SCANCODE_9] = 0x0A,
+    [SDL_SCANCODE_0] = 0x0B,
+    [SDL_SCANCODE_MINUS] = 0x0C,
+    [SDL_SCANCODE_EQUALS] = 0x0D,
+    [SDL_SCANCODE_BACKSPACE] = 0x0E,
+    [SDL_SCANCODE_TAB] = 0x0F,
+    [SDL_SCANCODE_Q] = 0x10,
+    [SDL_SCANCODE_W] = 0x11,
+    [SDL_SCANCODE_E] = 0x12,
+    [SDL_SCANCODE_R] = 0x13,
+    [SDL_SCANCODE_T] = 0x14,
+    [SDL_SCANCODE_Y] = 0x15,
+    [SDL_SCANCODE_U] = 0x16,
+    [SDL_SCANCODE_I] = 0x17,
+    [SDL_SCANCODE_O] = 0x18,
+    [SDL_SCANCODE_P] = 0x19,
+    [SDL_SCANCODE_LEFTBRACKET] = 0x1A,
+    [SDL_SCANCODE_RIGHTBRACKET] = 0x1B,
+    [SDL_SCANCODE_RETURN] = 0x1C,
+    [SDL_SCANCODE_LCTRL] = 0x1D,
+    [SDL_SCANCODE_RCTRL] = 0x1D,
+    [SDL_SCANCODE_A] = 0x1E,
+    [SDL_SCANCODE_S] = 0x1F,
+    [SDL_SCANCODE_D] = 0x20,
+    [SDL_SCANCODE_F] = 0x21,
+    [SDL_SCANCODE_G] = 0x22,
+    [SDL_SCANCODE_H] = 0x23,
+    [SDL_SCANCODE_J] = 0x24,
+    [SDL_SCANCODE_K] = 0x25,
+    [SDL_SCANCODE_L] = 0x26,
+    [SDL_SCANCODE_SEMICOLON] = 0x27,
+    [SDL_SCANCODE_APOSTROPHE] = 0x28,
+    [SDL_SCANCODE_GRAVE] = 0x29,
+    [SDL_SCANCODE_LSHIFT] = 0x2A,
+    [SDL_SCANCODE_BACKSLASH] = 0x2B,
+    [SDL_SCANCODE_Z] = 0x2C,
+    [SDL_SCANCODE_X] = 0x2D,
+    [SDL_SCANCODE_C] = 0x2E,
+    [SDL_SCANCODE_V] = 0x2F,
+    [SDL_SCANCODE_B] = 0x30,
+    [SDL_SCANCODE_N] = 0x31,
+    [SDL_SCANCODE_M] = 0x32,
+    [SDL_SCANCODE_COMMA] = 0x33,
+    [SDL_SCANCODE_PERIOD] = 0x34,
+    [SDL_SCANCODE_SLASH] = 0x35,
+    [SDL_SCANCODE_RSHIFT] = 0x36,
+    [SDL_SCANCODE_LALT] = 0x38,
+    [SDL_SCANCODE_RALT] = 0x38,
+    [SDL_SCANCODE_SPACE] = 0x39,
+    [SDL_SCANCODE_CAPSLOCK] = 0x3A,
+    [SDL_SCANCODE_F1] = 0x3B,
+    [SDL_SCANCODE_F2] = 0x3C,
+    [SDL_SCANCODE_F3] = 0x3D,
+    [SDL_SCANCODE_F4] = 0x3E,
+    [SDL_SCANCODE_F5] = 0x3F,
+    [SDL_SCANCODE_F6] = 0x40,
+    [SDL_SCANCODE_F7] = 0x41,
+    [SDL_SCANCODE_F8] = 0x42,
+    [SDL_SCANCODE_F9] = 0x43,
+    [SDL_SCANCODE_F10] = 0x44,
+    [SDL_SCANCODE_HOME] = 0x47,
+    [SDL_SCANCODE_UP] = 0x48,
+    [SDL_SCANCODE_KP_MINUS] = 0x4A,
+    [SDL_SCANCODE_LEFT] = 0x4B,
+    [SDL_SCANCODE_RIGHT] = 0x4D,
+    [SDL_SCANCODE_KP_PLUS] = 0x4E,
+    [SDL_SCANCODE_DOWN] = 0x50,
+    [SDL_SCANCODE_INSERT] = 0x52,
+    [SDL_SCANCODE_DELETE] = 0x53,
+    [SDL_SCANCODE_NONUSBACKSLASH] = 0x60,
+    [SDL_SCANCODE_UNDO] = 0x61,
+    [SDL_SCANCODE_PAGEDOWN] = 0x61,
+    [SDL_SCANCODE_HELP] = 0x62,
+    [SDL_SCANCODE_PAGEUP] = 0x62,
+    [SDL_SCANCODE_KP_LEFTPAREN] = 0x63,
+    [SDL_SCANCODE_KP_RIGHTPAREN] = 0x64,
+    [SDL_SCANCODE_KP_DIVIDE] = 0x65,
+    [SDL_SCANCODE_KP_MULTIPLY] = 0x66,
+    [SDL_SCANCODE_KP_7] = 0x67,
+    [SDL_SCANCODE_KP_8] = 0x68,
+    [SDL_SCANCODE_KP_9] = 0x69,
+    [SDL_SCANCODE_KP_4] = 0x6A,
+    [SDL_SCANCODE_KP_5] = 0x6B,
+    [SDL_SCANCODE_KP_6] = 0x6C,
+    [SDL_SCANCODE_KP_1] = 0x6D,
+    [SDL_SCANCODE_KP_2] = 0x6E,
+    [SDL_SCANCODE_KP_3] = 0x6F,
+    [SDL_SCANCODE_KP_0] = 0x70,
+    [SDL_SCANCODE_KP_PERIOD] = 0x71,
+    [SDL_SCANCODE_KP_ENTER] = 0x72,
+};
+#define KEY_UP 0x80
+
+/* The codes that the game hasn't got yet.
+   ponytail: one a frame, so of keys pressed at once the second comes 20 ms late. On the Atari it's
+   1.3 ms. A hook in the hybrid for the next one if that's ever felt. */
+static uint8_t Keys[64];
+static unsigned KeysIn, KeysOut;
+
+bool shell_open(void)
+{
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD) ||
+        !SDL_CreateWindowAndRenderer("Rod-Land", 3 * SCREEN_W, 3 * SCREEN_H,
+                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &Window,
+                                     &Renderer) ||
+        !SDL_SetWindowMinimumSize(Window, SCREEN_W, SCREEN_H) ||
+        !SDL_SetRenderLogicalPresentation(Renderer, SCREEN_W, SCREEN_H,
+                                          SDL_LOGICAL_PRESENTATION_INTEGER_SCALE) ||
+        !(Screen = SDL_CreateTexture(Renderer, SDL_PIXELFORMAT_XRGB8888,
+                                     SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H)) ||
+        !SDL_SetTextureScaleMode(Screen, SDL_SCALEMODE_NEAREST)) {
+        SDL_Log("rodland: %s", SDL_GetError());
+        return false;
+    }
+    SDL_SetRenderVSync(Renderer, 1); /* a renderer without it still plays */
+    audio_open();
+    Due = SDL_GetTicksNS();
+    return true;
+}
+
+void shell_close(void) { SDL_Quit(); }
+
+static void show(void)
+{
+    static uint32_t px[SCREEN_H][SCREEN_W];
+    /* a frame behind, VSync is the brake: a display under 50 Hz. Drop one. */
+    if (SDL_GetTicksNS() >= Due + FRAME_NS)
+        return;
+    video_draw(Picture, px);
+    SDL_UpdateTexture(Screen, NULL, px, sizeof px[0]);
+    SDL_RenderClear(Renderer);
+    SDL_RenderTexture(Renderer, Screen, NULL, NULL);
+    SDL_RenderPresent(Renderer);
+}
+
+/* The audio device is the clock, or without one, SDL's timer (ADR 0010). */
+static void pace(void)
+{
+    int audio = audio_wait();
+    Uint64 now = SDL_GetTicksNS();
+    Due += FRAME_NS;
+    if (audio == AUDIO_NONE && now < Due)
+        SDL_DelayPrecise(Due - now);
+    else if (audio == AUDIO_WAITED || now > Due + 5 * FRAME_NS)
+        Due = now; /* the device's time, or it stood still, as when the window is dragged: don't
+                      rush to catch up */
+}
+
+/* Unplugged pads give up their player, and the others take what's free, in the order they
+   connected. */
+static void seat_pads(void)
+{
+    for (int p = 0; p < 2; p++)
+        if (Pads[p] && !SDL_GamepadConnected(Pads[p])) {
+            SDL_CloseGamepad(Pads[p]);
+            Pads[p] = NULL;
+        }
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    for (int i = 0; i < n; i++)
+        for (int p = 0; p < 2 && !SDL_GetGamepadFromID(ids[i]); p++)
+            if (!Pads[p])
+                Pads[p] = SDL_OpenGamepad(ids[i]);
+    SDL_free(ids);
+}
+
+/* The keys that are the shell's own. */
+static bool toggles_fullscreen(const SDL_KeyboardEvent *k)
+{
+    return k->scancode == SDL_SCANCODE_F11 ||
+           (k->scancode == SDL_SCANCODE_RETURN && k->mod & SDL_KMOD_ALT);
+}
+
+static void send_key(const SDL_KeyboardEvent *k)
+{
+    uint8_t code = k->scancode < SDL_SCANCODE_COUNT ? AtariKey[k->scancode] : 0;
+    if (code && KeysIn - KeysOut < sizeof Keys)
+        Keys[KeysIn++ % sizeof Keys] = k->down ? code : code | KEY_UP;
+}
+
+/* False if the player has quit. */
+static bool events(void)
+{
+    SDL_Event e;
+    while (SDL_PollEvent(&e))
+        switch (e.type) {
+        case SDL_EVENT_GAMEPAD_ADDED:
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            seat_pads();
+            break;
+        case SDL_EVENT_KEY_DOWN:
+            if (e.key.repeat)
+                break;
+            if (toggles_fullscreen(&e.key)) {
+                SDL_SetWindowFullscreen(Window,
+                                        !(SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN));
+                break;
+            } /* fall through */
+        case SDL_EVENT_KEY_UP:
+            send_key(&e.key);
+            break;
+        case SDL_EVENT_QUIT:
+            return false;
+        }
+    return true;
+}
+
+/* What a pad holds, as a byte of the joystick reply. */
+static uint8_t held(SDL_Gamepad *pad)
+{
+    enum { UP = 0x01, DOWN = 0x02, LEFT = 0x04, RIGHT = 0x08, FIRE = 0x80 };
+    static const struct {
+        SDL_GamepadButton button;
+        uint8_t bit;
+    } Buttons[] = {{SDL_GAMEPAD_BUTTON_DPAD_UP, UP},
+                   {SDL_GAMEPAD_BUTTON_DPAD_DOWN, DOWN},
+                   {SDL_GAMEPAD_BUTTON_DPAD_LEFT, LEFT},
+                   {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, RIGHT},
+                   {SDL_GAMEPAD_BUTTON_SOUTH, FIRE}};
+    if (!pad)
+        return 0;
+    int x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+    int y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+    unsigned bits = (y < -DEAD_ZONE ? UP : 0) | (y > DEAD_ZONE ? DOWN : 0) |
+                    (x < -DEAD_ZONE ? LEFT : 0) | (x > DEAD_ZONE ? RIGHT : 0);
+    for (int i = 0; i < (int)SDL_arraysize(Buttons); i++)
+        if (SDL_GetGamepadButton(pad, Buttons[i].button))
+            bits |= Buttons[i].bit;
+    /* opposite directions are neither: the Atari's joystick can't do both */
+    if ((bits & (UP | DOWN)) == (UP | DOWN))
+        bits &= ~(unsigned)(UP | DOWN);
+    if ((bits & (LEFT | RIGHT)) == (LEFT | RIGHT))
+        bits &= ~(unsigned)(LEFT | RIGHT);
+    return (uint8_t)bits;
+}
+
+bool shell_frame(void)
+{
+    audio_frame(); /* before show, which waits for VSync */
+    show();
+    pace(); /* before the inputs, so the next frame has the latest */
+    if (!events())
+        return false;
+    Joystick[1] = held(Pads[0]);
+    Joystick[0] = held(Pads[1]);
+    if (!Key && KeysOut != KeysIn)
+        Key = Keys[KeysOut++ % sizeof Keys];
+    return true;
+}
+
+/* The text without the spaces around it, in place. */
+static char *trim(char *s)
+{
+    while (SDL_isspace(*s))
+        s++;
+    char *end = s + SDL_strlen(s);
+    while (end > s && SDL_isspace(end[-1]))
+        end--;
+    *end = 0;
+    return s;
+}
+
+char *config_disk(const char *file)
+{
+    char *text = SDL_LoadFile(file, NULL), *path = NULL, *next;
+    for (char *line = text; line && !path; line = next) {
+        if ((next = SDL_strchr(line, '\n')))
+            *next++ = 0;
+        char *value = SDL_strchr(line, '=');
+        if (!value)
+            continue;
+        *value++ = 0;
+        if (SDL_strcmp(trim(line), "disk") == 0 && *(value = trim(value)))
+            path = SDL_strdup(value);
+    }
+    SDL_free(text);
+    return path;
+}
+
+bool config_save_disk(const char *file, const char *path)
+{
+    char *text;
+    int len = SDL_asprintf(&text, "disk = %s\n", path);
+    bool ok = len >= 0 && SDL_SaveFile(file, text, (size_t)len);
+    if (len >= 0)
+        SDL_free(text);
+    return ok;
+}
+
+static void box(SDL_MessageBoxFlags kind, const char *text)
+{
+    SDL_ShowSimpleMessageBox(kind, "Rod-Land needs the game's disk image", text, NULL);
+}
+
+static SDL_AtomicInt Answered; /* the file dialog's answer is in Chosen */
+static char *Chosen;
+
+/* From any thread. */
+static void SDLCALL file_chosen(void *userdata, const char *const *files, int filter)
+{
+    (void)userdata, (void)filter;
+    if (!files)
+        SDL_Log("rodland: no file dialog, so give the disk image on the command line: %s",
+                SDL_GetError());
+    Chosen = files && *files ? SDL_strdup(*files) : NULL;
+    SDL_SetAtomicInt(&Answered, 1);
+}
+
+/* The file that the player picks, for SDL_free, or NULL if they cancel. */
+static char *choose(void)
+{
+    static const SDL_DialogFileFilter filters[] = {{"Disk image (.stx)", "stx"}};
+    SDL_Event e;
+    SDL_SetAtomicInt(&Answered, 0);
+    SDL_ShowOpenFileDialog(file_chosen, NULL, NULL, filters, SDL_arraysize(filters), NULL, false);
+    while (!SDL_GetAtomicInt(&Answered)) /* it needs the events pumped */
+        if (SDL_WaitEventTimeout(&e, 50) && e.type == SDL_EVENT_QUIT)
+            return NULL;
+    return Chosen;
+}
+
+/* False, with the reason in err, if the file at path isn't the disk image. It's only read: what the
+   game writes stays in memory. */
+static bool load(const char *path, char *err, size_t errlen)
+{
+    size_t size;
+    void *file = SDL_LoadFile(path, &size);
+    bool ok = file && disk_load(file, size, err, errlen);
+    if (!file)
+        SDL_strlcpy(err, SDL_GetError(), errlen);
+    SDL_free(file);
+    return ok;
+}
+
+bool shell_disk(const char *path)
+{
+    SDL_SetAppMetadata("Rod-Land", NULL, NULL);
+    /* else Ctrl+C is an event too, and one that waits until the game asks for it */
+    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        SDL_Log("rodland: %s", SDL_GetError());
+        return false;
+    }
+    char *pref = SDL_GetPrefPath("", "rodland-atari"), *config = NULL;
+    if (pref)
+        SDL_asprintf(&config, "%sconfig.txt", pref);
+    SDL_free(pref);
+
+    if (!path)
+        path = SDL_getenv("RODLAND_DISK");
+    char *from = path && *path ? SDL_strdup(path) : config_disk(config);
+    bool picked = !from, ok = false;
+    if (picked) {
+        box(SDL_MESSAGEBOX_INFORMATION, "Choose the disk image, an .stx file.");
+        from = choose();
+    }
+    char err[1024], *text;
+    while (from && !(ok = load(from, err, sizeof err))) {
+        if (SDL_asprintf(&text, "%s can't be used: %s", from, err) >= 0) {
+            box(SDL_MESSAGEBOX_ERROR, text);
+            SDL_free(text);
+        }
+        SDL_free(from);
+        from = choose();
+        picked = true;
+    }
+    if (ok && picked && !config_save_disk(config, from))
+        SDL_Log("rodland: can't save the disk image's path: %s", SDL_GetError());
+    SDL_free(from);
+    SDL_free(config);
+    return ok;
+}

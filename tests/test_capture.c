@@ -66,6 +66,9 @@ static int injected(const char *path)
     return (int)byte;
 }
 
+/* Whether shot.ini takes a picture, as dump.ini has it do once the dump is read. */
+static bool pictured(char *path) { return sscanf(load("shot.ini"), "screenshot %99s", path) == 1; }
+
 static void hatari(const fake *f, int fifo)
 {
     static char memory[0x80000];
@@ -92,6 +95,9 @@ static void hatari(const fake *f, int fifo)
         cmd[len > 0 ? len : 0] = 0;
         if (cmd[0])
             fprintf(told, "%d %s", n, cmd);
+        char picture[100];
+        if (f->dumps && pictured(picture))
+            fprintf(told, "%d screenshot %s\n", n, picture);
         fflush(told);
         interrupt(0x9600, 0, 0xFFFFFFFD);
         interrupt(0xBE00, 0xC4D2, f->dumps ? injected("joy0.ini") : f->live[n].port0);
@@ -115,6 +121,7 @@ static int capture(const fake *f, char *mode, char *log, char *out, char *last)
     unlink("cmd");
     save("joy0.ini", "r d0=$0\nparse byte.ini\n");
     save("joy1.ini", "r d0=$0\nparse byte.ini\n");
+    save("shot.ini", "");
     assert(mkfifo("cmd", 0600) == 0 && pipe(fds) == 0);
     int fifo = open("cmd", O_RDONLY | O_NONBLOCK);
     assert(fifo >= 0);
@@ -171,8 +178,9 @@ static void test_a_replay_plays_the_log_and_writes_every_frame(void)
     fake f = Quiet;
     f.dumps = true, f.frames = 9;
     mkdir("ref", 0700);
-    save("run.log", "# written by hand\n\n"
-                    "JOY 2 00 80\nKEY 3 19\nJOY 3 01 00\nKEY 4 99\nKEY 4 01\nSHOT 4\nEND 4\n");
+    save("run.log",
+         "# written by hand\n\n"
+         "JOY 2 00 80\nSHOT 2\nKEY 3 19\nJOY 3 01 00\nKEY 4 99\nKEY 4 01\nSHOT 4\nEND 4\n");
     assert(capture(&f, "replay", "run.log", "ref", NULL) == 0);
     /* the bytes are there in the frame that the log has them in, and stay until its next line */
     same(load("ref/trace.txt"),
@@ -186,11 +194,12 @@ static void test_a_replay_plays_the_log_and_writes_every_frame(void)
          "4 005BCC 01381A 128 | FD 005BC8 02D8CA 38400 | 01 005BC8 02D8CA 48640"
          " | 00 005BC8 02D8CA 58880\n");
     /* in the frame that each is for */
-    same(load("told.txt"), "3 hatari-event keydown 0x19\n"
+    same(load("told.txt"), "2 screenshot ref/shot_2.png\n"
+                           "3 hatari-event keydown 0x19\n"
                            "4 hatari-event keyup 0x19\n"
                            "hatari-event keydown 0x01\n"
-                           "hatari-debug screenshot ref/shot_4.png\n"
-                           "hatari-shortcut quit\n");
+                           "hatari-shortcut quit\n"
+                           "4 screenshot ref/shot_4.png\n");
 
     static uint8_t got[5 * 0x80074];
     static const uint8_t hardware[0x74 + 1] =

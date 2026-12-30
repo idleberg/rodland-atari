@@ -12,6 +12,7 @@
 #include "hybrid.h"
 #include "m68k.h"
 #include "mem.h"
+#include "video.h"
 
 #define ENTRY_POINT 0x4EB4
 #define FRAMES_SEEN 0x7000
@@ -135,6 +136,96 @@ static void test_a_key_comes_between_the_joystick_replies(void)
     Key = 0x19;
     assert(host_run(4, Err, sizeof Err));
     assert(!Key && memcmp(ram + BYTES, "\xFD\x04\x88\x19\xFD\x04\x88\xFD\x04\x88\0", 11) == 0);
+}
+
+/* The colours that pixels of the last frame's picture have. */
+static uint32_t Shown[SCREEN_H][SCREEN_W];
+
+/* The first word of each bitplane has another bit pattern, so the first pixels go through the
+   colours. The palette's words are the STE's: each colour's lowest bit is its nibble's highest. */
+static void test_the_picture_comes_from_the_bitplanes_and_the_palette(void)
+{
+    clear();
+    CODE(0x20000, 0x5555, 0x3333, 0x0F0F, 0x00FF);                      /* colours 0 to 15 */
+    CODE(0x20000 + 160 * 200 - 8, 0x0001, 0x0000, 0x0000, 0x0001);      /* the last pixel: 9 */
+    assert(RUN(4, 0x13FC, 0x02, 0xFFFF, 0x8201, 0x4239, 0xFFFF, 0x8203, /* the screen: $020000 */
+               0x33FC, 0x0800, 0xFFFF, 0x8240, /* move.w #$0800,$FF8240: the darkest red */
+               0x33FC, 0x0700, 0xFFFF, 0x8242, /* 14 of 15 */
+               0x33FC, 0x0F00, 0xFFFF, 0x8244, /* all of it */
+               0x33FC, 0x00F0, 0xFFFF, 0x8252, /* 9 */
+               0x33FC, 0x0019, 0xFFFF, 0x825E, /* 15 */
+               INTERRUPTS_ON, SPIN));
+    video_draw(Picture, Shown);
+    assert(Shown[0][0] == 0x110000 && Shown[0][1] == 0xEE0000 && Shown[0][2] == 0xFF0000);
+    assert(Shown[0][3] == 0 && Shown[0][9] == 0x00FF00 && Shown[0][15] == 0x002233);
+    assert(Shown[0][16] == 0x110000 && Shown[1][1] == 0x110000);
+    assert(Shown[199][318] == 0x110000 && Shown[199][319] == 0x00FF00);
+}
+
+/* The VBL handler sets a colour, and Timer B's another after 50 lines. */
+static void test_a_palette_split_changes_the_lines_below_it(void)
+{
+    clear();
+    CODE(0x6000, 0x33FC, 0x0F00, 0xFFFF, 0x8240, /* move.w #$0F00,$FF8240 */
+         0x13FC, 50, 0xFFFF, 0xFA21,             /* move.b #50,$FFFA21 */
+         0x13FC, 8, 0xFFFF, 0xFA1B, RTE);        /* move.b #8,$FFFA1B */
+    wr32(0x120, 0x6100);
+    CODE(0x6100, 0x33FC, 0x000F, 0xFFFF, 0x8240, /* move.w #$000F,$FF8240 */
+         0x4239, 0xFFFF, 0xFA1B,                 /* clr.b $FFFA1B */
+         0x08B9, 0, 0xFFFF, 0xFA0F, RTE);        /* bclr #0,$FFFA0F */
+    assert(RUN(5, 0x08F9, 0, 0xFFFF, 0xFA07,     /* bset #0,$FFFA07 */
+               0x08F9, 0, 0xFFFF, 0xFA13,        /* bset #0,$FFFA13 */
+               INTERRUPTS_ON, SPIN));
+    video_draw(Picture, Shown);
+    assert(Shown[0][0] == 0xFF0000 && Shown[49][319] == 0xFF0000);
+    assert(Shown[50][0] == 0x0000FF && Shown[199][319] == 0x0000FF);
+}
+
+/* The address counts from the next frame on, as the Atari has begun to show this one by then. */
+static void test_a_new_screen_address_shows_a_frame_later(void)
+{
+    clear();
+    memset(ram + 0x30000, 0xFF, 160 * 200);
+    CODE(0x6000, COUNT(FRAMES_SEEN), 0x0C79, 3, 0x0000, FRAMES_SEEN, /* cmpi.w #3,FRAMES_SEEN */
+         0x6608, 0x13FC, 0x03, 0xFFFF, 0x8201, RTE);                 /* bne; move.b #3,$FFFF8201 */
+    assert(RUN(4, 0x13FC, 0x02, 0xFFFF, 0x8201, 0x4239, 0xFFFF, 0x8203, 0x33FC, 0x0F00, 0xFFFF,
+               0x825E, INTERRUPTS_ON, SPIN)); /* colour 15 is red */
+    video_draw(Picture, Shown);
+    assert(Shown[0][0] == 0); /* frame 3, whose handler set it */
+    assert(host_run(5, Err, sizeof Err));
+    video_draw(Picture, Shown);
+    assert(Shown[0][0] == 0xFF0000);
+}
+
+static struct {
+    unsigned reg, value;
+    int64_t at;
+} Psgs[4];
+static int PsgCount;
+static void note_psg(unsigned reg, uint8_t value)
+{
+    assert(PsgCount < 4);
+    Psgs[PsgCount].reg = reg, Psgs[PsgCount].value = value;
+    Psgs[PsgCount++].at = Clock;
+}
+
+/* The game writes with move.b and with movep.w, which selects the register and writes it at once.
+ */
+static void test_the_sound_chip_gets_each_write_at_its_time(void)
+{
+    clear();
+    PsgCount = 0;
+    PsgHook = note_psg;
+    assert(RUN(1, 0x13FC, 7, 0xFFFF, 0x8800,   /* move.b #7,$FFFF8800 */
+               0x13FC, 0x38, 0xFFFF, 0x8802,   /* move.b #$38,$FFFF8802 */
+               0x41F9, 0xFFFF, 0x8800,         /* lea $FFFF8800,A0 */
+               0x303C, 0x080F, 0x0188, 0x0000, /* move.w #$080F,D0; movep.w D0,(0,A0) */
+               INTERRUPTS_ON, SPIN));
+    PsgHook = NULL;
+    assert(PsgCount == 2);
+    assert(Psgs[0].reg == 7 && Psgs[0].value == 0x38 && Psgs[1].reg == 8 && Psgs[1].value == 0x0F);
+    /* the second write comes after the lea, the move.w and the first one's own cycles */
+    assert(Psgs[1].at - Psgs[0].at >= 40 && Psgs[1].at - Psgs[0].at <= 60);
 }
 
 #define DISK_IO_CALL 0x4EB9, 0x0000, 0xF518
@@ -310,6 +401,10 @@ int main(int argc, char **argv)
     test_turning_timer_b_off_drops_its_interrupt();
     test_the_joystick_reply_interrupts_the_vbl_handler();
     test_a_key_comes_between_the_joystick_replies();
+    test_the_picture_comes_from_the_bitplanes_and_the_palette();
+    test_a_palette_split_changes_the_lines_below_it();
+    test_a_new_screen_address_shows_a_frame_later();
+    test_the_sound_chip_gets_each_write_at_its_time();
     test_a_load_takes_its_time_and_frames_go_on();
     test_what_the_game_writes_goes_to_the_disk();
     test_what_isnt_there_stops_it_with_the_reason();

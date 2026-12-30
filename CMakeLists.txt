@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.24)
 if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "" FORCE)
 endif()
-# CXX is for SDL, which has some on Windows. Our own code is C.
+# CXX is for ymfm and for SDL, which has some on Windows. Our own code is C, but for ym.cpp.
 project(rodland C CXX)
 
 # Release unless asked otherwise.
@@ -28,6 +28,8 @@ FetchContent_MakeAvailable(SDL3)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(MSVC)
   add_compile_options(/W4)
@@ -98,12 +100,33 @@ target_link_libraries(ref PRIVATE miniz)
 add_executable(pack tools/pack.c)
 target_link_libraries(pack PRIVATE ref)
 
+# The display (ADR 0004)
+add_library(video STATIC src/video.c)
+target_include_directories(video PUBLIC src)
+
+# ymfm, for the sound chip, behind our C interface: the only C++ here. Upstream has no tags or build
+# files, so it's pinned to a commit, and only what the chip needs is built.
+FetchContent_Declare(ymfm
+  URL https://github.com/aaronsgiles/ymfm/archive/7c14828549bcfc0fde5347aa32518eb25386d68b.tar.gz
+  URL_HASH SHA256=d7d4d005bbf0b26ee00eae20609db08b5775e9071e1f47e79e1f1d0d53e10460)
+FetchContent_MakeAvailable(ymfm)
+add_library(ymfm STATIC ${ymfm_SOURCE_DIR}/src/ymfm_misc.cpp ${ymfm_SOURCE_DIR}/src/ymfm_ssg.cpp)
+target_include_directories(ymfm SYSTEM PUBLIC ${ymfm_SOURCE_DIR}/src)
+if(MSVC)
+  target_compile_options(ymfm PRIVATE /w)
+else()
+  target_compile_options(ymfm PRIVATE -w)
+endif()
+add_library(ym STATIC src/ym.cpp)
+target_include_directories(ym PUBLIC src)
+target_link_libraries(ym PRIVATE ymfm)
+
 # The hybrid dev build (ADR 0005) and the parity runner. Never shipped.
 add_library(hybrid STATIC src/hybrid.c src/timing.c)
 target_include_directories(hybrid PUBLIC src)
-target_link_libraries(hybrid PUBLIC disk musashi)
+target_link_libraries(hybrid PUBLIC disk musashi video)
 add_executable(parity tools/parity.c)
-target_link_libraries(parity PRIVATE hybrid ref)
+target_link_libraries(parity PRIVATE hybrid ref SDL3::SDL3-static)
 
 # Hatari runs (mise.toml), on macOS and Linux only.
 if(NOT WIN32)
@@ -114,13 +137,13 @@ if(NOT WIN32)
   set_target_properties(fixrand PROPERTIES SUFFIX .so)
 endif()
 
-# The game in a window.
-add_executable(rodland WIN32 MACOSX_BUNDLE src/main.c)
-target_link_libraries(rodland PRIVATE SDL3::SDL3-static)
-if(APPLE)
-  set_target_properties(rodland PROPERTIES OUTPUT_NAME Rod-Land
-    MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/src/Info.plist.in)
-endif()
+# The shell (ADR 0010), around the game on its host.
+add_library(shell STATIC src/shell.c src/audio.c)
+target_link_libraries(shell PUBLIC hybrid SDL3::SDL3-static PRIVATE ym)
+# Dev play. The release build, rodland, comes back once nothing calls Musashi, and with it
+# src/Info.plist.in.
+add_executable(rodland_dev src/main.c)
+target_link_libraries(rodland_dev PRIVATE shell)
 
 enable_testing()
 add_executable(test_mem tests/test_mem.c)
@@ -150,6 +173,16 @@ if(NOT WIN32)
   file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_capture_files)
   add_test(NAME capture COMMAND test_capture WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/test_capture_files)
 endif()
+add_executable(test_ym tests/test_ym.c)
+target_link_libraries(test_ym PRIVATE ym)
+if(NOT MSVC)
+  target_link_libraries(test_ym PRIVATE m)
+endif()
+add_test(NAME ym COMMAND test_ym)
+add_executable(test_shell tests/test_shell.c)
+target_link_libraries(test_shell PRIVATE shell)
+add_test(NAME shell COMMAND test_shell)
+add_test(NAME shell_data COMMAND test_shell data)
 add_executable(test_hybrid tests/test_hybrid.c)
 target_link_libraries(test_hybrid PRIVATE hybrid)
 add_test(NAME hybrid COMMAND test_hybrid)
@@ -176,7 +209,7 @@ add_test(NAME parity_input COMMAND parity ${CMAKE_BINARY_DIR}/changed.log work/r
 add_test(NAME parity_no_sync
   COMMAND parity --no-sync tests/fixtures/one-player.log work/ref/one-player
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-set_tests_properties(hybrid_data parity parity_poke parity_one-player parity_two-player parity_input
+set_tests_properties(hybrid_data shell_data parity parity_poke parity_one-player parity_two-player parity_input
   parity_no_sync PROPERTIES SKIP_RETURN_CODE 77)
 set_tests_properties(parity_input PROPERTIES
   PASS_REGULAR_EXPRESSION "frame 2751: \\$0124DD, JoyPort1\\+\\$1 differs")
