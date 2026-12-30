@@ -51,7 +51,7 @@ JAVA_HOME = "/path/to/jdk"          # for Ghidra
 
 ### Reading the original
 
-`mise run dis <start> <end>` disassembles a range of the original, in hex, after `mise run extract`. It shows the names from [re/symbols.txt](re/symbols.txt).
+`mise run dis <start> <end>` disassembles a range of the original, in hex, after `mise run extract`. It shows the names from [re/symbols.txt](re/symbols.txt). `mise run charges <start> <end>` prints the cycles of each basic block there, for the C to pass to `charge()`.
 
 The rest needs Ghidra 12.2 and Java 25:
 
@@ -68,7 +68,7 @@ These need [Hatari](https://www.hatari-emu.org), on macOS or Linux, and the disk
 - `mise run record <run>` does the same and writes an input log to `tests/fixtures/<run>.log` when you close the window. Leave the mouse and the keys alone until the game is there, or it stops and asks you to start again.
 - `mise run capture <run> [last frame]` plays that log into Hatari without a window, at about 90 frames a second, and writes the reference to `work/ref/<run>/`. If the replay isn't what was recorded, it says where they part.
 
-Then `mise run parity [run]` replays the log on the port, compares its memory and the pictures that the log asks for with the reference and names the first difference. Without a run, it does every one that has a reference. It needs the disk image but not Hatari. With `--no-sync`, the port runs on its own clock and only the ticks of each frame are compared.
+Then `mise run parity [run]` replays the log on the port, compares its memory and the pictures that the log asks for with the reference and names the first difference. Without a run, it does every one that has a reference. It needs the disk image but not Hatari. With `--no-sync`, the port runs on its own clock and only the ticks of each frame are compared. With `--original <name>`, a routine that's in C runs on Musashi instead, which tells whether its C is what's wrong. `--original all` does that for everything.
 
 A log can also be written by hand. [tools/capture.c](tools/capture.c) describes the format of the log and of the reference. The disk image itself is never written to: each run gets a copy in `work/hatari/<run>/`.
 

@@ -357,6 +357,9 @@
 000130D6 TaskListFrame data
 000131EC TaskCount data
 000131F2 FrameCount data
+000131F8 ObjectEpoch data
+000131FE EnemyEpoch data
+00013200 LevelCount data
 00013202 IntsOffNest data
 00013204 VblRegSave data
 00013244 VblRegSaveNested data
@@ -369,6 +372,9 @@
 0001335C MapPackPtr data
 0001358C Player1 data
 000135DC Player2 data
+00013670 HurryOn data
+00013671 HurryPaused data
+00013673 FontAlt data
 00013677 Paused data
 000136A8 TextState data
 000136B4 HiScoreList data
@@ -383,6 +389,7 @@
 00013714 RandomSeed data
 00013718 LevelIndex data
 0001371C DemoIndex data
+0001371E MainStack data
 0001381E FramesPerPicture data
 00013820 JoyPort0Reply data
 00013822 PaletteNext data
@@ -391,6 +398,9 @@
 000138CA PaletteSplitsLeft data
 000138CC KeyboardIntNext data
 000138D0 TicksRun data
+000138D2 SpriteMaskFirst data
+000138D4 SpriteMaskLast data
+000138D6 SpriteLeft data
 000138DE VblRunning data
 000138DF HudOn data
 000138E0 SfxSerial data

@@ -121,10 +121,22 @@ add_library(ym STATIC src/ym.cpp)
 target_include_directories(ym PUBLIC src)
 target_link_libraries(ym PRIVATE ymfm)
 
-# The hybrid dev build (ADR 0005) and the parity runner. Never shipped.
-add_library(hybrid STATIC src/hybrid.c src/timing.c)
+# minicoro, for the scheduler (ADR 0006). Header only.
+FetchContent_Declare(minicoro
+  URL https://raw.githubusercontent.com/edubart/minicoro/v0.1.3/minicoro.h
+  URL_HASH SHA256=476c8f593a46eaa6d12fef397de738317a5c9a0566b3abcd9cbe5985822c4a11
+  DOWNLOAD_NO_EXTRACT TRUE)
+FetchContent_MakeAvailable(minicoro)
+
+# The hybrid dev build (ADR 0005), with the translated game, and the parity runner. Never shipped.
+add_library(hybrid STATIC src/hybrid.c src/timing.c src/traps.c src/sched.c src/hud.c src/gfx.c src/object.c)
 target_include_directories(hybrid PUBLIC src)
+target_include_directories(hybrid SYSTEM PRIVATE ${minicoro_SOURCE_DIR})
 target_link_libraries(hybrid PUBLIC disk musashi video)
+# Counts the charges of translated code (ADR 0008).
+add_executable(charges tools/charges.c src/timing.c)
+target_include_directories(charges PRIVATE src)
+target_link_libraries(charges PRIVATE disk musashi)
 add_executable(parity tools/parity.c)
 target_link_libraries(parity PRIVATE hybrid ref SDL3::SDL3-static)
 
@@ -187,6 +199,15 @@ add_executable(test_hybrid tests/test_hybrid.c)
 target_link_libraries(test_hybrid PRIVATE hybrid)
 add_test(NAME hybrid COMMAND test_hybrid)
 add_test(NAME hybrid_data COMMAND test_hybrid data)
+# with tasks of its own, in place of src/traps.c
+add_executable(test_sched tests/test_sched.c src/hybrid.c src/timing.c src/sched.c)
+target_include_directories(test_sched PRIVATE src)
+target_include_directories(test_sched SYSTEM PRIVATE ${minicoro_SOURCE_DIR})
+target_link_libraries(test_sched PRIVATE disk musashi video)
+add_test(NAME sched COMMAND test_sched)
+add_executable(test_game tests/test_game.c)
+target_link_libraries(test_game PRIVATE hybrid)
+add_test(NAME game_data COMMAND test_game)
 # The game against a reference (ADR 0007), over 3,000 frames. The second one changes a byte at a
 # frame that isn't settled, and wants it named at the next that is. 77: no disk image or no
 # reference, as in CI (ADR 0002)
@@ -196,6 +217,12 @@ add_test(NAME parity_poke COMMAND parity --poke 125 31C4 tests/fixtures/attract.
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 foreach(run one-player two-player)
   add_test(NAME parity_${run} COMMAND parity tests/fixtures/${run}.log work/ref/${run}
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+endforeach()
+# With everything on Musashi that's in C, and with only one routine.
+foreach(name all SpriteDraw32)
+  add_test(NAME parity_original_${name}
+    COMMAND parity --original ${name} tests/fixtures/attract.log work/ref/attract
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endforeach()
 # With one of the game's inputs changed, from right to left, parity fails a frame later.
@@ -209,8 +236,8 @@ add_test(NAME parity_input COMMAND parity ${CMAKE_BINARY_DIR}/changed.log work/r
 add_test(NAME parity_no_sync
   COMMAND parity --no-sync tests/fixtures/one-player.log work/ref/one-player
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-set_tests_properties(hybrid_data shell_data parity parity_poke parity_one-player parity_two-player parity_input
-  parity_no_sync PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(hybrid_data game_data shell_data parity parity_poke parity_one-player parity_two-player parity_input
+  parity_original_all parity_original_SpriteDraw32 parity_no_sync PROPERTIES SKIP_RETURN_CODE 77)
 set_tests_properties(parity_input PROPERTIES
   PASS_REGULAR_EXPRESSION "frame 2751: \\$0124DD, JoyPort1\\+\\$1 differs")
 set_tests_properties(parity_no_sync PROPERTIES

@@ -1,6 +1,7 @@
-/* parity [--poke FRAME ADDRESS | --no-sync] LOG REF: replays an input log on the hybrid from the
-   entry point, and compares it with the reference that `mise run capture` wrote to the folder REF
-   (ADR 0007). Run from the repo root, for re/symbols.txt. Never shipped.
+/* parity [--poke FRAME ADDRESS | --no-sync | --original NAME] LOG REF: replays
+   an input log on the hybrid from the entry point, and compares it with the reference that `mise
+   run capture` wrote to the folder REF (ADR 0007). Run from the repo root, for re/symbols.txt.
+   Never shipped.
 
    REF/trace.txt decides where each frame starts, where each byte from the keyboard controller
    comes, and when a load is over (ADR 0008). Memory, the palette, the screen address and the sound
@@ -18,6 +19,9 @@
    the wrong moments. Memory isn't compared, because it has traces of what each VBL interrupted.
    What's reported is how long every frame gets the ticks that it has in the reference.
 
+   With --original, the routine or task of that name in re/symbols.txt runs on Musashi, and not in
+   C. The name can be all, and then nothing runs in C but DiskIo.
+
    Exits 0 on parity, 1 on a difference or a reference that ends before the log, 2 on bad arguments,
    and 77 (skip) without RODLAND_DISK or the reference. */
 #include <stdarg.h>
@@ -28,10 +32,13 @@
 #include <SDL3/SDL.h>
 
 #include "disk.h"
+#include "game.h"
 #include "hybrid.h"
 #include "m68k.h"
 #include "mem.h"
 #include "ref.h"
+#include "sched.h"
+#include "traps.h"
 #include "video.h"
 
 /* A frame of the reference, as tools/capture.c has it. */
@@ -41,15 +48,7 @@
 #define DUMP_PSG 0x80024
 #define DUMP_REGS 0x80034 /* D0-A7, longs. SR is on the stack */
 
-/* The original's tasks. A list is a ring from its head on. */
-#define TASK_LIST_MAIN 0x12EAA
-#define TASK_LIST_VBL 0x12FC0
-#define TASK_LIST_FRAME 0x130D6
-#define TASK_SP 0xE
-#define TASK_STACK 0x12
-#define TASK_STACK_END 0x112
-#define MAIN_STACK 0x1371E /* MainLoop's own */
-#define MAIN_STACK_END 0x1381E
+#define MAIN_STACK_END (MainStack + 0x100)
 #define FRAMES_PER_PICTURE 0x1381E
 #define TICKS_RUN 0x138D0
 #define VBL_RUNNING 0x138DE
@@ -229,6 +228,20 @@ static int symbol(uint32_t a)
     return i;
 }
 
+/* For --original. */
+static void leave_out(const char *name)
+{
+    for (const trap *t = Traps; t < Traps + TrapCount; t++) {
+        const char *is = Symbols[symbol(t->addr)].name;
+        if (t->kind != TRAP_EXACT && Symbols[symbol(t->addr)].addr == t->addr && !strcmp(is, name))
+            LeftOut = t->addr;
+    }
+    if (!strcmp(name, "all"))
+        LeftOut = EVERYTHING;
+    if (!LeftOut)
+        die("%s isn't in C", name);
+}
+
 /* --- The compare --- */
 
 /* The VBL found the original between two task steps, or waiting for a load. */
@@ -261,7 +274,7 @@ static bool same(long n, const char *what, const uint8_t *ref, const uint8_t *po
 
 /* --- The tasks' stacks --- */
 
-/* A stack: what's live is in [sp, high), and what's below it is dead. */
+/* A stack: what's live is in [sp, high), and what's below it is dead, or C's. */
 typedef struct {
     uint32_t low, sp, high;
 } stack;
@@ -271,16 +284,19 @@ static int StackCount;
 
 /* sp is what the stack's task saved when it last let others run. The one that's running is at the
    CPU's A7, and a main task that the VBL handler has interrupted for a tick where that left it. In
-   a load, all that DiskIo has there is dead: the port never runs it. */
+   a load, all that DiskIo has there is dead: the port never runs it. Where C is at work, or waits,
+   only what was there before it is the original's (ADR 0006). */
 static void add_stack(uint32_t low, uint32_t high, uint32_t sp)
 {
-    uint32_t a7 = m68k_get_reg(NULL, M68K_REG_A7), ticking = rd32(TASK_LIST_VBL + TASK_SP);
+    uint32_t a7 = m68k_get_reg(NULL, M68K_REG_A7), ticking = rd32(TaskListVbl + TASK_SP);
     if (rd8(VBL_RUNNING) && ticking > low && ticking <= high)
         sp = ticking;
     if (a7 > low && a7 <= high)
         sp = a7;
     if (Load.on && Load.sp > low && Load.sp <= high)
         sp = Load.sp;
+    if (sched_c_stack(low))
+        sp = sched_c_stack(low);
     if (StackCount == MAX_STACKS || low >= sp || sp > high || high > RAM_SIZE)
         die("frame %ld: the task lists are damaged", Frame);
     Stacks[StackCount++] = (stack){low, sp, high};
@@ -288,12 +304,12 @@ static void add_stack(uint32_t low, uint32_t high, uint32_t sp)
 
 static void find_stacks(void)
 {
-    static const uint32_t lists[] = {TASK_LIST_MAIN, TASK_LIST_VBL, TASK_LIST_FRAME};
+    static const uint32_t lists[] = {TaskListMain, TaskListVbl, TaskListFrame};
     StackCount = 0;
-    add_stack(MAIN_STACK, MAIN_STACK_END, rd32(TASK_LIST_MAIN + TASK_SP));
+    add_stack(MainStack, MAIN_STACK_END, rd32(TaskListMain + TASK_SP));
     for (int i = 0; i < 3; i++)
         for (uint32_t t = rd32(lists[i]); t != lists[i]; t = rd32(t))
-            add_stack(t + TASK_STACK, t + TASK_STACK_END, rd32(t + TASK_SP));
+            add_stack(t + TASK_STACK, t + TASK_PRIO, rd32(t + TASK_SP));
 }
 
 /* For Sync: what's live on them has where each task goes on. */
@@ -301,8 +317,9 @@ static bool tasks_there(void)
 {
     find_stacks();
     for (const stack *s = Stacks; s < Stacks + StackCount; s++)
-        if (memcmp(ram + s->sp, Dump + s->sp, s->high - s->sp) != 0)
-            return false;
+        for (uint32_t a = s->sp; a < s->high; a++)
+            if (ram[a] != Dump[a] && !host_garbage(a))
+                return false;
     return true;
 }
 
@@ -319,7 +336,7 @@ static struct {
 /* For TaskExitHook. */
 static void leave_stack(uint32_t task)
 {
-    for (uint32_t a = task + TASK_STACK; a < task + TASK_STACK_END && a < RAM_SIZE; a++)
+    for (uint32_t a = task + TASK_SP; a < task + TASK_PRIO && a < RAM_SIZE; a++)
         Residue[a].on = true, Residue[a].byte = ram[a];
 }
 
@@ -331,8 +348,11 @@ static void make_mask(void)
     mask(0x13842, 0x1385A); /* the registers that TimerBInt interrupted */
     mask(0x13882, 0x13892); /* ...and KeyboardInt */
     find_stacks();
-    for (const stack *s = Stacks; s < Stacks + StackCount; s++)
+    for (const stack *s = Stacks; s < Stacks + StackCount; s++) {
         mask(s->low, s->sp);
+        if (s->low != MainStack && sched_c_stack(s->low))
+            mask(s->low - TASK_STACK + TASK_SP, s->low);
+    }
     if (Load.on) {
         mask(Load.to, Load.to + Load.size);
         mask(0x43E, 0x440);   /* set while DiskIo works, as the system ROM's own code does */
@@ -498,7 +518,7 @@ static void start_frame(void)
         vbl->regs[r] = be32(Dump + DUMP_REGS + 4 * r);
     uint32_t sp = be32(Dump + DUMP_REGS + 4 * 15) % RAM_SIZE;
     vbl->regs[15] = be16(Dump + sp);
-    Sync = (hybrid_sync){Frames[n].events, (size_t)Frames[n].count, tasks_there, own_vbl};
+    Sync = (hybrid_sync){Frames[n].events, (size_t)Frames[n].count, tasks_there, own_vbl, Dump};
 }
 
 static void report(void)
@@ -560,8 +580,10 @@ int main(int argc, char **argv)
                   sscanf(argv[2], "%ld%c", &PokeFrame, &rest) == 1 &&
                   sscanf(argv[3], "%x%c", &poke, &rest) == 1 && poke < RAM_SIZE;
     NoSync = argc == 4 && !strcmp(argv[1], "--no-sync");
-    if (argc != 3 && !poking && !NoSync) {
-        fputs("usage: parity [--poke FRAME ADDRESS | --no-sync] LOG REF\n", stderr);
+    bool original = argc == 5 && !strcmp(argv[1], "--original");
+    if (argc != 3 && !poking && !NoSync && !original) {
+        fputs("usage: parity [--poke FRAME ADDRESS | --no-sync | --original NAME] LOG REF\n",
+              stderr);
         return 2;
     }
     PokeAt = poke;
@@ -580,6 +602,8 @@ int main(int argc, char **argv)
     snprintf(path, sizeof path, "%s/trace.txt", ref);
     read_trace(path);
     read_symbols("re/symbols.txt");
+    if (original)
+        leave_out(argv[2]);
 
     if (!(Dump = ref_next(Ref)))
         die("ram.bin has no frame, or is damaged");
@@ -588,7 +612,7 @@ int main(int argc, char **argv)
     if (NoSync)
         LoadEndHook = next_load_end;
     else
-        Sync = (hybrid_sync){Frames[0].events, 1, NULL, own_vbl};
+        Sync = (hybrid_sync){Frames[0].events, 1, NULL, own_vbl, NULL};
     VblHook = start_frame;
     TaskExitHook = leave_stack;
     if (!host_run(Last, err, sizeof err))

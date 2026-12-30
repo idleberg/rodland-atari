@@ -2,18 +2,21 @@
    src/hybrid.c. Never shipped. */
 #include "hybrid.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "disk.h"
+#include "game.h"
 #include "m68k.h"
 #include "mem.h"
+#include "sched.h"
 #include "timing.h"
+#include "traps.h"
 
 #define ENTRY_POINT 0x004EB4u
 #define PROGRAM 0x001000u /* no code is below it */
-#define VARS 0x012470u    /* the game's A6 */
 
 #define TASK_EXIT 0x005BD0u
 
@@ -82,26 +85,37 @@ void (*VblHook)(void);
 void (*TaskExitHook)(uint32_t task);
 int64_t (*LoadEndHook)(void);
 void (*PsgHook)(unsigned reg, uint8_t value);
+uint32_t LeftOut;
 uint8_t Joystick[2], Key, Io[IO_SIZE], Psg[16];
 video_line Picture[SCREEN_H];
 
 static bool VblPending, TimerBPending, KeyboardPending;
 static int Wait;          /* the cycles that the hardware has added to an instruction */
 static uint8_t Received;  /* the keyboard controller's last byte */
+static long Last;         /* host_run's */
 static size_t Next;       /* of Sync.events */
 static bool LookingAhead; /* nothing that happens now counts */
 static int64_t VblThere; /* where Sync's EVENT_VBL comes on the port's clock. NOT_YET: not looked */
+static int64_t OwnThere; /* where the port's own clock has it. The same */
+static int64_t Nearest;  /* how far VblThere is from the reference's cycle */
 static int64_t NextVbl;  /* on the port's own clock, like the next three */
-static int64_t NextReply;     /* the reply's next byte... */
-static int ReplyLeft;         /* ...and how many there are left */
-static int64_t LoadEnd;       /* when the load is over */
-static unsigned LoadRegs[15]; /* what DiskIo found in D0-A6 */
-static int64_t SentAt;        /* when the last byte to the keyboard controller is out */
-static int64_t LineEnd;       /* the next end of a line of the picture... */
-static int Line;              /* ...and which one that is */
-static uint32_t Screen;       /* the frame's screen address */
-static uint8_t TimerBCount;   /* lines to go */
-static char Stop[200];        /* why host_run can't go on */
+static int64_t NextReply;         /* the reply's next byte... */
+static int ReplyLeft;             /* ...and how many there are left */
+static int64_t LoadEnd;           /* when the load is over */
+static unsigned LoadRegs[15];     /* what DiskIo found in D0-A6 */
+static int64_t SentAt;            /* when the last byte to the keyboard controller is out */
+static int64_t LineEnd;           /* the next end of a line of the picture... */
+static int Line;                  /* ...and which one that is */
+static uint32_t Screen;           /* the frame's screen address */
+static uint8_t TimerBCount;       /* lines to go */
+static char Stop[200];            /* why host_run can't go on */
+static unsigned Garbage[15];      /* what C left in D0-A6 (leave_garbage) */
+static unsigned GarbageRegs;      /* bit r: Garbage[r] is some */
+static uint16_t Pushed[RAM_SIZE]; /* garbage on a stack: the byte, and $100 */
+#define MAX_PUSHED 0x4000
+static uint32_t PushedAt[MAX_PUSHED]; /* where that's set */
+static int PushedCount;
+static const trap *TrapAt[RAM_SIZE / 2]; /* by address */
 
 static unsigned reg(int r) { return m68k_get_reg(NULL, (m68k_register_t)r); }
 static void set_reg(int r, unsigned v) { m68k_set_reg((m68k_register_t)r, v); }
@@ -181,6 +195,9 @@ unsigned int m68k_read_memory_32(unsigned int a) { return bus_read(a, 4); }
 void m68k_write_memory_8(unsigned int a, unsigned int v) { bus_write(a, v, 1); }
 void m68k_write_memory_16(unsigned int a, unsigned int v) { bus_write(a, v, 2); }
 void m68k_write_memory_32(unsigned int a, unsigned int v) { bus_write(a, v, 4); }
+/* timing_count's */
+unsigned int m68k_read_disassembler_16(unsigned int a) { return rd16(a); }
+unsigned int m68k_read_disassembler_32(unsigned int a) { return rd32(a); }
 
 /* --- DiskIo --- */
 
@@ -194,9 +211,8 @@ static void disk_io(void)
     uint32_t to = reg(M68K_REG_A0) & 0xFFFFFF, op = reg(M68K_REG_D3) & 0xFF;
     if (op > 1 || first + count > DISK_SIZE / SECTOR_SIZE / 2 || to > RAM_SIZE ||
         count * SECTOR_SIZE > RAM_SIZE - to) {
-        snprintf(Stop, sizeof Stop, "DiskIo can't do %X with %u sectors from %u on, at $%06X",
-                 (unsigned)op, count, first, (unsigned)to);
-        return;
+        stop("DiskIo can't do %X with %u sectors from %u on, at $%06X", (unsigned)op, count, first,
+             (unsigned)to);
     }
     for (int r = 0; r < 15; r++)
         LoadRegs[r] = reg(M68K_REG_D0 + r);
@@ -207,7 +223,7 @@ static void disk_io(void)
               (reg(M68K_REG_D3) & 0x8000 ? LOAD_MOTOR_OFF : 0);
     if (LoadEndHook)
         LoadEnd = LoadEndHook();
-    wr8(VARS + 0x6A, 0xFF);
+    wr8(Vars + 0x6A, 0xFF);
     Psg[14] = (Psg[14] & 0xF8) | 5; /* selects drive A */
 }
 
@@ -224,7 +240,7 @@ static void disk_io_end(void)
     wr16(0xFA1A, (uint16_t)((first + (count ? count - 1 : 0)) / 10 * 2)); /* where the head is */
     Psg[14] |= 7;
     LoadRegs[M68K_REG_D0] = 0;
-    LoadRegs[M68K_REG_A1] = rd32(VARS + 0xEDE); /* DiskTrackBuf */
+    LoadRegs[M68K_REG_A1] = rd32(Vars + 0xEDE); /* DiskTrackBuf */
     for (int r = 0; r < 15; r++)
         set_reg(M68K_REG_D0 + r, LoadRegs[r]);
     set_reg(M68K_REG_SR, (reg(M68K_REG_SR) & 0xFF00) | 4);
@@ -235,6 +251,9 @@ static void disk_io_end(void)
 }
 
 /* --- Interrupts --- */
+
+/* The register that a hybrid_event's regs[r] is of. */
+static int event_reg(int r) { return r < 15 ? M68K_REG_D0 + r : M68K_REG_SR; }
 
 static void push(unsigned v, int n)
 {
@@ -278,7 +297,9 @@ static void take(uint32_t vector)
         VblThere = NOT_YET;
         Screen = (uint32_t)Io[IO_SCREEN_HIGH] << 16 | (uint32_t)Io[IO_SCREEN_MID] << 8;
         if (VblHook)
-            VblHook();
+            sched_outside(VblHook);
+        while (Frame >= Last)
+            sched_outside(NULL);
     }
 }
 
@@ -334,27 +355,160 @@ static void schedule(bool waiting)
 
 static bool in_disk_io(uint32_t pc) { return pc >= DISK_IO && pc < DISK_IO_END; }
 
-/* The register that a hybrid_event's regs[r] is of. */
-static int event_reg(int r) { return r < 15 ? M68K_REG_D0 + r : M68K_REG_SR; }
+/* --- What C leaves behind --- */
 
-/* Whether the original is where the reference has event e. */
-static bool found(const hybrid_event *e, uint32_t pc)
+/* When C hands over to the original, the registers have other things in them than the reference's.
+   The original doesn't use those, but it saves them on the stack with the ones that it needs, and
+   takes them back. They don't tell one place from another, and they're replaced with what the
+   reference has at each VBL (set_place). */
+static void leave_garbage(void)
 {
-    if (pc != e->pc || reg(M68K_REG_A7) != e->sp ||
-        (reg(M68K_REG_SR) >> 8 & 7) >= (e->what == EVENT_VBL ? 4u : 6u))
-        return false;
-    for (int r = 0; e->exact && r < 16; r++)
-        if (e->regs[r] != reg(event_reg(r)))
+    for (int r = 0; r < 15; r++)
+        Garbage[r] = reg(M68K_REG_D0 + r);
+    GarbageRegs = 0x7FFF & ~(1u << 13); /* A5 is the task in C, too */
+}
+
+/* Byte 0 is the lowest. A byte that has changed since is the original's own. */
+static bool is_garbage(int r, int byte)
+{
+    return GarbageRegs >> r & 1 && !((reg(M68K_REG_D0 + r) ^ Garbage[r]) >> 8 * byte & 0xFF);
+}
+
+bool host_garbage(uint32_t a) { return Pushed[a] == (0x100 | ram[a]); }
+
+/* After an instruction that pushes registers or pulls them, with A7 at before until then. */
+static void follow_garbage(unsigned op, unsigned list, uint32_t before)
+{
+    unsigned regs, size = 4;
+    bool pull = false;
+    if ((op & 0xEFF0) == 0x2F00) { /* move Rn,-(A7) */
+        regs = 1u << (op & 15);
+        size = op & 0x1000 ? 2 : 4;
+    } else if ((op & 0xE1BF) == 0x201F) { /* move (A7)+,Rn */
+        regs = 1u << ((op >> 9 & 7) + (op & 0x40 ? 8 : 0));
+        size = op & 0x1000 ? 2 : 4;
+        pull = true;
+    } else if ((op & 0xFFBF) == 0x48A7) { /* movem list,-(A7), which has it from A7 to D0 */
+        regs = 0;
+        for (int r = 0; r < 16; r++)
+            regs |= (list >> (15 - r) & 1) << r;
+        size = op & 0x40 ? 4 : 2;
+    } else if ((op & 0xFFBF) == 0x4C9F) { /* movem (A7)+,list */
+        regs = list;
+        size = op & 0x40 ? 4 : 2;
+        pull = true;
+    } else {
+        return;
+    }
+    uint32_t a = pull ? before : reg(M68K_REG_A7);
+    for (int r = 0; r < 15; r++) {
+        if (!(regs >> r & 1))
+            continue;
+        bool any = false;
+        for (int byte = (int)size - 1; byte >= 0; byte--, a++) {
+            if (a >= RAM_SIZE)
+                return;
+            if (pull) {
+                any |= host_garbage(a);
+            } else if (is_garbage(r, byte)) {
+                if (!Pushed[a] && PushedCount == MAX_PUSHED)
+                    return;
+                if (!Pushed[a])
+                    PushedAt[PushedCount++] = a;
+                Pushed[a] = 0x100 | ram[a];
+            }
+        }
+        if (any)
+            GarbageRegs |= 1u << r, Garbage[r] = reg(M68K_REG_D0 + r);
+    }
+}
+
+/* Below where C took over, the stack isn't as the reference has it. */
+static void replace_garbage(void)
+{
+    int kept = 0;
+    for (int i = 0; i < PushedCount; i++) {
+        uint32_t a = PushedAt[i];
+        if (sched_c_stack(a)) {
+            PushedAt[kept++] = a;
+            continue;
+        }
+        if (host_garbage(a) && Sync.memory)
+            ram[a] = Sync.memory[a];
+        Pushed[a] = 0;
+    }
+    PushedCount = kept;
+    GarbageRegs = 0;
+}
+
+/* --- Where the reference has something come --- */
+
+static bool left_out(const trap *t) { return LeftOut == t->addr || LeftOut == EVERYTHING; }
+
+/* The one that has the original's instruction at pc in C, or NULL. */
+static const trap *translated(uint32_t pc)
+{
+    for (const trap *t = Traps; t < Traps + TrapCount; t++)
+        if (pc >= t->addr && pc < t->end && !left_out(t))
+            return t;
+    return NULL;
+}
+
+/* Whether D0-A6, by number, is as the reference has it. */
+static bool same_reg(int r, unsigned ref)
+{
+    unsigned differs = reg(M68K_REG_D0 + r) ^ ref;
+    for (int byte = 0; differs && byte < 4; byte++)
+        if (differs >> 8 * byte & 0xFF && !is_garbage(r, byte))
             return false;
-    return !e->exact || !Sync.tasks_there || Sync.tasks_there();
+    return true;
+}
+
+/* How many cycles the original takes from pc, the start of C's next block, to an instruction there.
+   Or -1 if it isn't in that block.
+   ponytail: a rol.l D5 counts as one by 0, so in a sprite's row this can be up to 160 cycles short.
+   The next VBL's cycle corrects the clock again. */
+static int into_block(uint32_t pc, int cycles, uint32_t there)
+{
+    bool left_over = false;
+    int into = 0;
+    if (there < pc || there - pc >= LINE / 2) /* 2 bytes take 4 cycles or more */
+        return -1;
+    while (pc < there) {
+        timing_insn in = timing_count(pc, &left_over);
+        if (in.ends)
+            return -1;
+        into += in.cycles;
+        pc += in.len;
+    }
+    return pc == there && into < cycles ? into : -1;
+}
+
+/* How many cycles it is from here to where the reference has event e, or -1 if it isn't here: 0 for
+   the original, and up to so many cycles if C is about to start a block of them. C's own stack and
+   registers don't tell anything. */
+static int cycles_to(const hybrid_event *e, uint32_t pc, int cycles)
+{
+    bool c = cycles && Coroutines[Current].c_stack;
+    int into = cycles ? into_block(pc, cycles, e->pc) : pc == e->pc ? 0 : -1;
+    if (into < 0 || (reg(M68K_REG_SR) >> 8 & 7) >= (e->what == EVENT_VBL ? 4u : 6u) ||
+        (reg(M68K_REG_A7) != e->sp && !c && !sched_c_stack(reg(M68K_REG_A7))))
+        return -1;
+    if (!e->exact)
+        return into;
+    for (int r = c ? 13 : 0; r < (c ? 14 : 15); r++) /* A5 is the task */
+        if (!same_reg(r, e->regs[r]))
+            return -1;
+    return !Sync.tasks_there || Sync.tasks_there() ? into : -1;
 }
 
 /* Where the port's own clock has the VBL of frame n. The first has been pending since before the
    entry point. */
 static int64_t own_vbl_cycle(long n) { return n < 2 ? 0 : frame_start(n) + VBL_AT; }
 
-/* All that step changes while LookingAhead, for look_ahead to put back. A variable that's missing
-   here makes parity change what it measures. */
+/* All that a step changes while LookingAhead, for look_ahead to put back, but for the coroutines. A
+   variable that's missing here makes parity change what it measures. Pushed is large and mostly
+   empty, so copy_state only keeps what's set in it. */
 static const struct {
     void *at;
     size_t size;
@@ -372,79 +526,146 @@ static const struct {
     {&Line, sizeof Line},
     {&TimerBCount, sizeof TimerBCount},
     {&TimingLeftOver, sizeof TimingLeftOver},
+    {Garbage, sizeof Garbage},
+    {&GarbageRegs, sizeof GarbageRegs},
+    {PushedAt, sizeof PushedAt},
+    {&PushedCount, sizeof PushedCount},
     {Stop, sizeof Stop},
 };
-static uint8_t Saved[RAM_SIZE + IO_SIZE + 0x1000];
+static uint8_t Saved[RAM_SIZE + IO_SIZE + sizeof PushedAt + 0x1000];
 
 static void copy_state(bool back)
 {
+    static uint16_t pushed[MAX_PUSHED];
     uint8_t *p = Saved;
+    for (int i = 0; i < PushedCount; i++) {
+        if (!back)
+            pushed[i] = Pushed[PushedAt[i]];
+        else
+            Pushed[PushedAt[i]] = 0;
+    }
     for (size_t i = 0; i < sizeof State / sizeof *State; p += State[i++].size)
         memcpy(back ? State[i].at : p, back ? p : State[i].at, State[i].size);
+    for (int i = 0; back && i < PushedCount; i++)
+        Pushed[PushedAt[i]] = pushed[i];
     if (back)
         m68k_set_context(p);
     else
         m68k_get_context(p);
+    sched_copy(back);
 }
 
-static void step(void);
+static void start_looking(void)
+{
+    LookingAhead = true;
+    copy_state(false);
+}
+
+static void stop_looking(void)
+{
+    LookingAhead = false;
+    copy_state(true);
+}
+
+/* A place on the way ahead, without e, an EVENT_VBL. */
+static void look(const hybrid_event *e, uint32_t pc, int cycles)
+{
+    int64_t off = Clock + IRQ_ENTRY - e->cycle;
+    if (off >= Nearest && OwnThere != NOT_YET)
+        sched_outside(stop_looking);
+    if (off < Nearest && off + cycles > -Nearest) {
+        int into = cycles_to(e, pc, cycles);
+        if (into >= 0 && llabs(off + into) < Nearest) {
+            VblThere = Clock + into;
+            OwnVbl.off = off + into;
+            Nearest = llabs(off + into);
+        }
+    }
+    if (OwnThere == NOT_YET && Clock >= own_vbl_cycle(Frame + 1) &&
+        (reg(M68K_REG_SR) >> 8 & 7) < 4) {
+        OwnThere = Clock;
+        if (Sync.own_vbl)
+            Sync.own_vbl();
+    }
+    if (off >= VBL_WINDOW || pc == DISK_IO)
+        sched_outside(stop_looking);
+}
 
 /* Runs on without e, an EVENT_VBL, and goes back again. That tells where the port's own clock would
    have had it, and which of the places that look like the reference's is the nearest: a loop gets
-   to the same one on every turn. */
-static void look_ahead(const hybrid_event *e)
+   to the same one on every turn. The way ahead goes through other tasks, so this returns at its
+   start too, with LookingAhead set, and look has the rest of it. */
+static void look_ahead(void)
 {
-    int64_t own = NOT_YET, nearest = VBL_WINDOW;
     VblThere = NOWHERE;
-    copy_state(false);
-    LookingAhead = true;
-    for (;;) {
-        uint32_t pc = reg(M68K_REG_PC);
-        int64_t off = Clock + IRQ_ENTRY - e->cycle, away = llabs(off);
-        if (off >= nearest && own != NOT_YET)
-            break;
-        if (away < nearest && found(e, pc))
-            VblThere = Clock, OwnVbl.off = off, nearest = away;
-        if (own == NOT_YET && Clock >= own_vbl_cycle(Frame + 1) &&
-            (reg(M68K_REG_SR) >> 8 & 7) < 4) {
-            own = Clock;
-            if (Sync.own_vbl)
-                Sync.own_vbl();
-        }
-        if (off >= VBL_WINDOW || pc == DISK_IO || Stop[0])
-            break;
-        step();
-    }
-    LookingAhead = false;
-    copy_state(true);
-    OwnVbl.known = VblThere != NOWHERE && own != NOT_YET;
-    OwnVbl.missed = OwnVbl.known && own != VblThere;
+    OwnThere = NOT_YET;
+    Nearest = VBL_WINDOW;
+    sched_outside(start_looking);
+    if (LookingAhead)
+        return;
+    OwnVbl.known = VblThere != NOWHERE && OwnThere != NOT_YET;
+    OwnVbl.missed = OwnVbl.known && OwnThere != VblThere;
+}
+
+static void set_regs(const hybrid_event *e)
+{
+    for (int r = 0; e->exact && r < 16; r++)
+        set_reg(event_reg(r), e->regs[r]);
+}
+
+/* The original's registers where the reference has e, instead of what C has in them. */
+static void set_place(const hybrid_event *e)
+{
+    uint32_t sp = reg(M68K_REG_A7);
+    set_regs(e);
+    if (e->exact)
+        replace_garbage();
+    set_reg(M68K_REG_PC, e->pc);
+    if (e->sp < sp && sched_c_stack(sp))
+        set_reg(M68K_REG_A7, e->sp);
+}
+
+/* Whether a byte from the keyboard controller, or the end of a load, comes here. C doesn't get to
+   the reference's instruction, and it makes no difference there. */
+static bool comes(const hybrid_event *e, uint32_t pc, int64_t off)
+{
+    if (translated(e->pc))
+        return off >= 0 && (reg(M68K_REG_SR) >> 8 & 7) < 6;
+    return cycles_to(e, pc, 0) == 0;
 }
 
 /* What the reference has come here, in place of schedule. In a load, the original is where the
-   reference has it from the start. */
-static void sync(uint32_t pc, bool waiting)
+   reference has it from the start. It returns how far into C's next block that is. */
+static int sync(uint32_t pc, int cycles, bool waiting)
 {
     const hybrid_event *e = &Sync.events[Next];
     int64_t off = Clock + IRQ_ENTRY - e->cycle;
-    int window = e->what == EVENT_KEYBOARD ? KEYBOARD_WINDOW : VBL_WINDOW;
+    int window = e->what == EVENT_KEYBOARD ? KEYBOARD_WINDOW : VBL_WINDOW, into = 0;
     if (off < (waiting ? 0 : -window))
-        return;
+        return 0;
     if (waiting && in_disk_io(e->pc)) {
         OwnVbl.known = false;
         set_reg(M68K_REG_PC, e->pc);
         set_reg(M68K_REG_A7, e->sp);
-        for (int r = 0; e->exact && r < 16; r++)
-            set_reg(event_reg(r), e->regs[r]);
+        set_regs(e);
     } else if (e->what == EVENT_VBL) {
         if (VblThere == NOT_YET)
-            look_ahead(e);
-        if (VblThere == NOWHERE ? off < window : Clock < VblThere)
-            return;
-        Misplaced[EVENT_VBL] += VblThere == NOWHERE;
-    } else if (!(waiting && e->what == EVENT_LOADED) && !found(e, pc)) {
+            look_ahead();
+        if (LookingAhead) {
+            look(e, pc, cycles);
+            return 0;
+        }
+        if (VblThere == NOWHERE ? off < window : Clock + (cycles ? cycles - 1 : 0) < VblThere)
+            return 0;
+        if (VblThere == NOWHERE) {
+            Misplaced[EVENT_VBL]++;
+        } else {
+            into = (int)(VblThere - Clock);
+            set_place(e);
+        }
+    } else if (!(waiting && e->what == EVENT_LOADED) && !comes(e, pc, off)) {
         if (off < window)
-            return;
+            return 0;
         Misplaced[e->what]++;
     }
     Next++;
@@ -458,32 +679,94 @@ static void sync(uint32_t pc, bool waiting)
         if (waiting)
             disk_io_end();
     }
+    return into;
+}
+
+/* All that comes before the instruction at pc, or before C's block of so many cycles there. It
+   returns how far into that an interrupt of the reference's comes. */
+static int arrive(uint32_t pc, int cycles, bool waiting)
+{
+    count_lines();
+    if (LookingAhead)
+        look(&Sync.events[Next], pc, cycles);
+    else if (Next < Sync.count)
+        return sync(pc, cycles, waiting);
+    else if (!Sync.count)
+        schedule(waiting);
+    return 0;
 }
 
 /* --- The original --- */
 
-/* Where Musashi goes on in C: the routines that are translated, and DiskIo. */
-static const struct {
-    uint32_t addr;
-    void (*fn)(void);
-} Traps[] = {
-    {DISK_IO, disk_io},
-};
+static void step(void);
+
+/* Goes on until the stack is back at sp. */
+static void run_until(uint32_t sp)
+{
+    do
+        step();
+    while (reg(M68K_REG_A7) < sp);
+}
+
+void jump_original(uint32_t addr, uint32_t sp)
+{
+    set_reg(M68K_REG_PC, addr);
+    run_until(sp);
+}
+
+void call_original(uint32_t addr)
+{
+    uint32_t sp = reg(M68K_REG_A7);
+    leave_garbage();
+    push(0, 4); /* the original doesn't look at where it returns to */
+    jump_original(addr, sp);
+}
+
+/* Takes the interrupt that's due, from C or from the original under it, which go on when its
+   handler is through. */
+static void run_handler(void)
+{
+    uint32_t sp = reg(M68K_REG_A7);
+    take(deliverable());
+    run_until(sp);
+}
+
+static void run_trap(const trap *t)
+{
+    coroutine *me = &Coroutines[Current];
+    uint32_t regs[16], sp = reg(M68K_REG_A7), before = me->c_stack;
+    for (int r = 0; r < 16; r++)
+        regs[r] = reg(event_reg(r));
+    if (t->kind == TRAP_ROUTINE && !before)
+        me->c_stack = sp;
+    if (t->with)
+        t->with(regs);
+    else
+        t->fn();
+    if (t->kind == TRAP_ROUTINE) {
+        me->c_stack = before;
+        for (int r = 0; r < 15; r++)
+            set_reg(event_reg(r), regs[r]);
+        set_reg(M68K_REG_SR, (reg(M68K_REG_SR) & 0xFF00) | (regs[15] & 0xFF));
+        leave_garbage();
+    }
+    set_reg(M68K_REG_PC, rd32(reg(M68K_REG_A7))); /* C has charged the rts */
+    set_reg(M68K_REG_A7, reg(M68K_REG_A7) + 4);
+}
 
 /* One step: an interrupt, a trap, or one instruction. */
 static void step(void)
 {
-    uint32_t pc = reg(M68K_REG_PC), vector;
+    uint32_t pc = reg(M68K_REG_PC), sp = reg(M68K_REG_A7);
     bool waiting = Load.on && in_disk_io(pc);
-    count_lines();
-    if (LookingAhead)
-        ;
-    else if (Next < Sync.count)
-        sync(pc, waiting);
-    else if (!Sync.count)
-        schedule(waiting);
-    if ((vector = deliverable())) {
-        take(vector);
+    arrive(pc, 0, waiting);
+    if (deliverable()) {
+        if (sched_c_stack(sp)) {
+            run_handler();
+            set_reg(M68K_REG_A7, sp);
+        } else {
+            take(deliverable());
+        }
         return;
     }
     if (waiting) {
@@ -491,21 +774,90 @@ static void step(void)
         return;
     }
     pc = reg(M68K_REG_PC);
-    if (pc < PROGRAM || pc >= RAM_SIZE) {
-        snprintf(Stop, sizeof Stop, "the original went on at $%06X, where it has no code",
-                 (unsigned)pc);
+    if (pc < PROGRAM || pc >= RAM_SIZE)
+        stop("the original went on at $%06X, where it has no code", (unsigned)pc);
+    if (pc == DISK_IO) {
+        disk_io();
         return;
     }
-    for (size_t i = 0; i < sizeof Traps / sizeof *Traps; i++)
-        if (pc == Traps[i].addr) {
-            Traps[i].fn();
-            return;
-        }
-    if (pc == TASK_EXIT && TaskExitHook && !LookingAhead)
-        TaskExitHook(reg(M68K_REG_A5));
+    if (TrapAt[pc / 2]) {
+        run_trap(TrapAt[pc / 2]);
+        return;
+    }
     Wait = 0;
+    if (pc == TASK_EXIT) /* left out */
+        task_ends(reg(M68K_REG_A5));
+    unsigned op = rd16(pc), list = rd16(pc + 2);
     Clock += timing_step();
+    follow_garbage(op, list, sp);
     Clock += (Wait + 3) & ~3;
+}
+
+/* A task of the original's, or MainLoop. */
+static void run_original(void)
+{
+    for (;;)
+        step();
+}
+
+/* --- For C --- */
+
+void charge(uint32_t block, int cycles)
+{
+    uint32_t sp = reg(M68K_REG_A7);
+    set_reg(M68K_REG_PC, block);
+    cycles -= arrive(block, cycles, false);
+    while (deliverable()) {
+        run_handler();
+        /* what it interrupted hasn't run yet, so the next one can come right there */
+        cycles -= arrive(reg(M68K_REG_PC), cycles, false);
+    }
+    set_reg(M68K_REG_A7, sp);
+    Clock += cycles;
+}
+
+void cpu_mask(unsigned level) { set_reg(M68K_REG_SR, (reg(M68K_REG_SR) & 0xF8FF) | level << 8); }
+uint32_t cpu_sp(void) { return reg(M68K_REG_A7); }
+void cpu_set_sp(uint32_t sp) { set_reg(M68K_REG_A7, sp); }
+uint32_t cpu_task(void) { return reg(M68K_REG_A5); }
+void cpu_set_d0(uint32_t v) { set_reg(M68K_REG_D0, v); }
+
+void cpu_set_task(uint32_t task)
+{
+    set_reg(M68K_REG_A5, task);
+    if (Coroutines[Current].c_stack)
+        leave_garbage();
+}
+
+void task_ends(uint32_t task)
+{
+    if (TaskExitHook && !LookingAhead)
+        TaskExitHook(task);
+}
+
+void run_task(uint32_t entry)
+{
+    const trap *t = translated(entry);
+    set_reg(M68K_REG_A7, reg(M68K_REG_A7) + 4); /* entry was on it */
+    if (t && t->kind == TRAP_TASK && t->addr == entry) {
+        Coroutines[Current].c_stack = reg(M68K_REG_A7);
+        t->fn();
+        return;
+    }
+    set_reg(M68K_REG_PC, entry);
+    run_original();
+}
+
+void stop(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    vsnprintf(Stop, sizeof Stop, format, args);
+    va_end(args);
+    if (LookingAhead)
+        sched_outside(stop_looking);
+    for (;;)
+        sched_outside(NULL);
 }
 
 void host_init(void)
@@ -533,21 +885,29 @@ void host_init(void)
     VblThere = NOT_YET;
     OwnVbl = (hybrid_own_vbl){0};
     Stop[0] = 0;
+    GarbageRegs = 0;
+    memset(Pushed, 0, sizeof Pushed);
+    PushedCount = 0;
+    for (const trap *t = Traps; t < Traps + TrapCount; t++)
+        TrapAt[t->addr / 2] = t->kind == TRAP_TASK || left_out(t) ? NULL : t;
+    sched_init(run_original);
 
     m68k_pulse_reset();
     timing_step(); /* only the reset exception: no instruction runs */
     TimingLeftOver = false;
     for (int r = 0; r < 15; r++)
         set_reg(M68K_REG_D0 + r, 0);
-    set_reg(M68K_REG_A6, VARS);
+    set_reg(M68K_REG_A6, Vars);
     set_reg(M68K_REG_SR, 0x2700);
     set_reg(M68K_REG_PC, ENTRY_POINT);
 }
 
 bool host_run(long last, char *err, size_t errlen)
 {
-    while (Frame < last && !Stop[0])
-        step();
+    if (Frame < last && !Stop[0]) {
+        Last = last;
+        sched_run();
+    }
     if (Stop[0])
         snprintf(err, errlen, "frame %ld: %s", Frame, Stop);
     return !Stop[0];

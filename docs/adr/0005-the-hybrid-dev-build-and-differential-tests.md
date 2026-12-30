@@ -4,4 +4,20 @@ The dev build and the parity runner start the original at its entry point on Mus
 
 This is the arcade port's arrangement (its ADRs 0005 and 0009). We rejected the Amiga port's, which stops at the first untranslated call and keeps Musashi for tests, because nothing would be playable until the start of the game was translated.
 
-Two things are harder here than on the arcade board. The game's tasks each have a stack of their own (ADR 0006), so a task in C and a task on Musashi have to be able to switch to each other. And there are three interrupts that matter, not one: the VBL, the keyboard controller's and Timer B's. Bootstrap ticket 08 tries the first before anything is translated in bulk, and amends this.
+Two things are harder here than on the arcade board. The game's tasks each have a stack of their own, so a task in C and a task on Musashi have to be able to switch to each other (ADR 0006). And there are three interrupts that matter, not one: the VBL, the keyboard controller's and Timer B's. Their handlers can come in the middle of C.
+
+## How it works
+
+`src/traps.c` has a table with the address of everything that's in C. When Musashi gets to one, C takes over, and at its end the original goes on at the return address. The other way around, C calls an untranslated routine through a small function in the same file, which puts the parameters in registers and runs Musashi until the routine returns. There are three kinds of trap:
+
+- **A routine** gives back its results in registers. In the others it can leave something else than the original does.
+- **A task** is in C from its start to its end. It's told by its address in the original, whoever spawns it.
+- **The scheduler** keeps `A5`, `A7`, `D0` and the stack as the original has them, instruction by instruction. Most settled frames have their VBL there.
+
+**What a routine leaves in the other registers doesn't matter to the original, but parity has to know about it.** The original saves such registers on its stacks and takes them back, and they go from one task to the next. The hybrid follows them there. They don't count when it looks for the reference's place of a VBL, and at each VBL they're replaced with what the reference has. So the port doesn't have to copy what the original leaves behind, and parity still compares everything else on the stacks of untranslated code. All registers but `A5` and `A7` count as left behind, also the ones in which C passes something or returns it, because C doesn't know what's in the upper half of a word. If one of those is wrong, parity finds that by what the original does with it, and not on the stack. We rejected making C leave the same: it's work for every routine, and nothing uses it.
+
+**An interrupt that comes in C runs its handler there**, on top of the C, and C goes on afterwards. The port's own clock only lets one in at the start of a charge. In parity, the VBL comes at the reference's instruction, which can be in the middle of one (ADR 0008).
+
+`parity --original <name>` runs one routine or task on Musashi though it's in C, and `all` does that for everything. If parity fails, that tells whether the routine is what's wrong.
+
+**A differential test** (`tests/test_game.c`) calls the routine from a small program of its own, on the game's memory, once in C and once on Musashi. Memory has to be the same afterwards, except for the stacks, and so does the clock. It doesn't compare registers, so a test of a routine that returns something has to store that.

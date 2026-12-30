@@ -8,9 +8,9 @@
 #include "video.h"
 
 /* The hybrid dev build (ADR 0005): the original runs on Musashi from the entry point, over the
-   port's ram, with the little of the Atari's hardware that it uses. Traps by address hand it to C,
-   and so far that's only DiskIo. Everything is timed on one clock, in CPU cycles since the entry
-   point (ADR 0008). Never shipped. */
+   port's ram, with the little of the Atari's hardware that it uses. Traps by address hand it to C:
+   what's translated (traps.h), and DiskIo. Everything is timed on one clock, in CPU cycles since
+   the entry point (ADR 0008). Never shipped. */
 
 #define CPU_HZ 8021247 /* an STE's, for 50 Hz */
 
@@ -47,6 +47,7 @@ typedef struct {
     /* Called with the original where the port's own clock would have had the EVENT_VBL, to look at
        it. Or NULL. */
     void (*own_vbl)(void);
+    const uint8_t *memory; /* the reference's at the EVENT_VBL. Or NULL */
 } hybrid_sync;
 
 /* How far the port's own clock was off at the reference's last VBL (ADR 0008). */
@@ -76,6 +77,10 @@ extern void (*TaskExitHook)(uint32_t task); /* called when a task ends, with its
 extern int64_t (*LoadEndHook)(void);
 /* Called when the game writes one of the sound chip's registers, at Clock, or NULL. */
 extern void (*PsgHook)(unsigned reg, uint8_t value);
+/* The address of a routine or task that is in C, and runs on Musashi all the same. Or EVERYTHING,
+   or 0. Set it before host_init. */
+#define EVERYTHING 1
+extern uint32_t LeftOut;
 extern uint8_t Joystick[2]; /* the bytes for port 0 and port 1, on the port's own clock */
 extern uint8_t Key;         /* and one from the keyboard, which is 0 again once it's in */
 
@@ -89,6 +94,10 @@ extern uint8_t Psg[16];   /* the sound chip's own */
 /* What the frame that has just ended showed, at the start of each VBL handler. Frame 1 isn't a
    whole one and shows nothing. */
 extern video_line Picture[SCREEN_H];
+
+/* Whether the byte at a is something that C left in a register, and the original has saved on a
+   stack: the reference has something else there, which isn't used either. */
+bool host_garbage(uint32_t a);
 
 /* At the entry point, with the entry image that's in ram (disk.h). */
 void host_init(void);

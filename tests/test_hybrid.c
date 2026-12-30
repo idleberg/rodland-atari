@@ -331,7 +331,7 @@ static void test_sync_puts_the_vbl_where_the_reference_has_it(void)
                                      .regs = {[0] = 1000, [14] = 0x12470, [15] = 0x2300}};
     clear();
     CODE(0x6000, 0x23C0, 0x0000, RESULT, RTE); /* move.l D0,RESULT */
-    Sync = (hybrid_sync){&vbl, 1, NULL, NULL};
+    Sync = (hybrid_sync){&vbl, 1, NULL, NULL, NULL};
     assert(RUN(1, 0x7000, INTERRUPTS_ON, 0x5280, 0x60FC)); /* addq.l #1,D0; bra back */
     assert(Misplaced[EVENT_VBL] == 0 && Clock == 22000);
     Sync = (hybrid_sync){0};
@@ -360,7 +360,7 @@ static void test_a_model_miss_says_how_far_off_the_clock_is(void)
         vbl.regs[15] = rd16(sp);
 
         assert(RUN(1, INTERRUPTS_ON, 0x5280, 0x60FC));
-        Sync = (hybrid_sync){&vbl, 1, NULL, note_own_turn};
+        Sync = (hybrid_sync){&vbl, 1, NULL, note_own_turn, NULL};
         assert(host_run(2, Err, sizeof Err));
         assert(m68k_get_reg(NULL, M68K_REG_D0) == vbl.regs[0] && Clock == vbl.cycle);
         assert(OwnVbl.known && OwnVbl.missed == (turns != 0) && OwnVbl.off == 20 * turns);

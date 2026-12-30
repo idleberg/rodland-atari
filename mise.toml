@@ -35,6 +35,12 @@ run = '''
 log="$(cmake -B build -G Ninja 2>&1 && cmake --build build --target dis 2>&1)" || { echo "$log" >&2; exit 1; }
 build/dis out/entry.bin re/symbols.txt'''
 
+[tasks.charges]
+description = "Print the charges for translated code (ADR 0008): charges <start> <end>, in hex, e.g. 5BC4 5BD0"
+run = '''
+log="$(cmake -B build -G Ninja 2>&1 && cmake --build build --target charges 2>&1)" || { echo "$log" >&2; exit 1; }
+build/charges out/entry.bin'''
+
 # Ghidra (ticket 03). The project is work/ghidra/Rodland, with the one program entry.bin.
 # analyzeHeadless exits with 0 even if a script fails, so the tasks look for its last message.
 [tasks.import]
@@ -144,10 +150,12 @@ description = "Replay tests/fixtures/<run>.log on the hybrid and compare with wo
 usage = '''
 arg "[run]"
 flag "--no-sync" help="run on the port's own clock, and compare how many ticks each frame gets"
+flag "--original <name>" help="run this routine or task on Musashi, though it's in C, or all of them"
 '''
 depends = ["build"]
 run = '''
 [ "${usage_no_sync:-}" = true ] && own=--no-sync || own=
+[ -n "${usage_original:-}" ] && own="$own --original $usage_original" # just one of them, or parity stops
 if [ -n "${usage_run:-}" ]; then set -- "tests/fixtures/${usage_run}.log"; else set -- tests/fixtures/*.log; fi
 status=0 checked=
 for log; do

@@ -7,3 +7,13 @@ We don't split routines into state machines or write one step function per game 
 One thing differs from the Amiga port, which has no CPU time and runs its VBL handler between two steps of the main list. Here the clock (ADR 0008) can reach the end of a frame anywhere in a main task. The handler then runs right there, on top of the interrupted task, and resumes the tasks of its two lists from there.
 
 A task's block stays in emulated RAM (ADR 0003), but C doesn't write the saved registers and return addresses of the original's stacks. So parity masks the stacks of tasks that run in C.
+
+## How it works
+
+**Every task has a coroutine, also one that's on Musashi**, and so does `MainLoop`. An untranslated task can call a routine in C that waits, and then there's C on its native stack. The coroutine of an untranslated task just runs Musashi, one instruction after the other.
+
+**They don't resume each other.** A task that switches goes back to one loop on the program's own stack, which resumes the next. That loop also runs what doesn't belong on a small native stack, such as parity's compare, and it's where the hybrid stops at the end of a frame.
+
+**A task in C has the original's stack too.** `A7` is where the original would have it, or a bit higher, because C's own calls push nothing there. The interrupts and the untranslated routines that C calls use that stack. What's on it from before C took over is the original's, and parity compares it. Below that it's masked. For a task that's all in C, that's the whole stack and the saved `A7` at `+$E`, and the rest of its block is compared.
+
+**Parity looks for a VBL's place by running ahead and going back** (ADR 0008). With tasks in C, that means copying the native stacks too. minicoro has a coroutine's whole state in one block of memory, so the block is copied and put back at the same address.

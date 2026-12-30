@@ -68,11 +68,11 @@ static bool idles_first(unsigned op, int cycles)
 /* The Atari gives the CPU the memory every 4 cycles. So an instruction whose cycles aren't a
    multiple of 4 leaves 2 over, and the next one waits for them, unless it starts with 2 idle ones:
    then the two of them fit together. */
-static int round_up(unsigned op, int cycles)
+static int round_up(unsigned op, int cycles, bool *left_over)
 {
     bool first = idles_first(op, cycles);
-    int rounded = (cycles - (TimingLeftOver && first ? 2 : 0) + 3) & ~3;
-    TimingLeftOver = !first && (cycles & 3) == 2;
+    int rounded = (cycles - (*left_over && first ? 2 : 0) + 3) & ~3;
+    *left_over = !first && (cycles & 3) == 2;
     return rounded;
 }
 
@@ -91,5 +91,65 @@ int timing_step(void)
         if ((int16_t)m68k_get_reg(NULL, (m68k_register_t)(M68K_REG_D0 + (op & 7))) > 0)
             fix = 2;
     }
-    return round_up(op, m68k_execute(1) + fix); /* below an instruction's cycles runs exactly one */
+    return round_up(op, m68k_execute(1) + fix,
+                    &TimingLeftOver); /* below an instruction's cycles runs exactly one */
+}
+
+timing_insn timing_count(uint32_t pc, bool *left_over)
+{
+    char text[100];
+    unsigned op = m68k_read_memory_16(pc);
+    int cycles = m68ki_cycles[0][op], not_taken = 0;
+    timing_insn in = {.len = m68k_disassemble(text, pc, M68K_CPU_TYPE_68000)};
+    if ((op & 0xF000) == 0x6000) { /* bra, bsr, bcc */
+        int disp = (int8_t)op;
+        in.target = pc + 2 + (uint32_t)(disp ? disp : (int16_t)m68k_read_memory_16(pc + 2));
+        in.ends = true;
+        if ((op & 0x0F00) >= 0x0200)
+            in.cond = true, not_taken = disp ? 8 : 12;
+    } else if ((op & 0xF0F8) == 0x50C8) { /* dbcc: 10 looping, 14 run out, 12 cc true */
+        in.target = pc + 2 + (uint32_t)(int16_t)m68k_read_memory_16(pc + 2);
+        in.ends = in.cond = true;
+        cycles -= 2, not_taken = 14;
+        in.dynamic = (op & 0x0F00) != 0x0100; /* only dbf can't fall through on cc */
+    } else if ((op & 0xFF80) == 0x4E80 || op == 0x4E75 || op == 0x4E73 || op == 0x4E77) {
+        in.ends = true;                                          /* jsr, jmp, rts, rte, rtr */
+    } else if ((op & 0xF000) == 0xE000 && (op & 0xC0) != 0xC0) { /* register shifts */
+        if (op & 0x20)
+            in.dynamic = true; /* count in a register */
+        else
+            cycles += 2 * (int)((op >> 9 & 7) ? (op >> 9 & 7) : 8);
+    } else if ((op & 0xFB80) == 0x4880 && (op & 0x38)) { /* movem, not ext: per register */
+        unsigned mask = m68k_read_memory_16(pc + 2), n = 0;
+        for (; mask; mask &= mask - 1)
+            n++;
+        cycles += (int)n * (op & 0x40 ? 8 : 4);
+    } else if ((op & 0xF0C0) == 0xC0C0 || (op & 0xF0F8) == 0x50C0) { /* mulu, muls, scc Dn */
+        in.dynamic = true;
+    } else if (reg_bitop(op)) {
+        if (op & 0x0100)
+            in.dynamic = true; /* bit number in a register */
+        else if ((m68k_read_memory_16(pc + 2) & 31) < 16)
+            cycles -= 2;
+    }
+    bool before = *left_over;
+    in.cycles = round_up(op, cycles, left_over);
+    if (in.cond)
+        in.not_taken = round_up(op, not_taken, &before) - in.cycles;
+    return in;
+}
+
+void timing_leaders(uint32_t start, uint32_t end, bool *leader)
+{
+    bool left_over = false;
+    for (uint32_t a = start; a < end; a += 2)
+        leader[(a - start) / 2] = a == start;
+    for (uint32_t a = start; a < end;) {
+        timing_insn in = timing_count(a, &left_over);
+        a += in.len;
+        if (in.ends && a < end)
+            leader[(a - start) / 2] = true;
+        if (in.target >= start && in.target < end)
+            leader[(in.target - start) / 2] = true;
+    }
 }
