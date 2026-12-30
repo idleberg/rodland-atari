@@ -1,17 +1,17 @@
 # 01: Record the master runs
 
-Status: ready-for-human
+Status: done
 
-**What to do:** Play one more run in Hatari, `two-players`. No slice waits for it. Losing a life or a slip doesn't matter. Only what's on the list does.
+**What to do:** Play the master runs in Hatari. Losing a life or a slip doesn't matter. Only what's on the list does.
 
-**Done:** `extra` has the EXTRA bonus. `whole-game-p1` has a game with one player and the cheat: all 40 levels played by hand, every bonus, the four bosses beaten, the last one in all its forms, the ending, and a name.
+**Done:** All three. `extra` has the EXTRA bonus. `whole-game-p1` has a game with one player and the cheat: all 40 levels played by hand, every bonus, the four bosses beaten, the last one in all its forms, the ending, and a name.
 
 **`two-players`**, without the cheat:
 
-- [ ] Start with player 1 only. Player 2 joins with fire in the first level. Later ones don't let anybody in.
-- [ ] Smash an enemy so that it hits the other player, once each way. The other one has to stand behind the one who smashes, two or three steps away.
-- [ ] Let one player lose all lives while the other plays on for a level. Then the other one loses theirs.
-- [ ] Both have 10,000 points at the end, so that both enter a name. That writes the high scores to Hatari's copy of the disk.
+- [x] Start with player 1 only. Player 2 joins with fire in the first level. Later ones don't let anybody in.
+- [x] Smash an enemy so that it hits the other player. Once is enough, because the code is the same for both (see the comments). The other one has to stand behind the one who smashes, two or three steps away.
+- [x] Let one player lose all lives while the other plays on for a level. Then the other one loses theirs.
+- [x] Both have 10,000 points at the end, so that both get to enter a name. For a row each, both need 20,000 (see the comments). That writes the high scores to Hatari's copy of the disk.
 
 ## How to record
 
@@ -40,7 +40,7 @@ Then:
 - **Something from the list is missing:** record a short run with only that, under another name.
 
 - [x] `mise run capture` and `mise run parity` pass on `extra` and `whole-game-p1`.
-- [ ] They pass on `two-players`.
+- [x] They pass on `two-players`.
 - [x] Tickets 17 to 20 have their frames.
 
 ## Comments
@@ -48,3 +48,8 @@ Then:
 **2026-12-30:** The developer allows the cheat, and asked whether one run can do instead of the three planned at first (`bosses`, `bonuses` and `two-players`). It can. The first run they played has the whole EXTRA bonus, so it stays, as `extra`.
 
 **2026-12-30, `whole-game-p1`:** 105,364 frames, 35 minutes of play, with player 1 on the cursor keys and Left Shift. The cheat was on, but no level was skipped with it. The replay is exact. Parity first failed on it at frames 3,889, 10,361 and 32,738, each time over something that C leaves behind (the last comment of ticket 08 of `bootstrap`). Capturing it takes 19 minutes, and parity two and a half.
+
+**2026-12-30, `two-players`:** 11,460 frames. The replay is exact, and parity passes from frame 1 to the end. Player 2 joins at frame 2,821. Player 1's smashed enemy hits player 2 at 5,599. Player 1 is out at 8,510 in level 3, and player 2 finishes it and is out at 9,150 in level 4.
+
+- **Player 2's enemy never hits player 1, and it doesn't have to.** `EnemyTouch` (`$9928`) doesn't ask who smashed the enemy, and what it does for a smashed one, at `$9956`, also runs in `extra` and `every-level`.
+- **10,000 points each aren't enough for two names.** The lowest rows of the table are 10,000 and 20,000, and player 1's score goes in first. Here its 11,100 replaced the 10,000, and then player 2's 11,900 replaced that. Both players have the same row then, and enter their names into it. With 20,000 each, both have their own, as in `every-level` (31,100 and 31,850). So the runs have both cases.
