@@ -1,6 +1,6 @@
 # 04: Hatari reference runs
 
-Status: ready-for-human
+Status: done
 
 **What to build:** The original can be played, recorded and replayed in Hatari from the entry point, and each run gives an input log and a packed reference (ADR 0007).
 
@@ -35,7 +35,7 @@ Status: ready-for-human
 **Blocked by:** 02 (Disk image to memory).
 
 - [x] `mise run capture` of a run without input, twice, started at different times, gives byte-identical references. So does a scripted one-player game.
-- [ ] A run played with `mise run record` replays to its end, or question 1 says why it can't.
+- [x] A run played with `mise run record` replays to its end, or question 1 says why it can't.
 - [x] The three questions are answered below.
 - [x] Everything but the input log stays under `work/`, and the disk image in `rom/` is unchanged after a run that saves a high score.
 
@@ -75,3 +75,5 @@ For later tickets:
 **What was tested:** `mise run record` as it is, at the Atari's own speed, with made-up keys and mouse movement but without a real window. 3,073 frames with about 800 key presses and releases replayed exactly, and parity passes on them. Two joysticks played at random through 40 levels do too (`every-level`).
 
 **What wasn't:** a person at a real window, a gamepad, and Linux. So the box above is still open, and the first master run will close it.
+
+**2026-12-30, the first run played in a real window:** 6,998 frames with 14 key presses and releases replay exactly. `capture` had said that they differ, at the last frame, because closing the window cuts that one short. It leaves that frame out of the comparison now. The run led to three fixes in the port (ticket 08's last comment) and has the EXTRA bonus, so it stays, as `extra`. A gamepad and Linux are still untried.

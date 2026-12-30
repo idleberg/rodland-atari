@@ -7,7 +7,7 @@ Status: needs-triage
 - None of it ran in any game yet.
 - `$71B4` isn't in the Amiga version: a task that each hit starts, which shows something for 20 ticks.
 
-**N:** set once `bosses` is recorded.
+**N:** set once `whole-game` is recorded.
 
 **Blocked by:** 01 (Record the master runs), 16 (The last boss's start, the ending and the names).
 

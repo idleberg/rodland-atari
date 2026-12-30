@@ -294,6 +294,18 @@ static void test_what_isnt_there_stops_it_with_the_reason(void)
     assert(strstr(Err, "$07FE00")); /* the second sector would be past the end */
 }
 
+/* A7 stays even, so a byte's push leaves the next one as it was, and nothing ever reads that. */
+static void test_what_a_pushed_byte_leaves_next_to_it_doesnt_count(void)
+{
+    clear();
+    assert(RUN(1, 0x3F3C, 0x1234, /* move.w #$1234,-(A7) */
+               0x544F,            /* addq.w #2,A7 */
+               0x1F3C, 0x0056,    /* move.b #$56,-(A7) */
+               INTERRUPTS_ON, SPIN));
+    assert(rd16(0x6FFFE) == 0x5634);
+    assert(!host_garbage(0x6FFFE) && host_garbage(0x6FFFF));
+}
+
 static void test_writes_past_the_end_are_dropped(void)
 {
     clear();
@@ -428,6 +440,7 @@ int main(int argc, char **argv)
     test_the_drive_is_selected_a_little_later();
     test_what_the_game_writes_goes_to_the_disk();
     test_what_isnt_there_stops_it_with_the_reason();
+    test_what_a_pushed_byte_leaves_next_to_it_doesnt_count();
     test_writes_past_the_end_are_dropped();
     test_an_instruction_takes_as_long_as_on_the_atari();
     test_sync_puts_the_vbl_where_the_reference_has_it();

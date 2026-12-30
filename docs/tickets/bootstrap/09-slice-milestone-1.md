@@ -1,6 +1,6 @@
 # 09: Slice milestone 1
 
-Status: needs-info
+Status: done
 
 **What to decide:** How the rest of milestone 1 is cut into tickets, and which master runs it needs. Milestone 1 is full parity: the whole game runs in C from the entry point to its ending, passes parity on every master run, and the release build has no 68000 core in it.
 
@@ -23,7 +23,7 @@ After this, the work stops until the recordings are there.
 
 - [x] Every routine is in one of the three groups, and the total sizes are below.
 - [x] The tickets are in `docs/tickets/milestone-1/`, each small enough for one session, with what blocks it.
-- [ ] The list of master runs is there, one of them has a boss for ticket 07's screenshot, and the developer agrees with it.
+- [x] The list of master runs is there, one of them has a boss for ticket 07's screenshot, and the developer agrees with it.
 
 ## Comments
 
@@ -54,3 +54,5 @@ After this, the work stops until the recordings are there.
 - Recorded keys didn't always replay (ticket 04's last comment).
 
 **For the developer to decide:** whether master runs may use the game's cheat, though `GLOSSARY.md` says they're played without. The spec recommends it. If yes, the glossary's entry has to change.
+
+**2026-12-30, the developer's answers:** Master runs may use the cheat, and `GLOSSARY.md` says so now. The three runs become one, `whole-game`. The EXTRA bonus is recorded already, in `extra`, so ticket 18 doesn't wait any more, and only 17, 19 and 20 do.

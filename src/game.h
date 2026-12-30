@@ -124,10 +124,13 @@ void TaskHurry(void);               /* object.c */
 void TaskLoading(void);             /* object.c */
 void HudDrawScore(uint32_t player); /* hud.c */
 /* gfx.c: SpriteDraw's end for a frame that's two words wide. spare is how many pixels of those it
-   doesn't use, and at is where it goes in the picture of list, before it's cut at the left. It
-   returns the original's A4, because PlayerSmash writes through what the last task left there. */
-uint32_t SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
-                      uint32_t data, uint32_t at);
+   doesn't use, and at is where it goes in the picture of list, before it's cut at the left. */
+void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
+                  uint32_t data, uint32_t at);
+/* gfx.c: A3 and A4 as the original's last sprite leaves them. A wait keeps no registers, and two
+   routines write through what the last task left there: PlayerSmash through A4 ($B664), and the
+   beam of a bonus through A3 ($A916). */
+extern uint32_t LeftA3, LeftA4;
 
 /* --- Still the original's (traps.c) --- */
 

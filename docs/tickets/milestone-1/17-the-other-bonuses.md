@@ -7,7 +7,7 @@ Status: needs-triage
 - Games with random inputs got to most of it, but not to `TaskBonusSpread` and `TaskBonusHalf`.
 - The new code is two sound effects.
 
-**N:** set once `bonuses` is recorded.
+**N:** set once `whole-game` is recorded.
 
 **Blocked by:** 01 (Record the master runs), 16 (The last boss's start, the ending and the names).
 

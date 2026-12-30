@@ -11,7 +11,8 @@ Status: needs-triage
 It exits 1 while either of the first two has anything in it. Each gap is closed by a differential test, by a run, or by a reasoned entry in the third list.
 
 - `routines.md` has a column for what never ran. That's where to start.
-- Five routines are likely dead: `ObjectLinkChild`, `ObjectSpawnLinked`, `ObjectAllocLinked`, `$64EE` and `BankFreeAll`. If one isn't, translate it here.
+- Three routines are likely dead: `ObjectLinkChild`, `ObjectSpawnLinked` and `ObjectAllocLinked`. If one isn't, translate it here.
+- `BankFreeAll` is called, but only if less than 64 KB is free when banks are loaded. No run has had that.
 
 **Blocked by:** 17 (The other bonuses), 18 (The EXTRA bonus), 20 (The last boss, second half).
 

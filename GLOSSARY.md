@@ -75,7 +75,7 @@ _Avoid_: cost, tick
 ### Verification
 
 **Master run**:
-A play of the original in Hatari, plain play without cheats, recorded as an input log and replayed to produce its reference dumps. Each one is named for what it covers.
+A play of the original in Hatari, with the game's own cheat or without it, recorded as an input log and replayed to produce its reference dumps. Each one is named for what it covers.
 _Avoid_: recording, session, playthrough
 
 **Scripted run**:

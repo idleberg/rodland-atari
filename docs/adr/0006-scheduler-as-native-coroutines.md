@@ -8,6 +8,8 @@ One thing differs from the Amiga port, which has no CPU time and runs its VBL ha
 
 A task's block stays in emulated RAM (ADR 0003), but C doesn't write the saved registers and return addresses of the original's stacks. So parity masks the stacks of tasks that run in C.
 
+**What an ended task left on its stack is taken from the reference.** Its block goes to the next object, and some of those read a field before they set it: the badge of the EXTRA bonus takes its angle from there. So once a frame has matched, parity copies the reference's byte into the port for each byte that an ended task left and nothing has written since. This is the Amiga port's rule (its ADR 0015), and the first master run needed it, at frame 4,983. It doesn't cover an object that gets the block in the same frame in which the task ended. Outside parity there's no reference, and such an object starts with what the port has there.
+
 ## How it works
 
 **Every task has a coroutine, also one that's on Musashi**, and so does `MainLoop`. An untranslated task can call a routine in C that waits, and then there's C on its native stack. The coroutine of an untranslated task just runs Musashi, one instruction after the other.

@@ -370,9 +370,9 @@ static bool in_disk_io(uint32_t pc) { return pc >= DISK_IO && pc < DISK_IO_END; 
 /* --- What C leaves behind --- */
 
 /* When C hands over to the original, the registers have other things in them than the reference's.
-   The original doesn't use those (but for one A4, ADR 0005), but it saves them on the stack with
-   the ones that it needs, and takes them back. They don't tell one place from another, and they're
-   replaced with what the reference has at each VBL (set_place). */
+   The original doesn't use those (but for A3 and A4 in two places, ADR 0005), but it saves them on
+   the stack with the ones that it needs, and takes them back. They don't tell one place from
+   another, and they're replaced with what the reference has at each VBL (set_place). */
 static void leave_garbage(void)
 {
     for (int r = 0; r < 15; r++)
@@ -387,6 +387,17 @@ static bool is_garbage(int r, int byte)
 }
 
 bool host_garbage(uint32_t a) { return Pushed[a] == (0x100 | ram[a]); }
+
+/* What's on a stack at a is garbage. */
+static bool mark_garbage(uint32_t a)
+{
+    if (!Pushed[a] && PushedCount == MAX_PUSHED)
+        return false;
+    if (!Pushed[a])
+        PushedAt[PushedCount++] = a;
+    Pushed[a] = 0x100 | ram[a];
+    return true;
+}
 
 /* After an instruction that pushes registers or pulls them, with A7 at before until then. */
 static void follow_garbage(unsigned op, unsigned list, uint32_t before)
@@ -410,6 +421,12 @@ static void follow_garbage(unsigned op, unsigned list, uint32_t before)
         size = op & 0x40 ? 4 : 2;
         pull = true;
     } else {
+        /* move.b x,-(A7) takes two bytes to keep A7 even, and only writes the first. The other one
+           is from what was on the stack before, where C hasn't been putting what the original has.
+         */
+        uint32_t next = reg(M68K_REG_A7) + 1;
+        if ((op & 0xFFC0) == 0x1F00 && next < RAM_SIZE)
+            mark_garbage(next);
         return;
     }
     uint32_t a = pull ? before : reg(M68K_REG_A7);
@@ -422,12 +439,8 @@ static void follow_garbage(unsigned op, unsigned list, uint32_t before)
                 return;
             if (pull) {
                 any |= host_garbage(a);
-            } else if (is_garbage(r, byte)) {
-                if (!Pushed[a] && PushedCount == MAX_PUSHED)
-                    return;
-                if (!Pushed[a])
-                    PushedAt[PushedCount++] = a;
-                Pushed[a] = 0x100 | ram[a];
+            } else if (is_garbage(r, byte) && !mark_garbage(a)) {
+                return;
             }
         }
         if (any)

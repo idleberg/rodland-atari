@@ -365,7 +365,22 @@ static void make_mask(void)
     }
 }
 
-static bool masked(uint32_t a) { return Masked[a] || (Residue[a].on && Residue[a].byte == ram[a]); }
+static bool residue(uint32_t a) { return Residue[a].on && Residue[a].byte == ram[a]; }
+static bool masked(uint32_t a) { return Masked[a] || residue(a); }
+
+/* After a frame that matches, the port gets what the original's ended tasks left. A new object can
+   have their memory, and some start without setting all of it, such as the badge of the EXTRA
+   bonus. ponytail: one that gets it in the same frame in which the task ended has the port's own.
+ */
+static void take_residue(void)
+{
+    for (uint32_t a = 0; a < RAM_SIZE; a++)
+        if (Residue[a].on && !Masked[a]) {
+            if (residue(a))
+                ram[a] = Dump[a];
+            Residue[a].on = false;
+        }
+}
 
 /* True if the port matches Dump, the reference at the start of frame n. */
 static bool compare(long n)
@@ -501,6 +516,7 @@ static void start_frame(void)
         if (settled(Frames[n].pc)) {
             if (!compare(n))
                 exit(1);
+            take_residue();
             Settled++;
             LastSettled = n;
         } else if (n - LastSettled > Longest) {

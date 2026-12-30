@@ -6,7 +6,7 @@ Status: needs-triage
 
 - None of it ran in any game yet, and all of it is the Amiga's.
 
-**N:** set once `bosses` is recorded.
+**N:** set once `whole-game` is recorded.
 
 **Blocked by:** 19 (The last boss, first half).
 

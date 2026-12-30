@@ -218,7 +218,7 @@ add_test(NAME parity COMMAND parity tests/fixtures/attract.log work/ref/attract
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME parity_poke COMMAND parity --poke 125 31C4 tests/fixtures/attract.log work/ref/attract
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-foreach(run one-player two-player)
+foreach(run one-player two-player extra)
   add_test(NAME parity_${run} COMMAND parity tests/fixtures/${run}.log work/ref/${run}
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endforeach()
@@ -239,8 +239,8 @@ add_test(NAME parity_input COMMAND parity ${CMAKE_BINARY_DIR}/changed.log work/r
 add_test(NAME parity_no_sync
   COMMAND parity --no-sync tests/fixtures/one-player.log work/ref/one-player
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-set_tests_properties(hybrid_data game_data shell_data parity parity_poke parity_one-player parity_two-player parity_input
-  parity_original_all parity_original_SpriteDraw32 parity_no_sync PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(hybrid_data game_data shell_data parity parity_poke parity_one-player parity_two-player parity_extra
+  parity_input parity_original_all parity_original_SpriteDraw32 parity_no_sync PROPERTIES SKIP_RETURN_CODE 77)
 set_tests_properties(parity_input PROPERTIES
   PASS_REGULAR_EXPRESSION "frame 2751: \\$0124DD, JoyPort1\\+\\$1 differs")
 set_tests_properties(parity_no_sync PROPERTIES

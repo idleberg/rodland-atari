@@ -76,3 +76,9 @@ For later tickets:
 - `src/sched.c` can have 256 tasks at once, and it stops with a message if there are more.
 
 **2026-12-30, while slicing milestone 1:** One register that C leaves behind does matter. `PlayerSmash` writes through `A4` after a wait (`$B664`), and doesn't load it again before. So it uses what the last task before it left there, which is often `SpriteDraw32`'s. The three runs of this ticket never showed it. In `every-level`, parity failed at frame 3,235, and without the trace the game crashed later on. `SpriteDraw32` now returns the original's `A4`, and its test compares that. The slices have to do the same (`docs/tickets/milestone-1/spec.md`).
+
+**2026-12-30, from the first master run:** Three more things that C leaves behind matter to parity. All are fixed, and `extra` passes.
+
+- `TaskBonusBeam` uses `A3` as `PlayerSmash` does `A4`. `SpriteDraw32` now leaves both, in `LeftA3` and `LeftA4`.
+- A byte that's pushed alone leaves the one next to it as it was. It showed as a VBL in the wrong place, at frame 2,002.
+- The badge of the EXTRA bonus reads a field that an ended task had on its stack, at frame 4,983. This is what answer 4 expected, and parity now takes such bytes from the reference (ADR 0006).

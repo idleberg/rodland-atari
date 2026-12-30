@@ -39,8 +39,8 @@ static void spawn_task_frame(uint32_t *r)
 static void hud_draw_score(uint32_t *r) { HudDrawScore(r[A4]); }
 static void sprite_draw_32(uint32_t *r)
 {
-    r[A4] =
-        SpriteDraw32((int16_t)r[D0], (int16_t)r[D4], (uint16_t)r[D7], r[A1], r[A2], r[A3], r[A4]);
+    SpriteDraw32((int16_t)r[D0], (int16_t)r[D4], (uint16_t)r[D7], r[A1], r[A2], r[A3], r[A4]);
+    r[A3] = LeftA3, r[A4] = LeftA4;
 }
 
 const trap Traps[] = {

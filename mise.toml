@@ -187,10 +187,12 @@ mise run atari capture "$run" -- --cmd-fifo cmd --borders off --statusbar off --
   (cd "work/hatari/$run" && ../../../build/capture replay "$OLDPWD/tests/fixtures/$run.log" "$ref" ${usage_last_frame:-}) |
   build/pack 0x80074 "$ref/ram.bin"
 frames="$(grep -vc '^#' "$ref/trace.txt")"
-# a replay that isn't what was played is no use as a master run
-if [ -e "$recorded" ] && ! cmp -s <(head -n "$((frames + 1))" "$recorded") "$ref/trace.txt"; then
+# a replay that isn't what was played is no use as a master run. The last frame doesn't count, because
+# closing the window cuts it short
+whole() { head -n "$frames" "$1"; }
+if [ -e "$recorded" ] && ! cmp -s <(whole "$recorded") <(whole "$ref/trace.txt"); then
   echo "capture: the replay differs from what was recorded in $recorded (remove that if the log has changed since), first here:" >&2
-  diff <(head -n "$((frames + 1))" "$recorded") "$ref/trace.txt" | sed -n '2p;/^>/{p;q;}' >&2 || :
+  diff <(whole "$recorded") <(whole "$ref/trace.txt") | sed -n '2p;/^>/{p;q;}' >&2 || :
   exit 1
 fi
 echo "capture: $run: $frames frames, ram.bin $(wc -c < "$ref/ram.bin") bytes"
