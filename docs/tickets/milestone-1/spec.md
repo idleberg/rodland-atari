@@ -60,7 +60,7 @@ A slice that waits for a master run is `needs-triage`. It gets its frame once th
 
 The last six columns are the frame through which each run is in C, if the tickets before it are done. The ends are 18300, 3600, 3800, 37000, 6998 and 105364. 18 comes before 17, because `whole-game-p1` gets to the EXTRA bonus first. `attract` is the first 3,000 frames of `attract-loop`.
 
-**Every slice needs only runs that exist.** The last master run, `two-players`, adds little (ticket 01), and none of them waits for it.
+**Every slice needs only runs that exist.** All the master runs are recorded (ticket 01).
 
 ## What the game has
 
@@ -85,7 +85,7 @@ Read from its code, for the runs below.
 | `every-level` | scripted, exists | two players at random through all 40 levels, the four boss stages and the ending, with the cheat |
 | `extra` | master, exists | the EXTRA bonus in a game with one player: all five letters and the scene |
 | `whole-game-p1` | master, exists | the whole game with one player and the cheat: all 40 levels, the bonuses, the four bosses beaten by hand, the ending, and a name |
-| `two-players` | master, ticket 01 | player 2 joining, one player hitting the other, one playing on after the other is out, and both names |
+| `two-players` | master, exists | player 2 joining, player 1's smashed enemy hitting player 2, player 2 playing on after player 1 is out, and both entering a name into the same row |
 
 The Amiga port has 17 master runs. Here, `every-level` does most of what they were for. The scripted runs reach 8,416 of the 11,773 instructions. `every-level` alone has 8,192 of them, and each boss stage has a `SHOT`. `extra` adds 395. `whole-game-p1` has 10,352 on its own, and all runs together 10,979. With 71 games of random inputs added, all but 694 ran, and 388 of those are `DiskIo`. `two-players` is for what takes two people who mean to do it, such as the 26 for an enemy that hits the other player.
 
