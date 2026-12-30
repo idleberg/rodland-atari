@@ -82,3 +82,9 @@ For later tickets:
 - `TaskBonusBeam` uses `A3` as `PlayerSmash` does `A4`. `SpriteDraw32` now leaves both, in `LeftA3` and `LeftA4`.
 - A byte that's pushed alone leaves the one next to it as it was. It showed as a VBL in the wrong place, at frame 2,002.
 - The badge of the EXTRA bonus reads a field that an ended task had on its stack, at frame 4,983. This is what answer 4 expected, and parity now takes such bytes from the reference (ADR 0006).
+
+**2026-12-30, from `whole-game-p1`:** Another three, in 35 minutes of play. With everything on Musashi, the run matched from the start. Now it does with C too.
+
+- `$B594` waits and then clears bits in the `D7` that the last task left, before it loads it. A register that's only changed still counts as left behind now. Frame 3,889.
+- `TaskExit` was one charge, but it goes over to the next task's stack halfway through. A VBL after that wasn't found. It's now split like `Yield`. Frame 10,361.
+- An interrupt during `TaskExit` pushes the processor's flags onto the stack of the task that ends, and C doesn't have the original's. The runner now takes note of what the task leaves only after its last use. Frame 32,738.

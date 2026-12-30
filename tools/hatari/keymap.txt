@@ -1,6 +1,6 @@
 # Hatari's key map for `mise run hatari` and `mise run record`: the computer's key, then the Atari's
-# code. Player 1's joystick has the cursor keys and Space, so the game's own use of those is here.
-# Player 2: up, left, down and right. Fire is Shift.
+# code. Player 1's joystick has the cursor keys and Left Shift, so the cursor keys that the game itself
+# reads for player 2 are here: up, left, down and right. Fire is Right Shift.
 W,72
 A,75
 S,80

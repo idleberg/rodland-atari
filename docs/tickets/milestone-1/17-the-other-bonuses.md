@@ -1,14 +1,14 @@
 # 17: The other bonuses
 
-Status: needs-triage
+Status: ready-for-agent
 
-**What to build:** The bonuses that no run has taken yet: bolts, balls that bounce, sparks, the one that spreads and splits, and points. The routines are the rows with this ticket's number in `routines.md`.
+**What to build:** The bonuses that only `whole-game-p1` takes: bolts, balls that bounce, sparks, the one that spreads and splits, and points. The routines are the rows with this ticket's number in `routines.md`.
 
-- Games with random inputs got to most of it, but not to `TaskBonusSpread` and `TaskBonusHalf`.
+- `whole-game-p1` has every instruction of it, first in frame 7949.
 - The new code is two sound effects.
 
-**N:** set once `whole-game` is recorded.
+**N:** frame 93161 of `whole-game-p1`.
 
-**Blocked by:** 01 (Record the master runs), 16 (The last boss's start, the ending and the names).
+**Blocked by:** 18 (The EXTRA bonus), which that run gets to first.
 
 - [ ] What every slice has to do (`spec.md`).

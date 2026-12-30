@@ -4,7 +4,10 @@
 
    While a run is recorded, it also decides when Hatari sees what's pressed. Hatari looks on a timer
    of its own, up to twice in a frame, and a replay's keys go in at the first time. So the player's
-   wait for that too, and what's pressed while the disk starts waits for the game. */
+   wait for that too, and what's pressed while the disk starts waits for the game.
+
+   And it doesn't tell Hatari that a Shift is held. Hatari would turn the keyboard's joystick off
+   then (its joy.c), but Shift is fire here, for both players. */
 #define _GNU_SOURCE /* dladdr and strcasestr */
 #include <dlfcn.h>
 #include <stdbool.h>
@@ -35,11 +38,28 @@ static void say(const char *line)
         _exit(1);
 }
 
-/* SDL 2's events: the type, and in a key's, whether the host only repeats it. */
+/* SDL 2's events: the type, and where a key's has whether the host only repeats it, and what's held
+   with it. */
 #define KEY_DOWN 0x300
 #define KEY_UP 0x301
 #define KEY_REPEAT 13
+#define KEY_HELD 24
+#define ANY_SHIFT 3
 typedef int poll_function(uint32_t *event);
+typedef int held_function(void);
+
+static bool is_key(const uint32_t *event)
+{
+    return event && (*event == KEY_DOWN || *event == KEY_UP);
+}
+
+static int poll_without_shift(poll_function *original, uint32_t *event)
+{
+    int got = original(event);
+    if (got && is_key(event))
+        ((uint16_t *)event)[KEY_HELD / 2] &= (uint16_t)~ANY_SHIFT;
+    return got;
+}
 
 /* tools/hatari/frame.ini writes the file vbl when a frame starts. @K tells tools/capture.c that
    there's a key. Hatari takes only one each time that it looks. */
@@ -49,12 +69,12 @@ static int poll_once_a_frame(poll_function *original, uint32_t *event)
     int got;
     bool key;
     if (!getenv("RECORDING"))
-        return original(event);
+        return poll_without_shift(original, event);
     if (!open && unlink("vbl") != 0)
         return 0;
     do {
-        got = original(event);
-        key = got && event && (*event == KEY_DOWN || *event == KEY_UP);
+        got = poll_without_shift(original, event);
+        key = got && is_key(event);
     } while (key && ((uint8_t *)event)[KEY_REPEAT]);
     open = got && !key;
     if (key)
@@ -76,6 +96,12 @@ static int poll_event(uint32_t *event) { return poll_once_a_frame(SDL_PollEvent,
 __attribute__((used, section("__DATA,__interpose"))) static struct {
     poll_function *once, *original;
 } PollEvent = {poll_event, SDL_PollEvent};
+
+extern held_function SDL_GetModState __attribute__((weak_import));
+static int held(void) { return SDL_GetModState() & ~ANY_SHIFT; }
+__attribute__((used, section("__DATA,__interpose"))) static struct {
+    held_function *without_shift, *original;
+} GetModState = {held, SDL_GetModState};
 #else
 int rand(void) __attribute__((alias("fixed_rand"))); /* not a call, which would be the caller */
 void srand(unsigned seed) __attribute__((alias("fixed_srand")));
@@ -85,6 +111,13 @@ int SDL_PollEvent(uint32_t *event)
     if (!original)
         *(void **)&original = dlsym(RTLD_NEXT, "SDL_PollEvent");
     return poll_once_a_frame(original, event);
+}
+int SDL_GetModState(void)
+{
+    static held_function *original;
+    if (!original)
+        *(void **)&original = dlsym(RTLD_NEXT, "SDL_GetModState");
+    return original() & ~ANY_SHIFT;
 }
 #endif
 

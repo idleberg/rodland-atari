@@ -64,7 +64,7 @@ The rest needs Ghidra 12.2 and Java 25:
 
 These need [Hatari](https://www.hatari-emu.org), on macOS or Linux, and the disk image:
 
-- `mise run hatari` plays the original from the entry point. Player 1 has the cursor keys and Space, player 2 has W, A, S, D and Shift. H is the Atari's Help key and N its Space bar, which the game reads as keys. Options for Hatari go after `--`, such as `mise run hatari -- --joy1 real` for a real joystick.
+- `mise run hatari` plays the original from the entry point. Player 1 has the cursor keys and Left Shift, player 2 has W, A, S, D and Right Shift. H is the Atari's Help key, and N and Space are its Space bar, which the game reads as keys. Options for Hatari go after `--`, such as `mise run hatari -- --joy1 real` for a real joystick.
 - `mise run record <run>` does the same and writes an input log to `tests/fixtures/<run>.log` when you close the window. What you press before the game is there waits for it.
 - `mise run capture <run> [last frame]` plays that log into Hatari without a window, at about 90 frames a second, and writes the reference to `work/ref/<run>/`. If the replay isn't what was recorded, it says where they part.
 

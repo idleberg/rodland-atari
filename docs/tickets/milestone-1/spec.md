@@ -34,33 +34,33 @@ A slice that waits for a master run is `needs-triage`. It gets its frame once th
 
 **What a slice costs** was found out in ticket 08 of `bootstrap`. The logic of a same or near routine can be copied. The work is in the charges, about one for each basic block, so the blocks say more about a slice's size than the instructions do. A new routine is about 80 lines of C for 1 KB of 68000 code.
 
-| Ticket | Routines | Instructions | Blocks | Same | Near | New | `attract-loop` | `one-player` | `two-player` | `every-level` | `extra` |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| 02 The frontier and frame 1 | 52 | 636 | 232 | 168 | 206 | 262 | 1 | 1 | 1 | 1 | 1 |
-| 03 The HUD, text and the music's beat | 40 | 643 | 244 | 220 | 265 | 158 | 7 | 7 | 7 | 7 | 7 |
-| 04 Loading | 32 | 638 | 232 | 320 | 160 | 158 | 704 | 704 | 704 | 704 | 81 |
-| 05 The title, the story and the notes | 59 | 584 | 225 | 342 | 112 | 130 | 1519 | 854 | 854 | 854 | 776 |
-| 06 The high scores and the first objects | 33 | 657 | 280 | 295 | 256 | 106 | 1738 | 1945 | 1946 | 1703 | 1084 |
-| 07 Setting up a level | 26 | 392 | 122 | 207 | 144 | 41 | 2235 | 2206 | 2198 | 1970 | 1342 |
-| 08 The players and a level's first frames | 31 | 835 | 269 | 395 | 177 | 263 | 2235 | 2270 | 2262 | 2034 | 1394 |
-| 09 Enemies that walk | 31 | 844 | 417 | 798 | 46 | 0 | 2235 | 2742 | 2742 | 2200 | 1394 |
-| 10 The rod and ladders | 21 | 591 | 157 | 254 | 70 | 267 | 3691 | 2875 | 2931 | 2706 | 1435 |
-| 11 Catching, smashing and dying | 25 | 723 | 336 | 656 | 6 | 61 | 3691 | 3210 | 3451 | 3535 | 1436 |
-| 12 The next level, lifts and throws | 27 | 518 | 237 | 337 | 158 | 23 | 14346 | end | end | 9451 | 1958 |
-| 13 The first boss | 34 | 716 | 338 | 594 | 116 | 6 | 14346 | end | end | 15309 | 1958 |
-| 14 The second boss | 18 | 370 | 159 | 313 | 26 | 31 | end | end | end | 19628 | 1958 |
-| 15 The third boss | 23 | 588 | 252 | 558 | 30 | 0 | end | end | end | 31551 | 1958 |
-| 16 The last boss's start, the ending and the names | 25 | 442 | 208 | 406 | 36 | 0 | end | end | end | end | 1958 |
-| 17 The other bonuses | 20 | 361 | 145 | 333 | 6 | 22 | `whole-game`, set at triage | | | | |
-| 18 The EXTRA bonus | 22 | 342 | 129 | 239 | 94 | 9 | end | end | end | end | end |
-| 19 The last boss, first half | 15 | 421 | 185 | 408 | 0 | 13 | `whole-game`, set at triage | | | | |
-| 20 The last boss, second half | 23 | 439 | 197 | 439 | 0 | 0 | `whole-game`, set at triage | | | | |
-| 21 Coverage audit | 4 | 33 | 17 | 33 | 0 | 0 | | | | | |
-| 22 The release build | 23 | 389 | 139 | 0 | 0 | 389 | | | | | |
+| Ticket | Routines | Instructions | Blocks | Same | Near | New | `attract-loop` | `one-player` | `two-player` | `every-level` | `extra` | `whole-game-p1` |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 02 The frontier and frame 1 | 52 | 636 | 232 | 168 | 206 | 262 | 1 | 1 | 1 | 1 | 1 | 1 |
+| 03 The HUD, text and the music's beat | 40 | 643 | 244 | 220 | 265 | 158 | 7 | 7 | 7 | 7 | 7 | 7 |
+| 04 Loading | 32 | 638 | 232 | 320 | 160 | 158 | 704 | 704 | 704 | 704 | 81 | 704 |
+| 05 The title, the story and the notes | 59 | 584 | 225 | 342 | 112 | 130 | 1519 | 854 | 854 | 854 | 776 | 928 |
+| 06 The high scores and the first objects | 33 | 657 | 280 | 295 | 256 | 106 | 1738 | 1945 | 1946 | 1703 | 1084 | 2030 |
+| 07 Setting up a level | 26 | 392 | 122 | 207 | 144 | 41 | 2235 | 2206 | 2198 | 1970 | 1342 | 2290 |
+| 08 The players and a level's first frames | 31 | 835 | 269 | 395 | 177 | 263 | 2235 | 2270 | 2262 | 2034 | 1394 | 2354 |
+| 09 Enemies that walk | 31 | 844 | 417 | 798 | 46 | 0 | 2235 | 2742 | 2742 | 2200 | 1394 | 2388 |
+| 10 The rod and ladders | 21 | 591 | 157 | 254 | 70 | 267 | 3691 | 2875 | 2931 | 2706 | 1435 | 2388 |
+| 11 Catching, smashing and dying | 25 | 723 | 336 | 656 | 6 | 61 | 3691 | 3210 | 3451 | 3535 | 1436 | 2552 |
+| 12 The next level, lifts and throws | 27 | 518 | 237 | 337 | 158 | 23 | 14346 | end | end | 9451 | 1958 | 3126 |
+| 13 The first boss | 34 | 716 | 338 | 594 | 116 | 6 | 14346 | end | end | 15309 | 1958 | 3126 |
+| 14 The second boss | 18 | 370 | 159 | 313 | 26 | 31 | end | end | end | 19628 | 1958 | 3126 |
+| 15 The third boss | 23 | 588 | 252 | 558 | 30 | 0 | end | end | end | 31551 | 1958 | 3126 |
+| 16 The last boss's start, the ending and the names | 25 | 442 | 208 | 406 | 36 | 0 | end | end | end | end | 1958 | 3126 |
+| 18 The EXTRA bonus | 22 | 342 | 129 | 239 | 94 | 9 | end | end | end | end | end | 7948 |
+| 17 The other bonuses | 20 | 361 | 145 | 333 | 6 | 22 | end | end | end | end | end | 93161 |
+| 19 The last boss, first half | 15 | 421 | 185 | 408 | 0 | 13 | end | end | end | end | end | 95258 |
+| 20 The last boss, second half | 23 | 439 | 197 | 439 | 0 | 0 | end | end | end | end | end | end |
+| 21 Coverage audit | 4 | 33 | 17 | 33 | 0 | 0 | | | | | | |
+| 22 The release build | 23 | 389 | 139 | 0 | 0 | 389 | | | | | | |
 
-The last five columns are the frame through which each run is in C, if the tickets before it are done. The ends are 18300, 3600, 3800, 37000 and 6998. `attract` is the first 3,000 frames of `attract-loop`.
+The last six columns are the frame through which each run is in C, if the tickets before it are done. The ends are 18300, 3600, 3800, 37000, 6998 and 105364. 18 comes before 17, because `whole-game-p1` gets to the EXTRA bonus first. `attract` is the first 3,000 frames of `attract-loop`.
 
-**Slices 02 to 16 and 18 need only runs that exist**, so none of them has to wait for the master run. 17, 19 and 20 do.
+**Every slice needs only runs that exist.** The last master run, `two-players`, adds little (ticket 01), and none of them waits for it.
 
 ## What the game has
 
@@ -84,10 +84,11 @@ Read from its code, for the runs below.
 | `two-player` | scripted, exists | a game with both |
 | `every-level` | scripted, exists | two players at random through all 40 levels, the four boss stages and the ending, with the cheat |
 | `extra` | master, exists | the EXTRA bonus in a game with one player: all five letters and the scene |
-| `whole-game` | master, ticket 01 | a game with one player and the cheat: the bonuses, each one taken and used, the four bosses beaten by hand, the last one in all its forms, the ending, and a name. Then one with two players: player 2 joining, one player hitting the other, one playing on after the other is out, and both names |
+| `whole-game-p1` | master, exists | the whole game with one player and the cheat: all 40 levels, the bonuses, the four bosses beaten by hand, the ending, and a name |
+| `two-players` | master, ticket 01 | player 2 joining, one player hitting the other, one playing on after the other is out, and both names |
 
-The Amiga port has 17 master runs. Here, `every-level` does most of what they were for. The scripted runs reach 8,416 of the 11,773 instructions. `every-level` alone has 8,192 of them, and each boss stage has a `SHOT`. `extra` adds 395. With 71 games of random inputs added, all but 1,670 ran. 860 of those are the last boss and 388 `DiskIo`, and random play doesn't get to the last boss. So `whole-game` is for what takes a person who means to do it.
+The Amiga port has 17 master runs. Here, `every-level` does most of what they were for. The scripted runs reach 8,416 of the 11,773 instructions. `every-level` alone has 8,192 of them, and each boss stage has a `SHOT`. `extra` adds 395. `whole-game-p1` has 10,352 on its own, and all runs together 10,979. With 71 games of random inputs added, all but 694 ran, and 388 of those are `DiskIo`. `two-players` is for what takes two people who mean to do it, such as the 26 for an enemy that hits the other player.
 
 What they still leave out goes to differential tests, or into the list of dead code (ticket 21).
 
-**Master runs may use the game's cheat.** The original has it, and it's typed like any other input, so it needs no tool. Without it, `whole-game` would be all 40 levels and four bosses with the lives the game gives. What the cheat leaves out is losing the last life, so the game with two players goes without it.
+**Master runs may use the game's cheat.** The original has it, and it's typed like any other input, so it needs no tool. Without it, `whole-game-p1` would have needed all 40 levels and four bosses with the lives the game gives. What the cheat leaves out is losing the last life, so `two-players` goes without it.

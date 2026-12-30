@@ -120,7 +120,7 @@ HOME="$PWD/home" DYLD_INSERT_LIBRARIES="$lib" LD_PRELOAD="$lib" exec "${HATARI_B
 
 [tasks.hatari]
 description = "Play the original in Hatari from the entry point ($HATARI_BIN, default hatari): hatari [Hatari's options]"
-usage = 'arg "[options]" var=#true help="such as --joy1 real; by default port 1 is the cursor keys and Space"'
+usage = 'arg "[options]" var=#true help="such as --joy1 real; by default port 1 is the cursor keys and Left Shift"'
 depends = ["extract"]
 run = "mise run atari play play -- --joy1 keys ${usage_options:-}"
 
@@ -128,7 +128,7 @@ run = "mise run atari play play -- --joy1 keys ${usage_options:-}"
 description = "Play the original in Hatari and write the input log to tests/fixtures/<run>.log: record <run> [Hatari's options]"
 usage = '''
 arg "<run>"
-arg "[options]" var=#true help="such as --joy1 real; by default port 1 is the cursor keys and Space"
+arg "[options]" var=#true help="such as --joy1 real; by default port 1 is the cursor keys and Left Shift"
 '''
 depends = ["extract"]
 shell = "bash -euo pipefail -c"

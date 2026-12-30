@@ -2,25 +2,16 @@
 
 Status: ready-for-human
 
-**What to do:** Play one run in Hatari, `whole-game`. Losing a life or a slip doesn't matter. Only what's on the list does, and the order inside each part is free.
+**What to do:** Play one more run in Hatari, `two-players`. No slice waits for it. Losing a life or a slip doesn't matter. Only what's on the list does.
 
-The EXTRA bonus isn't on it, because the run `extra` has it already.
+**Done:** `extra` has the EXTRA bonus. `whole-game-p1` has a game with one player and the cheat: all 40 levels played by hand, every bonus, the four bosses beaten, the last one in all its forms, the ending, and a name.
 
-**First a game with one player, with the cheat:**
+**`two-players`**, without the cheat:
 
-- [ ] Skip through the levels with N. In the 3rd, 4th, 6th, 12th and 17th level, play first: smash enemies while there are still flowers. They leave a different bonus in each of the five. Take it, and use it if it's a weapon. Two or three from each level are enough.
-- [ ] A boss stage comes after the 10th, 20th, 30th and 40th level. Beat each of the four bosses by hand, not with N.
-- [ ] The last boss changes its form several times. Let it live for a little in each one, so that it gets to use what it has.
-- [ ] Watch the ending, with its picture, up to the game over, and enter a name.
-
-**Then a game with two players, without the cheat:**
-
-- [ ] Start with player 1 only, and turn the cheat off if it's still on. Player 2 joins with fire in the first level. Later ones don't let anybody in.
+- [ ] Start with player 1 only. Player 2 joins with fire in the first level. Later ones don't let anybody in.
 - [ ] Smash an enemy so that it hits the other player, once each way. The other one has to stand behind the one who smashes, two or three steps away.
 - [ ] Let one player lose all lives while the other plays on for a level. Then the other one loses theirs.
 - [ ] Both have 10,000 points at the end, so that both enter a name. That writes the high scores to Hatari's copy of the disk.
-
-**It can also be two runs:** close the window after the first game's name, and record the other game as `two-players`. Each is quicker to replay then, and a problem in one doesn't hold up the other.
 
 ## How to record
 
@@ -30,11 +21,10 @@ The EXTRA bonus isn't on it, because the run `extra` has it already.
 | | Player 1 | Player 2 |
 |---|---|---|
 | Move | cursor keys | W, A, S, D |
-| Fire | Space | Shift |
+| Fire | Left Shift | Right Shift |
 
 - **A gamepad:** `mise run record <run> -- --joy1 real` for player 1. For both, `-- --joy0 real --joy1 real`. Neither has been tried yet.
-- **The cheat:** P, then H five times, then P. H is the Atari's Help key here. After that, a player without lives goes on, and **N** ends the level (the Atari's Space). To turn it off: P, H, P.
-- **While player 2 holds Shift, player 1's keys don't work**, and the cursor keys move player 2 instead. That's Hatari's doing. So with both on the keyboard, let go of Shift before player 1 moves, or use a gamepad.
+- **The cheat:** while a level is being played, press P, tap H exactly five times, and press P again. H is the Atari's Help key here. A `#` blinks in the panel on the right as long as it's on. Then a player without lives goes on, and **N** or Space ends the level, but not during a pause. To turn it off: P, H, P.
 - P is the pause, M turns the music off and on, and Escape ends the game.
 
 Then:
@@ -49,10 +39,12 @@ Then:
 - **`parity` fails:** the run is good, and the port is wrong. Keep the log.
 - **Something from the list is missing:** record a short run with only that, under another name.
 
-- [ ] The log is in `tests/fixtures/`, and `mise run capture` ends without an error.
-- [ ] `mise run parity` passes on it.
-- [ ] Tickets 17, 19 and 20 have their frames, or are split.
+- [x] `mise run capture` and `mise run parity` pass on `extra` and `whole-game-p1`.
+- [ ] They pass on `two-players`.
+- [x] Tickets 17 to 20 have their frames.
 
 ## Comments
 
 **2026-12-30:** The developer allows the cheat, and asked whether one run can do instead of the three planned at first (`bosses`, `bonuses` and `two-players`). It can. The first run they played has the whole EXTRA bonus, so it stays, as `extra`.
+
+**2026-12-30, `whole-game-p1`:** 105,364 frames, 35 minutes of play, with player 1 on the cursor keys and Left Shift. The cheat was on, but no level was skipped with it. The replay is exact. Parity first failed on it at frames 3,889, 10,361 and 32,738, each time over something that C leaves behind (the last comment of ticket 08 of `bootstrap`). Capturing it takes 19 minutes, and parity two and a half.

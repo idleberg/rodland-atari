@@ -75,11 +75,16 @@ void cpu_set_sp(uint32_t sp);
 uint32_t cpu_task(void);
 void cpu_set_task(uint32_t task);
 void cpu_set_d0(uint32_t v);
+/* TaskExit works with A0 and A4, too, and leaves the last task's A4 (LeftA4). */
+void cpu_set_a0(uint32_t v);
+void cpu_set_a4(uint32_t v);
+void cpu_push_a0_a4(void);
+void cpu_pull_a0_a4(void);
 
 /* Runs the task that starts at an address of the original, in C if it's translated. It never comes
    back: tasks end with TaskExit. */
 void run_task(uint32_t entry);
-/* A task is about to end. */
+/* A task is ending, and nothing uses its stack any more. */
 void task_ends(uint32_t task);
 /* Stops the program for good, with the reason. */
 void stop(const char *format, ...);

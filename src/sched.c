@@ -272,14 +272,35 @@ void YieldN(uint16_t n)
    that one. */
 void TaskExit(void)
 {
-    uint32_t task = CurrentTask, next = rd32(task + TASK_NEXT), prev = rd32(task + TASK_PREV);
-    task_ends(task);
-    charge(0x5BD0, 184);
-    cpu_set_task(next);
-    cpu_set_sp(rd32(next + TASK_SP));
+    uint32_t task = CurrentTask, next, prev;
+    charge(0x5BD0, 4);
+    cpu_set_d0(0);
+    charge(0x5BD2, 12);
+    cpu_set_d0(rd16(task + TASK_SIZE));
+    charge(0x5BD6, 4);
+    cpu_set_a0(task);
+    charge(0x5BD8, 12);
+    cpu_set_task(rd32(task + TASK_NEXT));
+    charge(0x5BDA, 16);
+    cpu_set_sp(rd32(CurrentTask + TASK_SP));
+    task_ends(task); /* not before: an interrupt can still have used its stack */
+    charge(0x5BDE, 24);
+    cpu_push_a0_a4();
+    charge(0x5BE2, 12);
+    next = rd32(task + TASK_NEXT);
+    cpu_set_a4(next);
+    charge(0x5BE4, 16);
+    prev = rd32(task + TASK_PREV);
+    cpu_set_a0(prev);
+    charge(0x5BE8, 12);
     wr32(prev + TASK_NEXT, next);
+    charge(0x5BEA, 16);
     wr32(next + TASK_PREV, prev);
+    charge(0x5BEE, 28);
+    cpu_pull_a0_a4();
+    charge(0x5BF2, 16);
     wr16(TaskCount, (uint16_t)(rd16(TaskCount) - 1));
+    charge(0x5BF6, 12);
     /* a VBL's handler can start another task in the block before this one is left */
     Coroutines[Current].block = Coroutines[Current].c_stack = 0;
     FreeMemOnNext(task, rd16(task + TASK_SIZE));

@@ -463,6 +463,78 @@ static void test_what_c_leaves_in_registers_doesnt_count(void)
     assert(m68k_get_reg(NULL, M68K_REG_D2) == 0x99);
 }
 
+/* A task on Musashi ends, and the VBL comes before each of TaskExit's instructions. The original
+   has gone over to the next one's stack by then, here MainLoop's. */
+static void test_sync_finds_the_vbl_in_the_end_of_a_task(void)
+{
+    static const struct {
+        uint16_t pc;
+        uint32_t d0, a0, a4, a5; /* a0 and a4 are the task, its next and so on */
+        bool gone, pushed;       /* A7 is the next one's, with A0 and A4 on it */
+    } places[] = {{0x5BD0, 7, 8, 0x44, BLOCKS, false, false},
+                  {0x5BD2, 0, 8, 0x44, BLOCKS, false, false},
+                  {0x5BD6, 0x116, 8, 0x44, BLOCKS, false, false},
+                  {0x5BD8, 0x116, BLOCKS, 0x44, BLOCKS, false, false},
+                  {0x5BDA, 0x116, BLOCKS, 0x44, TaskListMain, false, false},
+                  {0x5BDE, 0x116, BLOCKS, 0x44, TaskListMain, true, false},
+                  {0x5BE2, 0x116, BLOCKS, 0x44, TaskListMain, true, true},
+                  {0x5BE4, 0x116, BLOCKS, TaskListMain, TaskListMain, true, true},
+                  {0x5BE8, 0x116, TaskListMain, TaskListMain, TaskListMain, true, true},
+                  {0x5BEA, 0x116, TaskListMain, TaskListMain, TaskListMain, true, true},
+                  {0x5BEE, 0x116, TaskListMain, TaskListMain, TaskListMain, true, true},
+                  {0x5BF2, 0x116, BLOCKS, 0x44, TaskListMain, true, false},
+                  {0x5BF6, 0x116, BLOCKS, 0x44, TaskListMain, true, false}};
+    for (size_t i = 0; i < sizeof places / sizeof *places; i++) {
+        clear();
+        PROGRAM(SPAWN(MAIN, 0, M_ENDS));
+        /* moveq #7,D0; movea.w #8,A0; movea.w #$44,A4; jmp TaskExit */
+        CODE(M_ENDS, 0x7007, 0x307C, 8, 0x387C, 0x44, JMP(TASK_EXIT));
+        hybrid_event vbl = {EVENT_VBL, .pc = places[i].pc, .sp = BLOCKS + TASK_PRIO, .exact = true};
+        if (places[i].gone)
+            vbl.sp = 0x6FFF8 - (places[i].pushed ? 8 : 0);
+        vbl.cycle = 1200;
+        vbl.regs[0] = places[i].d0, vbl.regs[8] = places[i].a0, vbl.regs[12] = places[i].a4;
+        vbl.regs[13] = places[i].a5, vbl.regs[14] = Vars, vbl.regs[15] = 0x2300;
+        Sync = (hybrid_sync){&vbl, 1, NULL, NULL, NULL};
+        host_init();
+        assert(run(1));
+        assert(Misplaced[EVENT_VBL] == 0 && Clock == vbl.cycle);
+        Sync = (hybrid_sync){0};
+        assert(run(4));
+        assert(rd16(TaskCount) == 0 && rd32(TaskListMain) == TaskListMain);
+    }
+}
+
+/* The original clears a bit in what C has left, and never reads that before it loads the register.
+ */
+static void test_a_change_to_what_c_leaves_doesnt_count(void)
+{
+    static hybrid_event vbl;
+    clear();
+    CODE(ENTRY_POINT, 0x4FF9, LONG(0x70000), JSR(C_ROUTINE), 0x7400, /* moveq #0,D2 */
+         0x08C1, 0x0001, INTERRUPTS_ON, 0x5280, 0x60FC); /* bset #1,D1; addq.l #1,D0; bra back */
+    vbl = (hybrid_event){.what = EVENT_VBL,
+                         .pc = ENTRY_POINT + 22,
+                         .sp = 0x70000,
+                         .cycle = 2256,
+                         .exact = true,
+                         .regs = {[0] = 105, [1] = 0x1236, [14] = Vars, [15] = 0x2300}};
+    Sync = (hybrid_sync){&vbl, 1, NULL, NULL, NULL};
+    host_init();
+    assert(run(1));
+    assert(Misplaced[EVENT_VBL] == 0);
+    assert(m68k_get_reg(NULL, M68K_REG_D1) == 0x1236);
+
+    vbl.regs[2] = 1; /* but this one is the original's */
+    clear();
+    CODE(ENTRY_POINT, 0x4FF9, LONG(0x70000), JSR(C_ROUTINE), 0x7400, 0x08C1, 0x0001, INTERRUPTS_ON,
+         0x5280, 0x60FC);
+    Sync = (hybrid_sync){&vbl, 1, NULL, NULL, NULL};
+    host_init();
+    assert(run(1));
+    assert(Misplaced[EVENT_VBL] == 1);
+}
+
 /* After the VBL's place, the original saves something else that C has left at the same address. The
    look ahead gets there, and then it's undone. */
 static void test_what_the_look_ahead_saves_doesnt_count(void)
@@ -512,7 +584,9 @@ int main(void)
     test_a_nested_vbl_in_c_takes_the_short_path();
     test_a_vbl_comes_again_where_a_handler_returns_to_c();
     test_sync_finds_the_vbl_in_c();
+    test_sync_finds_the_vbl_in_the_end_of_a_task();
     test_what_c_leaves_in_registers_doesnt_count();
+    test_a_change_to_what_c_leaves_doesnt_count();
     test_what_the_look_ahead_saves_doesnt_count();
     test_a_routine_can_be_left_to_the_original();
     return 0;

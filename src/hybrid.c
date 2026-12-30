@@ -380,10 +380,44 @@ static void leave_garbage(void)
     GarbageRegs = 0x7FFF & ~(1u << 13); /* A5 is the task in C, too */
 }
 
-/* Byte 0 is the lowest. A byte that has changed since is the original's own. */
-static bool is_garbage(int r, int byte)
+/* Which bytes of D0-A6, by number, are garbage, as a mask. One that has another value since is the
+   original's own. */
+static unsigned garbage_in(int r)
 {
-    return GarbageRegs >> r & 1 && !((reg(M68K_REG_D0 + r) ^ Garbage[r]) >> 8 * byte & 0xFF);
+    unsigned differs = reg(M68K_REG_D0 + r) ^ Garbage[r], mask = 0;
+    for (unsigned byte = 0xFF; GarbageRegs >> r & 1 && byte; byte <<= 8)
+        if (!(differs & byte))
+            mask |= byte;
+    return mask;
+}
+
+/* Byte 0 is the lowest. */
+static bool is_garbage(int r, int byte) { return garbage_in(r) >> 8 * byte & 1; }
+
+/* The data register in which an instruction changes what was there, such as bclr #1,D7, or -1. One
+   that's loaded has nothing left of that. */
+static int changes(unsigned op)
+{
+    int low = op & 7, high = op >> 9 & 7;
+    bool data = !(op & 0x38); /* the operand is Dn */
+    switch (op >> 12) {
+    case 0x0: /* andi, bset... */
+        return data ? low : -1;
+    case 0x4: /* neg, ext, swap..., and clr loads */
+        return data && (op & 0xFF00) != 0x4200 ? low : -1;
+    case 0x5: /* addq, subq, dbra, and Scc loads */
+        return (op & 0xF8) == 0xC8 || (data && (op & 0xC0) != 0xC0) ? low : -1;
+    case 0xE: /* shifts, but not memory's */
+        return (op & 0xC0) != 0xC0 ? low : -1;
+    case 0x8:
+    case 0x9:
+    case 0xB:
+    case 0xC:
+    case 0xD: /* or, sub, eor, and, add..., both ways */
+        return !(op & 0x100) || (op & 0xC0) == 0xC0 ? high : data ? low : -1;
+    default:
+        return -1;
+    }
 }
 
 bool host_garbage(uint32_t a) { return Pushed[a] == (0x100 | ram[a]); }
@@ -483,10 +517,7 @@ static const trap *translated(uint32_t pc)
 static bool same_reg(int r, unsigned ref)
 {
     unsigned differs = reg(M68K_REG_D0 + r) ^ ref;
-    for (int byte = 0; differs && byte < 4; byte++)
-        if (differs >> 8 * byte & 0xFF && !is_garbage(r, byte))
-            return false;
-    return true;
+    return !differs || !(differs & ~garbage_in(r));
 }
 
 /* How many cycles the original takes from pc, the start of C's next block, to an instruction there.
@@ -815,8 +846,12 @@ static void step(void)
     if (pc == TASK_EXIT) /* left out */
         task_ends(reg(M68K_REG_A5));
     unsigned op = rd16(pc), list = rd16(pc + 2);
+    int changed = GarbageRegs ? changes(op) : -1;
+    unsigned garbage = changed < 0 ? 0 : garbage_in(changed);
     Clock += timing_step();
     follow_garbage(op, list, sp);
+    if (garbage)
+        Garbage[changed] = (Garbage[changed] & ~garbage) | (reg(M68K_REG_D0 + changed) & garbage);
     Clock += (Wait + 3) & ~3;
 }
 
@@ -848,6 +883,26 @@ uint32_t cpu_sp(void) { return reg(M68K_REG_A7); }
 void cpu_set_sp(uint32_t sp) { set_reg(M68K_REG_A7, sp); }
 uint32_t cpu_task(void) { return reg(M68K_REG_A5); }
 void cpu_set_d0(uint32_t v) { set_reg(M68K_REG_D0, v); }
+void cpu_set_a0(uint32_t v) { set_reg(M68K_REG_A0, v); }
+void cpu_set_a4(uint32_t v) { set_reg(M68K_REG_A4, v); }
+
+void cpu_push_a0_a4(void)
+{
+    uint32_t sp = reg(M68K_REG_A7);
+    set_reg(M68K_REG_A7, sp - 8);
+    wr32(sp - 8, reg(M68K_REG_A0));
+    wr32(sp - 4, reg(M68K_REG_A4));
+    follow_garbage(0x48E7, 0x0088, sp); /* the original's movem */
+}
+
+void cpu_pull_a0_a4(void)
+{
+    uint32_t sp = reg(M68K_REG_A7);
+    set_reg(M68K_REG_A0, rd32(sp));
+    set_reg(M68K_REG_A4, rd32(sp + 4));
+    set_reg(M68K_REG_A7, sp + 8);
+    follow_garbage(0x4CDF, 0x1100, sp);
+}
 
 void cpu_set_task(uint32_t task)
 {
