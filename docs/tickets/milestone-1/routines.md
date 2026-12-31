@@ -317,7 +317,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$C996` `MapDraw` | same | 5 | 16 | `MapDraw`, level.c | 07 | 3688 | 2202 | 2194 | 1966 | 1338 | 2286 |  |
 | `$C9A6` `MapDrawList` | near | 22 | 60 | `MapDrawList`, level.c | 07 | 3688 | 2202 | 2194 | 1966 | 1338 | 2286 |  |
 | `$C9E2` `TileCopy` | new | 12 | 34 |  | 07 | 3688 | 2202 | 2194 | 1966 | 1338 | 2286 |  |
-| `$CA04` | same | 24 | 58 | `FlowersAnimate`, level.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
+| `$CA04` `FlowersAnimate` | same | 24 | 58 | `FlowersAnimate`, level.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
 | `$CA3E` `TileDraw` | near | 41 | 112 | `TileDraw`, level.c | 07 | 3691 | 2205 | 2197 | 1969 | 1341 | 2289 |  |
 | `$CAAE` | same, 1 constant | 7 | 22 | in `TileDraw`, level.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
 | `$CAE4` `TileBlit` | new | 29 | 76 |  | 07 | 3691 | 2205 | 2197 | 1969 | 1341 | 2289 |  |
@@ -556,7 +556,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$D842` `HudPanelDraw` | new | 10 | 36 |  | 08 | 3703 | 2217 | 2209 | 1981 | 1353 | 2301 |  |
 | `$D866` `TextGlyph` | new | 7 | 22 |  | 08 | 3703 | 2217 | 2209 | 1981 | 1353 | 2301 |  |
 | `$D8DC` `BigGlyph` | new | 4 | 16 |  | 03 | 6 | 6 | 6 | 6 | 6 | 6 |  |
-| `$D8EC` | new | 53 | 134 |  | 03 | 6 | 6 | 6 | 6 | 6 | 6 |  |
+| `$D8EC` `HudGlyph` | new | 53 | 134 |  | 03 | 6 | 6 | 6 | 6 | 6 | 6 |  |
 | `$D972` `TextToLists` | same | 4 | 20 | `TextToLists`, gfx.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$D986` `TextToScreen` | same | 5 | 18 | `TextToScreen`, gfx.c | 05 | 712 | 712 | 712 | 712 | 6997 | 712 |  |
 | `$D998` `NumberFormat` | same | 19 | 54 | `NumberFormat`, gfx.c | 06 | 1532 | 2219 | 2211 | 1981 | 1355 | 2303 |  |

@@ -27,8 +27,6 @@ static bool at_right(uint32_t at, int16_t x, int16_t before)
     return x >= (hud ? 256 : 320) - before;
 }
 
-uint32_t LeftA3, LeftA4;
-
 /* $D08C */
 void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
                   uint32_t data, uint32_t at)
@@ -43,7 +41,7 @@ void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
     charge(0xD08C, 36);
     if (x < (int16_t)(left - 32) || at_right(0xD09A, x, 0)) {
         charge(0xCD06, 16);
-        LeftA3 = data, LeftA4 = at;
+        cpu_set_a3(data), cpu_set_a4(at);
         return;
     }
 
@@ -108,7 +106,7 @@ void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
         at += skip;
     }
     charge(s->end + (words == 1 ? 4 : 6), words == 1 ? -4 + 24 : 24);
-    LeftA3 = data, LeftA4 = at;
+    cpu_set_a3(data), cpu_set_a4(at);
 }
 
 /* --- The screens --- */
@@ -185,6 +183,107 @@ void BlitQueueWait(void)
     charge(0xC816, 16);
 }
 
+/* $C7EA */
+static void BlitQueuePut(uint32_t list, uint16_t size, uint16_t skip, uint16_t at)
+{
+    uint32_t entry = rd32(list + SCREEN_QUEUE_END);
+    charge(0xC7EA, 92);
+    wr16(entry, size);
+    wr16(entry + 2, skip);
+    wr16(entry + 4, at);
+    wr16(entry + 6, 0);
+    wr32(list + SCREEN_QUEUE_END, entry + 6);
+}
+
+/* $C7CA: size has the rows, and in its lower 6 bits the words. skip is what's left of a line. */
+void BlitQueueAdd(uint16_t size, uint16_t skip, uint16_t at)
+{
+    if (ORIGINAL(0xC7CA, D7, size, D6, skip, D0, at))
+        return;
+    charge(0xC7CA, 60);
+    IntsOff();
+    BlitQueuePut(CopperListA, size, skip, at);
+    charge(0xC7D8, 28);
+    BlitQueuePut(CopperListB, size, skip, at);
+    IntsOn(0xC7DE);
+    charge(0xC7E8, 16);
+}
+
+static void copy_word(uint32_t *from, uint32_t *to) /* of each of the four planes */
+{
+    wr32(*to, rd32(*from));
+    wr32(*to + 4, rd32(*from + 4));
+    *from += 8, *to += 8;
+}
+
+/* $D752: one that's up to 3 words wide gets a row more than size asks for, and doesn't look at
+   skip. */
+void BlockCopy(uint32_t from, uint32_t to, uint16_t size, uint16_t skip)
+{
+    static const uint32_t narrow[] = {0, 0xD710, 0xD722, 0xD738};
+    uint32_t words = size & 31, rest = (uint32_t)(int16_t)skip;
+    int rows = size >> 6;
+    if (ORIGINAL(0xD752, A3, from, A4, to, D7, size, D6, skip))
+        return;
+    charge(0xD752, 20);
+    if (words > 0)
+        charge(0xD758, -4 + 40);
+    if (words > 1)
+        charge(0xD760, -4 + 16);
+    if (words > 2)
+        charge(0xD764, -4 + 16);
+    if (words > 0 && words < 4) {
+        uint32_t at = narrow[words];
+        charge(at, 8);
+        rest = SCREEN_BYTES - 8 * words;
+        for (; rows >= 0; rows--) {
+            charge(at + 4, (rows ? 28 : 32) + 40 * (int)words);
+            for (uint32_t w = 0; w < words; w++)
+                copy_word(&from, &to);
+            from += rest, to += rest;
+        }
+        charge(at + 12 + 4 * words, 16);
+    } else {
+        if (words) {
+            charge(0xD768, -4 + 12);
+            charge(0xD77A, rows ? 12 : 16);
+            for (; rows; rows--) {
+                charge(0xD76A, 16);
+                charge(0xD772, 12);
+                for (uint32_t left = words; left; left--) {
+                    charge(0xD76E, 40 + (left > 1 ? 12 : 16));
+                    copy_word(&from, &to);
+                }
+                charge(0xD776, 16 + (rows > 1 ? 12 : 16));
+                from += rest, to += rest;
+            }
+        }
+        charge(0xD77E, 16);
+    }
+    cpu_set_a3(from), cpu_set_a4(to);
+}
+
+/* $D780: does the blits in list's queue, from another screen, and empties it */
+void BlitQueueRun(uint32_t source, uint32_t list)
+{
+    if (ORIGINAL(0xD780, A0, source, A1, list))
+        return;
+    charge(0xD780, 56);
+    uint32_t from = rd32(source + SCREEN_AT), to = rd32(list + SCREEN_AT);
+    for (uint32_t entry = list + SCREEN_QUEUE;; entry += 6) {
+        charge(0xD7A2, 20);
+        uint16_t size = rd16(entry);
+        if (!size)
+            break;
+        charge(0xD78C, 92);
+        uint32_t at = (uint32_t)(int16_t)rd16(entry + 4);
+        BlockCopy(from + at, to + at, size, rd16(entry + 2));
+        charge(0xD79E, 28);
+    }
+    charge(0xD7A6, -4 + 12);
+    QueueInit(list);
+}
+
 /* $C704 */
 void ScreenClear(void)
 {
@@ -213,10 +312,7 @@ void ScreenClear(void)
 static uint16_t ColorScaleNibble(uint16_t colour, uint16_t by, uint16_t out)
 {
     uint16_t factor = (uint16_t)(0x100 - by);
-    int ones = 0;
-    for (uint16_t f = factor; f; f &= (uint16_t)(f - 1)) /* mulu takes 2 cycles for each */
-        ones++;
-    charge(0xC7B4, 96 + ((41 + 2 * ones) & ~3));
+    charge(0xC7B4, 96 + mulu_cycles(factor, 0));
     out |= (uint16_t)((uint32_t)(colour & 15) * factor >> 8);
     return (uint16_t)(out >> 4 | out << 12);
 }
@@ -283,6 +379,128 @@ void PaletteSet(uint32_t palette)
     charge(0xC6E6, 4 + 16);
 }
 
+/* $C77A */
+void PaletteRefresh(void)
+{
+    if (ORIGINAL(0xC77A))
+        return;
+    charge(0xC77A, 28);
+    PaletteSet(rd32(PaletteCurrent));
+}
+
+/* $C782: from FadeDark up to the palette's own colours */
+void FadeIn(void)
+{
+    uint16_t dark;
+    if (ORIGINAL(0xC782))
+        return;
+    do {
+        charge(0xC782, 20);
+        PaletteRefresh();
+        charge(0xC784, 20);
+        WaitFrame();
+        charge(0xC788, 32);
+        dark = rd16(FadeDark);
+        wr16(FadeDark, (uint16_t)(dark - 0x18));
+    } while (dark > 0x18);
+    charge(0xC790, -4 + 28);
+    wr16(FadeDark, 0);
+    PaletteRefresh();
+}
+
+/* $E652: every 8th time, some of the colours move on */
+void ColorCycle(void)
+{
+    if (ORIGINAL(0xE652))
+        return;
+    charge(0xE652, 24);
+    uint16_t n = rd16(ColorCycleCount);
+    if (!(n & 0x8000)) {
+        charge(0xE658, -4 + 36);
+        n = (n + 1) & 7;
+        wr16(ColorCycleCount, n);
+        if (!n) {
+            charge(0xE664, -4 + 28);
+            ColorRotate(PaletteNext + 14);
+        }
+    }
+    charge(0xE66A, 16);
+}
+
+/* --- The first and the last task of a tick --- */
+
+/* $551E: puts the background back where something was drawn, for this tick's tasks to draw on */
+void TaskRender(void)
+{
+    for (;;) {
+        charge(0x551E, 20);
+        ColorCycle();
+        charge(0x5524, 24);
+        if (!rd8(FrameSkip)) {
+            charge(0x552A, -4 + 52);
+            BlitQueueRun(rd32(BlitSource), rd32(CopperListOther));
+            charge(0x5538, 52);
+            BlitQueueRun(rd32(BlitSource2), rd32(BlitSource));
+        }
+        charge(0x5546, 24);
+        if (rd8(RenderInGame)) {
+            charge(0x554C, -4 + 20);
+            FlowersAnimate();
+        }
+        charge(0x5550, 20);
+        WaitFrame();
+        charge(0x5554, 12);
+    }
+}
+
+/* $5D18: puts a task before the last one if that's its place now */
+void TaskListSort(uint32_t head)
+{
+    if (ORIGINAL(0x5D18, A0, head))
+        return;
+    charge(0x5D18, 16);
+    for (uint32_t task = head, last;;) {
+        charge(0x5D52, 32);
+        last = task;
+        task = rd32(task + TASK_NEXT);
+        if (task == head)
+            break;
+        charge(0x5D1C, 36);
+        if ((int16_t)rd16(task + TASK_PRIO) >= (int16_t)rd16(last + TASK_PRIO))
+            continue;
+        charge(0x5D26, -4 + 220);
+        uint32_t next = rd32(task + TASK_NEXT), prev = rd32(task + TASK_PREV);
+        wr32(prev + TASK_NEXT, next);
+        wr32(next + TASK_PREV, prev);
+        wr32(task + TASK_PREV, rd32(last + TASK_PREV));
+        wr32(last + TASK_PREV, task);
+        wr32(task + TASK_NEXT, last);
+        wr32(rd32(task + TASK_PREV) + TASK_NEXT, task);
+        task = last;
+    }
+    charge(0x5D5A, 16);
+}
+
+/* $5556: shows the screen that this tick has drawn, from the next frame on */
+void TaskCopperSwap(void)
+{
+    for (;;) {
+        charge(0x5556, 24);
+        if (!rd8(FrameSkip)) {
+            charge(0x555C, -4 + 152);
+            uint32_t drawn = rd32(CopperListOther), at = rd32(drawn + SCREEN_AT);
+            wr32(CopperListOther, rd32(CopperList));
+            wr32(CopperList, drawn);
+            hw_wr8(IO_SCREEN_HIGH, (uint8_t)(at >> 16));
+            hw_wr8(IO_SCREEN_MID, (uint8_t)(at >> 8));
+            TaskListSort(TaskListVbl);
+        }
+        charge(0x5580, 20);
+        WaitFrame();
+        charge(0x5584, 12);
+    }
+}
+
 /* --- Text --- */
 
 /* $D830 */
@@ -304,4 +522,144 @@ void TextToLists(void)
     wr32(PrintBack, rd32(Screen + SCREEN_AT));
     wr32(PrintPlanesB, rd32(CopperListB + SCREEN_AT));
     wr32(PrintPlanesA, rd32(CopperListA + SCREEN_AT));
+}
+
+#define FONT 0x2804u /* 16 bytes for a letter: its rows, and a mask with each */
+#define FONT_ALT (FONT + 0x3E0)
+#define LINE_OFFSETS 0xCD08u /* how many bytes a line is from the first, as a word for each */
+
+/* $DA56 */
+static uint8_t ToUpper(uint8_t c)
+{
+    charge(0xDA56, 20);
+    if (c >= 'a') {
+        charge(0xDA5C, -4 + 20);
+        if (c <= 'z') {
+            charge(0xDA62, -4 + 8);
+            c &= 0x5F;
+        }
+    }
+    charge(0xDA66, 16);
+    return c;
+}
+
+/* $D900: a letter of 8 by 8 pixels and its shadow, in the 32 colours for its rows and planes.
+   What's around it comes from the picture at back, and it goes to the same place of two others.
+   origin is where column 0 of row 0 is in all three. */
+static void glyph(uint8_t c, uint16_t col, uint16_t row, uint16_t origin, uint32_t colours,
+                  uint32_t back, uint32_t to, uint32_t to2)
+{
+    charge(0xD900, 20);
+    c = ToUpper(c);
+    charge(0xD904, 76);
+    uint32_t from = FONT;
+    if (rd8(FontAlt)) {
+        charge(0xD91C, -4 + 8);
+        from = FONT_ALT;
+    }
+    charge(0xD920, 100);
+    from += (uint32_t)((int8_t)c * 16);
+    uint32_t line = LINE_OFFSETS + (uint32_t)(int16_t)(2 * row);
+    uint16_t at = (uint16_t)(rd16(line) * 8 + origin + (col >> 1) * 8 + (col & 1));
+    back += (uint32_t)(int16_t)at, to += (uint32_t)(int16_t)at, to2 += (uint32_t)(int16_t)at;
+    uint8_t above = 0xFF;
+    for (int y = 0; y < 8; y++) {
+        charge(0xD940, 36);
+        uint8_t letter = rd8(from), shadow = rd8(from + 1) & above;
+        shadow = (uint8_t)(shadow >> 1 | shadow << 7);
+        above = letter;
+        from += 2;
+        for (int plane = 0; plane < 4; plane++, back += 2, to += 2, to2 += 2) {
+            charge(0xD94C, plane < 3 ? 84 : 88);
+            uint8_t colour = rd8(colours++);
+            uint8_t v = (uint8_t)((((rd8(back) & shadow) ^ colour) & letter) ^ colour);
+            wr8(to, v);
+            wr8(to2, v);
+        }
+        charge(0xD966, y < 7 ? 36 : 40);
+        back += SCREEN_BYTES - 8, to += SCREEN_BYTES - 8, to2 += SCREEN_BYTES - 8;
+    }
+    charge(0xD970, 16);
+    cpu_set_a3(to), cpu_set_a4(to2);
+}
+
+/* $D8DC: PrintString's. Its places are counted from 32 pixels left of the picture and two rows
+   above it. */
+void BigGlyph(uint8_t c, uint16_t col, uint16_t row)
+{
+    if (ORIGINAL(0xD8DC, D0, c, D2, col, D3, row))
+        return;
+    charge(0xD8DC, 76);
+    glyph(c, col, row, 0xF610, rd32(PrintColours), rd32(PrintBack), rd32(PrintPlanesB),
+          rd32(PrintPlanesA));
+}
+
+/* $D8EC: the HUD's, which is on the right of both screens */
+void HudGlyph(uint8_t c, uint16_t col, uint16_t row)
+{
+    if (ORIGINAL(0xD8EC, D0, c, D2, col, D3, row))
+        return;
+    charge(0xD8EC, 72);
+    glyph(c, col, row, 0x80, rd32(TextColours), rd32(Screen + SCREEN_AT),
+          rd32(CopperListA + SCREEN_AT), rd32(CopperListB + SCREEN_AT));
+}
+
+/* $DA20: with bit 7 set, it's a place and not a letter */
+void PrintChar(uint8_t c)
+{
+    if (ORIGINAL(0xDA20, D0, c))
+        return;
+    charge(0xDA20, 32);
+    if (!(c & 0x80)) {
+        charge(0xDA3C, 44);
+        BigGlyph(c, rd16(PrintCol), rd16(PrintRow));
+        charge(0xDA46, 40);
+        wr16(PrintCol, (uint16_t)(rd16(PrintCol) + 1));
+        uint16_t delay = rd16(PrintDelay);
+        if (delay) {
+            charge(0xDA50, -4 + 20);
+            WaitTicks((int16_t)delay);
+        }
+    } else {
+        charge(0xDA2A, -4 + 24);
+        if (c & 0x20) {
+            charge(0xDA36, 24);
+            wr16(PrintRow, c & 0x5F);
+        } else {
+            charge(0xDA30, -4 + 24);
+            wr16(PrintCol, c & 0x5F);
+        }
+    }
+    charge(0xDA54, 16);
+}
+
+/* $D9FC */
+void PrintString(uint32_t text)
+{
+    int before = 0;
+    if (ORIGINAL(0xD9FC, A0, text))
+        return;
+    for (;;) {
+        charge(0xD9FC, 20);
+        uint8_t c = rd8(text++);
+        if (!c)
+            break;
+        charge(0xDA00, -4 + 32);
+        PrintChar(c);
+        charge(0xDA04, 36);
+        if (!rd8(PrintFireCuts))
+            continue;
+        charge(0xDA0C, -4 + 24);
+        if (rd8(AttractAbort))
+            break;
+        charge(0xDA12, -4 + 20);
+        bool fire = FireEdge();
+        charge(0xDA16, 12);
+        if (fire) {
+            before = -4;
+            break;
+        }
+    }
+    charge(0xDA18, before + 32);
+    wr8(PrintFireCuts, 0);
 }

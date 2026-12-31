@@ -18,6 +18,7 @@
 #define STACK 0x70000
 #define HEAP 0x20000
 #define HEAP_SIZE 0x10000
+#define PICTURE 0x40000
 
 static uint8_t Image[RAM_SIZE], Before[RAM_SIZE], C[RAM_SIZE];
 static uint32_t Code; /* where the program goes on */
@@ -202,26 +203,7 @@ static void compare_each(const char *names, const uint32_t *routines)
 
 /* --- The routines --- */
 
-static void test_HudDrawScore(void)
-{
-    for (int i = 0; i < 300; i++) {
-        uint32_t player = rnd(2) ? Player1 : Player2;
-        begin();
-        wr8(HudOn, rnd(4) ? 0xFF : 0);
-        wr8(DemoMode, rnd(3) ? 0 : 0xFF);
-        wr8(FontAlt, rnd(2) ? 0xFF : 0);
-        wr16(IntsOffNest, (uint16_t)rnd(2));
-        wr8(player + P_RECORDING, rnd(3) ? 0 : 1);
-        wr32(player + P_SCORE, rnd(1000000));
-        set_a(4, player);
-        call(0xBA28);
-        compare("HudDrawScore", 0xBA28);
-    }
-}
-
 /* The picture is a random one, with room for what's drawn outside. */
-#define PICTURE 0x40000
-
 static void test_SpriteDraw32(void)
 {
     for (uint32_t a = PICTURE; a < PICTURE + 0x10000; a += 2)
@@ -242,7 +224,7 @@ static void test_SpriteDraw32(void)
         set_a(3, PICTURE + 0xF000 + 4 * rnd(100));
         set_a(4, 160 * rnd(150) + 8 * rnd(20) - 160);
         call(0xD08C);
-        op_long(0x23CC, HEAP + 8); /* move.l A4,HEAP+8, and A3: they're LeftA4 and LeftA3 */
+        op_long(0x23CC, HEAP + 8); /* move.l A4,HEAP+8, and A3 */
         op_long(0x23CB, HEAP + 12);
         compare("SpriteDraw32", 0xD08C);
     }
@@ -503,6 +485,90 @@ static void test_the_screens(void)
     }
 }
 
+/* The three screens, and one more to copy from, with random pictures. */
+static void set_screens(void)
+{
+    for (uint32_t a = PICTURE; a < PROGRAM; a += 2)
+        wr16(a, (uint16_t)rnd(0x10000));
+    wr32(CopperListA, PICTURE);
+    wr32(CopperListB, PICTURE + 0x8000);
+    wr32(Screen, PICTURE + 0x10000);
+    for (uint32_t list = CopperListA; list <= Screen; list += CopperListB - CopperListA) {
+        wr32(list + 4, list + 0x10); /* where its queue ends */
+        wr16(list + 0x10, 0);
+    }
+    wr32(CopperListOther, CopperListA);
+    wr32(CopperList, CopperListB);
+    wr32(BlitSource, Screen);
+    wr32(BlitSource2, PICTURE + 0x18000); /* what the queue of Screen itself is copied from */
+    wr32(PICTURE + 0x18000, PICTURE + 0x1000);
+}
+
+/* Goes on after begin with memory and the lists of tasks, and spawns those that are given. */
+static void begin_tasks(void)
+{
+    Code = PROGRAM + 10;
+    wr16(IntsOffNest, 1);
+    interrupts(0x2700);
+    add_heap();
+    call(0x5C1E); /* TaskListsInit */
+}
+static void spawn(uint32_t in, int prio, uint32_t entry)
+{
+    set_a(0, entry);
+    set_d(0, (uint32_t)prio);
+    set_d(1, 0x11A);
+    call(in);
+}
+
+/* Blits of all sizes, and after TaskRender some tasks that keep what it leaves in A3 and A4, and
+   have a new priority each time, for TaskListSort. In check's sum, 4 of them would cancel out. */
+static void test_the_render_tasks(void)
+{
+    static const uint32_t routines[] = {0x551E, 0x5556, 0x5D18, 0xC7CA, 0xD752, 0xD780, 0xE652, 0};
+    for (int i = 0; i < 10; i++) {
+        uint32_t tasks[3];
+        begin();
+        set_screens();
+        Code = TASKS;
+        for (uint32_t t = 0; t < 3; t++) {
+            uint32_t kept = RESULTS + 16 * t;
+            tasks[t] = Code;
+            op_long(0x23CB, kept); /* move.l A3,kept, and A4 */
+            op_long(0x23CC, kept + 4);
+            op_long(0x3B79, kept + 8); /* move.w kept+8,TASK_PRIO(A5) */
+            op(TASK_PRIO);
+            call(0x5BFA);                                            /* WaitFrame */
+            op((uint16_t)(0x6000 | ((tasks[t] - Code - 2) & 0xFF))); /* bra */
+        }
+        begin_tasks();
+        spawn(0x5C84, -0x7FFF, 0x551E); /* SpawnTaskVbl: TaskRender, TaskCopperSwap */
+        spawn(0x5C84, 0x7FFF, 0x5556);
+        for (int t = 0; t < 3; t++)
+            spawn(0x5C84, t, tasks[t]);
+        set_word(ColorCycleCount, i % 3 ? rnd(8) : 0xFFFF);
+        for (int turn = 0; turn < 30; turn++) {
+            for (uint32_t n = rnd(4); n; n--) {
+                uint32_t words = rnd(3) ? rnd(6) : rnd(32), rows = rnd(3) ? rnd(12) : 0;
+                set_d(7, rows << 6 | words);
+                set_d(6, rnd(3) ? 160 - 8 * words : rnd(401) - 200);
+                set_d(0, 0x1800 + 2 * rnd(0x2000));
+                set_a(0, Screen);
+                call(rnd(3) ? 0xC7CA : 0xC7EA); /* BlitQueueAdd, or into the queue of Screen */
+            }
+            for (uint32_t t = 0; t < 3; t++)
+                set_word(RESULTS + 16 * t + 8, rnd(4) ? rnd(6) - 3 : rnd(0x10000));
+            set_byte(FrameSkip, rnd(3) ? 0 : 0xFF);
+            set_byte(RenderInGame, rnd(2) ? 0xFF : 0);
+            op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
+            set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+            call(0x5BB4); /* RunTaskListVbl */
+            checkpoint_here();
+        }
+        compare_each("the render tasks", routines);
+    }
+}
+
 /* A VBL that empties the queues, at each instruction of a turn of BlitQueueWait. Between the
    compare and its branch, the task still waits for one more turn. */
 static void test_a_VBL_in_BlitQueueWait(void)
@@ -548,6 +614,245 @@ static void test_a_VBL_in_BlitQueueWait(void)
     LastFrame = 2;
 }
 
+/* A main task prints at random places and at all speeds, with the letters that set the place in its
+   texts. Fire or AttractAbort cuts some of them short. TextPrint has the HUD's letters. */
+#define TEXTS 0x36000
+static void test_the_text(void)
+{
+    static const uint32_t routines[] = {0xC77A, 0xC782, 0xD8DC, 0xD8EC, 0xD9FC, 0xDA20, 0};
+    for (int i = 0; i < 10; i++) {
+        begin();
+        set_screens();
+        Code = TASKS;
+        call(0xD972); /* TextToLists */
+        for (uint32_t n = 0; n < 8; n++) {
+            uint32_t text = TEXTS + 0x40 * n, length = rnd(24);
+            for (uint32_t c = 0; c < length; c++)
+                wr8(text + c, (uint8_t)(rnd(4) ? 0x20 + rnd(0x60) : 0x80 + rnd(0x80)));
+            wr8(text + length, 0);
+            set_byte(FontAlt, rnd(2) ? 0xFF : 0);
+            set_word(PrintDelay, rnd(3));
+            set_long(PrintColours, PICTURE + 2 * rnd(0x1000));
+            set_byte(PrintFireCuts, rnd(2) ? 0xFF : 0);
+            set_byte(AttractAbort, rnd(6) ? 0 : 0xFF);
+            set_a(0, text);
+            call(0xD9FC);             /* PrintString */
+            op_long(0x23CB, RESULTS); /* move.l A3,RESULTS, and A4 */
+            op_long(0x23CC, RESULTS + 4);
+            set_d(0, 0x20 + rnd(0x60));
+            call(rnd(2) ? 0xDA20 : 0xDA1E); /* PrintChar, or a space */
+            set_word(TextCol, 2 * rnd(4));
+            set_word(TextCol + 2, rnd(28)); /* TextRow */
+            set_long(TextColours, PICTURE + 2 * rnd(0x1000));
+            set_a(0, TEXTS + 0x40 * rnd(n + 1));
+            call(0xD7F0); /* TextPrint */
+            op_long(0x23CB, RESULTS + 8);
+            op_long(0x23CC, RESULTS + 12);
+            set_long(PaletteCurrent, PICTURE + 2 * rnd(0x1000));
+            set_word(FadeDark, rnd(3) ? rnd(0x60) : 0x18);
+            call(rnd(2) ? 0xC782 : 0xC77A); /* FadeIn, PaletteRefresh */
+        }
+        op_long(0x4EF9, 0x5BD0); /* jmp TaskExit */
+        begin_tasks();
+        spawn(0x5C60, 0, TASKS); /* SpawnTaskMain */
+        for (int turn = 0; turn < 200; turn++) {
+            set_byte(JoyPort1 + 1, rnd(8) ? 0 : 0x80);
+            op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
+            call(0x5BAC);                /* RunTaskListMain */
+            checkpoint_here();
+        }
+        compare_each("the text", routines);
+    }
+}
+
+/* A task that keeps what the one before it leaves in A3 and A4. */
+static void spawn_recorder(uint32_t in, uint32_t at, uint32_t kept)
+{
+    uint32_t program = Code;
+    Code = at;
+    op_long(0x23CB, kept);
+    op_long(0x23CC, kept + 4);
+    call(0x5BC4); /* Yield */
+    op_long(0x4EF9, at);
+    Code = program;
+    spawn(in, 1, at);
+}
+
+/* All that the HUD can show. Sometimes its last step before a Yield lets a VBL in. */
+static void test_the_HUD(void)
+{
+    static const uint32_t routines[] = {0xB978, 0};
+    LastFrame = 100;
+    for (int i = 0; i < 12; i++) {
+        begin();
+        set_screens();
+        begin_tasks();
+        spawn(0x5C60, 0, 0xB978); /* SpawnTaskMain */
+        spawn_recorder(0x5C60, TASKS, RESULTS);
+        for (int turn = 0; turn < 90; turn++) {
+            uint32_t player = rnd(2) ? Player1 : Player2;
+            set_byte(HudOn, rnd(8) ? 0xFF : 0);
+            set_byte(DemoMode, rnd(5) ? 0 : 0xFF);
+            set_byte(FontAlt, rnd(2) ? 0xFF : 0);
+            set_byte(Paused, rnd(2) ? 0xFF : 0);
+            set_byte(CheatOn, rnd(2) ? 0xFF : 0);
+            set_word(VblCount, rnd(0x10000));
+            set_word(LevelIndex, rnd(4) ? 0x24 + rnd(6) : rnd(0x10000));
+            set_byte(player + P_OUT, rnd(4) ? 0 : 0xFF);
+            set_byte(player + P_EXTRA, rnd(3) ? rnd(256) : 0x1F);
+            set_byte(player + P_RECORDING, rnd(3) ? 0 : 1);
+            set_long(player + P_SCORE, rnd(1000000));
+            set_word(player + P_HUD_ROW, rnd(20));
+            set_long(player + P_LIFE_COLOURS, PICTURE + 2 * rnd(0x1000));
+            set_word(player + P_LIFE_CHAR, 0x20 + rnd(0x60));
+            set_word(player + P_LIVES, rnd(6) ? rnd(9) : rnd(0x10000));
+            set_word(IntsOffNest, rnd(2));
+            call(0x5BAC); /* RunTaskListMain */
+            interrupts(0x2700);
+            checkpoint_here();
+        }
+        compare_each("the HUD", routines);
+    }
+    LastFrame = 2;
+}
+
+/* One player comes and goes, with fire, the demos and a game that only just starts. In between, it
+   reads its input in all three ways. */
+static void test_the_player(void)
+{
+    static const uint32_t routines[] = {0xBD4E, 0xBE9E, 0};
+    for (int i = 0; i < 10; i++) {
+        uint32_t player = i & 1 ? Player2 : Player1, joystick = i & 1 ? JoyPort0 : JoyPort1;
+        begin();
+        for (uint32_t a = PICTURE; a < PICTURE + 0x1000; a++)
+            wr8(a, (uint8_t)rnd(rnd(2) ? 4 : 256));
+        wr32(player + P_JOY, joystick);
+        begin_tasks();
+        set_byte(InGame, 0);
+        spawn(0x5C84, -1, 0xBD4E); /* SpawnTaskVbl */
+        op_long(0x217C, player);   /* move.l #player,$116(A0) */
+        op(0x116);
+        spawn_recorder(0x5C84, TASKS, RESULTS);
+        for (int turn = 0; turn < 200; turn++) {
+            if (turn % 8 == 0) {
+                set_long(player + P_STREAM_AT, PICTURE + 2 * rnd(0x700));
+                set_byte(player + P_STREAM_LEFT, 1 + rnd(3));
+            }
+            set_byte(JoinBlocked, rnd(4) ? 0 : 0xFF);
+            set_byte(DemoMode, rnd(8) ? 0 : 0xFF);
+            set_byte(AbortOnFire, rnd(2) ? 0 : 0xFF); /* a game starts, and ends */
+            set_word(joystick, (rnd(3) ? 0 : 0x80) | rnd(4) | rnd(256) << 8);
+            set_byte(player + P_INPUT_PREV, rnd(4));
+            set_byte(player + P_PLAYBACK, rnd(3) ? 0 : 0xFF);
+            set_byte(player + P_RECORDING, rnd(2) ? 0 : 0xFF);
+            set_a(4, player);
+            call(0xBE9E);
+            op_long(0x33C0, RESULTS + 8); /* move.w D0,RESULTS+8 */
+            set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+            op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
+            call(0x5BB4);                /* RunTaskListVbl */
+            checkpoint_here();
+        }
+        compare_each("the player", routines);
+    }
+}
+
+/* A track with any commands in any order, but for the end. A loop has a note, or it would take too
+   long. */
+static uint32_t write_track(uint32_t at)
+{
+    uint32_t start = at;
+    for (uint32_t n = 10 + rnd(40); n; n--) {
+        uint32_t what = rnd(rnd(4) ? 0x26 : 0x80);
+        if (what < 0x13) {
+            wr8(at++, (uint8_t)(rnd(4) ? 0x18 + rnd(0x40) : 0)); /* a note, or a rest */
+            wr8(at++, (uint8_t)(1 + rnd(4)));
+        } else if (what == 0x13 || what == 0x14) {
+            wr32(at, 0x80012001 + (rnd(3) << 16)); /* a loop, with a note */
+            wr16(at += 4, rnd(8) ? 0x8100 : 0x8001);
+            at += 2;
+        } else {
+            wr8(at++, (uint8_t)(0x80 + what - 0x12)); /* $83 on */
+            wr8(at++, (uint8_t)(rnd(3) ? rnd(rnd(2) ? 16 : 256) : 0));
+        }
+    }
+    wr16(at, 0x8200);
+    return start;
+}
+
+/* Songs start, fade out and are off, and other sounds take their channels. Each byte for the sound
+   chip is a checkpoint. */
+static void test_the_music(void)
+{
+    static const uint32_t routines[] = {0xFD0A, 0xFFCC, 0x101A6, 0};
+    for (int i = 0; i < 8; i++) {
+        begin();
+        for (uint32_t t = 0; i % 2 && t < 40; t++)
+            wr32(SongTable + 4 * t, write_track(PICTURE + 0x200 * t));
+        begin_tasks();
+        call(0xEF80); /* AudioInit */
+        set_word(SongRequest, rnd(10));
+        spawn(0x5C84, 0, 0xFD0A); /* SpawnTaskVbl */
+        spawn_recorder(0x5C84, TASKS, RESULTS);
+        for (int turn = 0; turn < 90; turn++) {
+            if (!rnd(8))
+                set_word(SongRequest, rnd(10));
+            if (!rnd(8))
+                set_word(MusicVolume, rnd(201));
+            if (!rnd(8))
+                set_byte(MusicOff, rnd(2) ? 0xFF : 0);
+            if (!rnd(8))
+                set_word(AudioChannels + 14 * rnd(3), 0x8001);
+            if (!rnd(12)) { /* a voice that is over, when its track would go on */
+                uint32_t voice = MusicVoices + 0xC2 * rnd(4);
+                set_byte(voice, 0);
+                set_word(voice + 8, 1);
+            }
+            set_word(VblCount, (uint32_t)turn);
+            set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+            call(0x5BB4); /* RunTaskListVbl */
+            checkpoint_here();
+        }
+        compare_each("the music", routines);
+    }
+}
+
+/* What no song has, too. */
+static void test_a_voice(void)
+{
+    static const uint32_t routines[] = {0xFFCC, 0x101A6, 0};
+    for (int i = 0; i < 300; i++) {
+        uint32_t voice = MusicVoices + 0xC2 * rnd(4), channel = AudioChannels + 14 * rnd(3);
+        begin();
+        call(0xEF80);
+        set_word(channel, 5);
+        wr8(voice, rnd(8) ? 0xFF : 0);
+        wr8(voice + 1, rnd(3) ? 0xFF : 0); /* vibrato */
+        wr8(voice + 5, rnd(2) ? 0xFF : 0); /* an octave up, every other frame */
+        wr16(voice + 8, (uint16_t)rnd(8));
+        wr16(voice + 0x94, (uint16_t)((0x18 + rnd(0x40)) << 8));
+        wr16(voice + 0x96, (uint16_t)(rnd(4) << 8));
+        wr16(voice + 0x98, (uint16_t)rnd(rnd(4) ? 0x41 : 0x100));
+        wr16(voice + 0x9C, rnd(8) ? 5 : 4);
+        wr16(voice + 0xA4, (uint16_t)rnd(8));
+        wr16(voice + 0xA6, (uint16_t)(rnd(2) * rnd(4)));
+        wr16(voice + 0xA8, (uint16_t)(rnd(0x200) - 0x100));
+        wr16(voice + 0xAA, (uint16_t)(1 + rnd(2)));
+        wr16(voice + 0xAC, (uint16_t)(rnd(0x400) - 0x200));
+        wr16(voice + 0xB0, (uint16_t)rnd(16));
+        wr16(voice + 0xB2, (uint16_t)rnd(8));
+        wr16(voice + 0xB4, (uint16_t)rnd(0x50));
+        wr32(voice + 0xB6, rnd(8) ? channel : 0);
+        wr16(MusicVolume, (uint16_t)rnd(rnd(4) ? 201 : 0x10000));
+        wr16(VblCount, (uint16_t)rnd(2));
+        set_a(0, voice), set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+        call(rnd(4) ? 0xFFCC : 0x101A6);
+        op_long(0x23CB, RESULTS); /* move.l A3,RESULTS, and A4 */
+        op_long(0x23CC, RESULTS + 4);
+        compare_each("a voice", routines);
+    }
+}
+
 /* What else the start of the game sets up. */
 static void test_the_start(void)
 {
@@ -565,7 +870,10 @@ static void test_the_start(void)
     add_heap();
     call(0x5C1E); /* TaskListsInit */
     call(0x6906); /* TileMasksBuild */
-    call(0xBCAE); /* PlayersInit */
+    set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+    call(0xBCAE);                  /* PlayersInit */
+    op_long(0x23CB, RESULTS + 12); /* move.l A3,RESULTS+12, and A4 */
+    op_long(0x23CC, RESULTS + 16);
     set_a(0, 0x1234);
     set_d(0, 5);
     set_d(1, 0x120);
@@ -800,12 +1108,17 @@ int main(void)
     test_PaletteSet();
     test_the_screens();
     test_a_VBL_in_BlitQueueWait();
+    test_the_render_tasks();
+    test_the_text();
+    test_the_HUD();
+    test_the_player();
+    test_the_music();
+    test_a_voice();
     test_the_start();
     test_from_the_entry_point();
     test_the_scheduler();
     test_the_interrupts();
     test_a_spawn_can_be_left_to_the_original();
-    test_HudDrawScore();
     test_SpriteDraw32();
     test_TaskHurry();
     test_TaskLoading();

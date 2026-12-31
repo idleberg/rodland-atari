@@ -30,6 +30,7 @@
 #define CopperListOther 0x12E9Au /* which one of them it is that's drawn */
 #define CopperList 0x12E9Eu      /* and shown */
 #define BlitSource 0x12EA2u      /* and drawn from */
+#define BlitSource2 0x12EA6u     /* and where what is in its own queue comes from */
 #define TaskListMain 0x12EAAu
 #define TaskListVbl 0x12FC0u
 #define TaskListFrame 0x130D6u
@@ -53,6 +54,8 @@
 #define CheatOn 0x13674u     /* Space skips the level */
 #define CheatHelps 0x13675u  /* how often Help was pressed in a pause. 5 set CheatOn */
 #define Paused 0x13677u
+#define PrintCol 0x13690u   /* where the next letter goes. A text sets it with $80 on top... */
+#define PrintRow 0x13692u   /* ...and this with $A0 */
 #define PrintDelay 0x13696u /* frames from one letter to the next */
 #define PrintBack 0x13698u  /* where a letter goes: Screen's picture, B's and A's */
 #define PrintPlanesB 0x1369Cu
@@ -62,18 +65,24 @@
 #define TextRow 0x136AAu
 #define TextScreen 0x136ACu
 #define TextColours 0x136B0u
-#define HUD_COLOURS 0xD87Cu     /* for that */
-#define TileMasks 0x136EEu      /* a block of a mask for each tile */
-#define FadeTint 0x136F2u       /* $100: all white */
-#define FadeDark 0x136F4u       /* $100: all black */
-#define PaletteCurrent 0x136F6u /* the last one of PaletteSet */
+#define HUD_COLOURS 0xD87Cu      /* for that */
+#define ColorCycleCount 0x136E4u /* 0 to 7. Below 0 there is no ColorCycle */
+#define RenderInGame 0x136E6u    /* TaskRender has a level to draw */
+#define TileMasks 0x136EEu       /* a block of a mask for each tile */
+#define FadeTint 0x136F2u        /* $100: all white */
+#define FadeDark 0x136F4u        /* $100: all black */
+#define PaletteCurrent 0x136F6u  /* the last one of PaletteSet */
+#define TextBuf 0x136FAu         /* what TextNumber prints */
 #define DemoMode 0x13706u
+#define AttractAbort 0x13708u
 #define AbortOnFire 0x13709u
 #define InGame 0x1370Au
 #define LevelOver 0x1370Du
 #define GameQuit 0x1370Eu
+#define PrintFireCuts 0x1370Fu /* fire ends the next PrintString */
 #define JoinBlocked 0x13710u
 #define ScreenCleared 0x13712u
+#define LevelIndex 0x13718u
 #define MainStack 0x1371Eu /* MainLoop's own, $100 bytes */
 #define FramesPerPicture 0x1381Eu
 #define JoyPort0Reply 0x13820u /* what the joystick itself says, without the keys */
@@ -91,7 +100,12 @@
 #define HudOn 0x138DFu
 #define AudioChannels 0x138E4u /* three records of 14 bytes */
 #define PsgMixer 0x1390Eu
+#define MusicVoices 0x13914u /* four records of $C2 bytes */
+#define SongCurrent 0x13C1Cu
+#define SongRequest 0x13C1Eu
+#define MusicVolume 0x13C22u /* up to 200, for all of it */
 #define MusicOff 0x13C24u
+#define SongTable 0xFDA6u /* the four tracks of each of the 10 songs */
 
 /* A task's block, $116 bytes or more. The head of a list is one too. */
 #define TASK_NEXT 0x0
@@ -110,9 +124,13 @@
 
 /* A player's record. */
 #define P_SMASH 0x1 /* set for a frame when a smash lands */
+#define P_OUT 0x3   /* its lives aren't shown */
 #define P_BANK 0x4
 #define P_LADDER_FRAME 0x9 /* the frame that its ladders have */
+#define P_EXTRA 0xA        /* the letters of EXTRA that it has, as bits */
+#define P_PLAYBACK 0xB     /* its input comes from a demo */
 #define P_RECORDING 0xC
+#define P_INPUT_PREV 0xE
 #define P_START_FLAGS 0xF /* its object's OBJ_FLAGS at a life's start */
 #define P_START_X 0x10
 #define P_JOY 0x16 /* where its joystick is: JoyPort0 or JoyPort1 */
@@ -121,8 +139,11 @@
 #define P_HUD_ROW 0x36
 #define P_LIFE_COLOURS 0x38
 #define P_LIFE_CHAR 0x3C
-#define P_NAME 0x40    /* the text for it */
-#define P_STREAMS 0x46 /* its demos, $100 bytes each */
+#define P_NAME 0x40 /* the text for it */
+#define P_LIVES 0x44
+#define P_STREAMS 0x46     /* its demos, $100 bytes each */
+#define P_STREAM_AT 0x4A   /* where it is in one: an input, and how many frames that's for */
+#define P_STREAM_LEFT 0x4F /* of those */
 
 /* --- What the host does (hybrid.c) --- */
 
@@ -131,6 +152,15 @@
    the block does anything: their handlers have run when it returns. A block that's longer than a
    line of the picture, 512 cycles, is split, because colours change between two lines. */
 void charge(uint32_t block, int cycles);
+/* What mulu.w takes, for a charge: 2 cycles more for each bit that is set in by, and operand for
+   getting that. */
+static inline int mulu_cycles(uint16_t by, int operand)
+{
+    int cycles = 38 + operand;
+    for (; by; by &= (uint16_t)(by - 1))
+        cycles += 2;
+    return (cycles + 3) & ~3;
+}
 
 /* The CPU's interrupt mask: at 4 the VBL waits, and at 3 it comes. */
 void cpu_mask(unsigned level);
@@ -140,9 +170,13 @@ void cpu_set_sp(uint32_t sp);
 uint32_t cpu_task(void);
 void cpu_set_task(uint32_t task);
 void cpu_set_d0(uint32_t v);
-/* TaskExit works with A0 and A4, too, and leaves the last task's A4 (LeftA4). */
-void cpu_set_a0(uint32_t v);
+/* A3 and A4 as the original leaves them. A wait keeps no registers, and two routines write through
+   what the last task left there: PlayerSmash through A4 ($B664), and the beam of a bonus through A3
+   ($A916). So C sets them wherever the original ends up with something else in them. */
+void cpu_set_a3(uint32_t v);
 void cpu_set_a4(uint32_t v);
+/* TaskExit works with A0 and A4, too, and leaves the last task's A4. */
+void cpu_set_a0(uint32_t v);
 void cpu_push_a0_a4(void);
 void cpu_pull_a0_a4(void);
 
@@ -249,19 +283,32 @@ uint32_t SpawnTaskVblRetry(int16_t prio, uint16_t size, uint32_t entry);
 
 /* --- The other translated routines --- */
 
-void TaskHurry(void);               /* object.c */
-void TaskLoading(void);             /* object.c */
-void HudDrawScore(uint32_t player); /* hud.c */
+void TaskHurry(void);   /* object.c */
+void TaskLoading(void); /* object.c */
+void TaskHud(void);     /* hud.c */
 /* flow.c */
 void TaskGameFlow(void);
 void TitleScreen(void);
 void PlayersInit(void);
+void TaskPlayer(void);
+uint16_t PlayerReadInput(uint32_t player);
 
-void TileMasksBuild(void);          /* level.c */
-void AudioInit(void);               /* music.c */
-void ChannelStop(uint32_t channel); /* music.c */
+void TileMasksBuild(void); /* level.c */
+/* music.c */
+void AudioInit(void);
+void ChannelStop(uint32_t channel);
+void TaskMusic(void);
+void VoiceUpdate(uint32_t voice);
+void MusicCmdEnd(uint32_t voice);
 
 /* gfx.c */
+void TaskRender(void);
+void TaskCopperSwap(void);
+void BlockCopy(uint32_t from, uint32_t to, uint16_t size, uint16_t skip);
+void BlitQueueRun(uint32_t source, uint32_t list);
+void TaskListSort(uint32_t head);
+void ColorCycle(void);
+void BlitQueueAdd(uint16_t size, uint16_t skip, uint16_t at); /* copies from BlitSource */
 void CopperInit(void);
 void ScreenInit(uint32_t list, uint32_t size);
 void QueueInit(uint32_t list);
@@ -270,16 +317,18 @@ void BlitQueueWait(void); /* waits until all of the blits are done */
 void PaletteSet(uint32_t palette);
 uint16_t ColorTint(uint16_t colour);  /* by FadeTint */
 uint16_t ColorScale(uint16_t colour); /* by FadeDark */
+void PaletteRefresh(void);            /* for a new FadeTint or FadeDark */
+void FadeIn(void);                    /* and waits until it's over */
 void TextInit(void);
 void TextToLists(void); /* PrintString's letters go where the screens are now */
+void BigGlyph(uint8_t c, uint16_t col, uint16_t row);
+void HudGlyph(uint8_t c, uint16_t col, uint16_t row);
+void PrintString(uint32_t text); /* at PrintDelay, in PrintColours */
+void PrintChar(uint8_t c);
 /* gfx.c: SpriteDraw's end for a frame that's two words wide. spare is how many pixels of those it
    doesn't use, and at is where it goes in the picture of list, before it's cut at the left. */
 void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
                   uint32_t data, uint32_t at);
-/* gfx.c: A3 and A4 as the original's last sprite leaves them. A wait keeps no registers, and two
-   routines write through what the last task left there: PlayerSmash through A4 ($B664), and the
-   beam of a bonus through A3 ($A916). */
-extern uint32_t LeftA3, LeftA4;
 
 /* --- Still the original's (traps.c) --- */
 
@@ -290,8 +339,14 @@ bool ObjectExpired(void); /* the word that it watches has changed */
 void ObjectAnim(uint32_t anim, uint16_t ticks);
 bool ObjectStep(void); /* a frame. True once it has expired */
 void ObjectExit(void); /* doesn't return */
-void BlitQueueAdd(uint16_t size, uint16_t skip, uint16_t at); /* copies from BlitSource */
-void FadeIn(void);                                            /* and waits until it's over */
+void PlayerGame(void);
+void ChannelNoteSet(uint32_t channel, uint16_t note);
+void ChannelVolumeSet(uint32_t channel, uint8_t volume);
+void VoiceNoteOn(uint32_t voice);
+/* One of MusicCmdTable's, with the track at `at` after it. It returns where that goes on. */
+uint32_t MusicCmd(uint32_t command, uint32_t voice, uint32_t at, uint8_t arg);
+void FlowersAnimate(void);
+void ColorRotate(uint32_t last); /* six colours, of which this is the last one */
 void BankRef(uint16_t bank);
 void BankFreeUnused(void);
 void BankLoadPending(void);
@@ -299,7 +354,7 @@ void HiScoreInit(void);
 void Attract(void);
 void PlayGame(void);
 void GameOver(void);
-void PrintString(uint32_t text); /* at PrintDelay, in PrintColours */
+bool FireEdge(void); /* fire is pressed, and wasn't before */
 void TextNumber(uint32_t value, uint16_t digits);
 void TextPrint(uint32_t text);
 

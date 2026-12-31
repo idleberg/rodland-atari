@@ -16,7 +16,7 @@ A slice is "in C through frame N of run X": Musashi runs nothing of the game up 
 - [ ] The names it gives are in `re/symbols.txt`, by way of Ghidra, and the Amiga port's where it has the routine.
 - [ ] `mise run test` passes.
 
-**`A3` and `A4` have to be right when some tasks go on.** `PlayerSmash` writes through `A4` after a wait (`sf ($1,A4)` at `$B664`), and `TaskBonusBeam` through `A3` (`sf (A3)` at `$A916`). So they use what the last task before them left there. Every C routine or task that can be that last one has to leave the original's in `LeftA3` and `LeftA4`, as `SpriteDraw32` does. If one doesn't, parity names a byte that has nothing to do with it.
+**`A3` and `A4` have to be right when some tasks go on.** `PlayerSmash` writes through `A4` after a wait (`sf ($1,A4)` at `$B664`), and `TaskBonusBeam` through `A3` (`sf (A3)` at `$A916`). So they use what the last task before them left there. Every C routine or task that changes them has to leave the original's with `cpu_set_a3` and `cpu_set_a4`, as `SpriteDraw32` does. If one doesn't, parity names a byte that has nothing to do with it.
 
 A slice that waits for a master run is `needs-triage`. It gets its frame once the run is recorded. If a slice turns out too big for one session, split it: the new part takes the next free number.
 

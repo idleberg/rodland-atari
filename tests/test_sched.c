@@ -195,17 +195,39 @@ static void c_works(void)
 #define C_COUNTS 0x8600u
 #define C_COUNTS_CODE 0x5280, 0x5280, 0x4E71, 0x4E71, 0x60F6 /* 8, 8, 4, 4 and 12 cycles */
 static int64_t TurnAt[100000];
+static int TurnCycles = 36;
 static void c_counts(void)
 {
     volatile uint32_t turns = 0, sp = cpu_sp();
     for (;;) {
         assert(turns == rd32(TURNS) && turns < 100000 && cpu_sp() == sp);
         TurnAt[turns] = Clock;
-        charge(C_COUNTS, 36);
+        cpu_set_a3(turns), cpu_set_a4(~turns);
+        charge(C_COUNTS, TurnCycles);
+        assert(cpu_reg(A3) == turns &&
+               cpu_reg(A4) == ~turns); /* also if the reference's VBL came */
         turns++;
         wr32(TURNS, turns);
         if (turns % 2)
             Yield();
+    }
+}
+
+/* Reads what the keyboard's handler writes, once in each frame. */
+#define C_READS 0x9400u
+#define BYTE 0x7040
+#define SEEN 0x7041 /* by the first task, and by the second */
+static int64_t ReadAt[2];
+static void c_reads(void)
+{
+    int task = CurrentTask != BLOCKS;
+    for (;;) {
+        WaitFrame();
+        ReadAt[task] = Clock;
+        charge(C_READS, 24); /* addq.l #1,D0; move.b BYTE,D0 */
+        uint8_t byte = rd8(BYTE);
+        charge(C_READS + 8, 8); /* nop; nop */
+        wr8(SEEN + (uint32_t)task, byte);
     }
 }
 
@@ -279,11 +301,13 @@ static void c_vbl(void)
 }
 
 static void wait_ticks(uint32_t *r) { WaitTicks((int16_t)r[0]); }
+static void yield_n(uint32_t *r) { YieldN((uint16_t)r[0]); }
 static void spawn_main(uint32_t *r) { SpawnTaskMain((int16_t)r[0], (uint16_t)r[1], r[8]); }
 static void spawn_vbl(uint32_t *r) { SpawnTaskVbl((int16_t)r[0], (uint16_t)r[1], r[8]); }
 static void spawn_frame(uint32_t *r) { SpawnTaskFrame((int16_t)r[0], (uint16_t)r[1], r[8]); }
 
 const trap Traps[] = {
+    {0x5A74, 0x5B24, TRAP_ROUTINE, NULL, NULL}, /* the heap, which only C calls */
     {0x5BAC, 0x5BB4, TRAP_EXACT, RunTaskListMain, NULL},
     {0x5BB4, 0x5BBC, TRAP_EXACT, RunTaskListVbl, NULL},
     {0x5BBC, 0x5BC4, TRAP_EXACT, RunTaskListFrame, NULL},
@@ -291,6 +315,7 @@ const trap Traps[] = {
     {0x5BD0, 0x5BFA, TRAP_EXACT, TaskExit, NULL},
     {0x5BFA, 0x5BFC, TRAP_EXACT, WaitFrame, NULL},
     {0x5BFC, 0x5C12, TRAP_EXACT, NULL, wait_ticks},
+    {0x5C12, 0x5C1E, TRAP_EXACT, NULL, yield_n},
     {0x5C1E, 0x5C42, TRAP_ROUTINE, TaskListsInit, NULL},
     {MAIN, 0x5C66, TRAP_ROUTINE, NULL, spawn_main},
     {VBL, 0x5C8A, TRAP_ROUTINE, NULL, spawn_vbl},
@@ -301,6 +326,7 @@ const trap Traps[] = {
     {C_SPAWNS, C_SPAWNS + 0x100, TRAP_TASK, c_spawns, NULL},
     {C_MANY, C_MANY + 0x100, TRAP_TASK, c_many, NULL},
     {C_WORKS, C_WORKS + 0x100, TRAP_TASK, c_works, NULL},
+    {C_READS, C_READS + 0x100, TRAP_TASK, c_reads, NULL},
     {C_COUNTS, C_COUNTS + 0x100, TRAP_TASK, c_counts, NULL},
     {C_ROUTINE, C_ROUTINE + 0x100, TRAP_ROUTINE, NULL, c_routine},
     {C_DOUBLES, C_DOUBLES + 0x100, TRAP_ROUTINE, NULL, doubles},
@@ -503,6 +529,56 @@ static void test_sync_finds_the_vbl_in_c(void)
     }
 }
 
+/* A block after a branch that isn't taken is charged 4 cycles less than its instructions take. The
+   VBL can still come before the last of them, a nop here, and C has done all of the block then. */
+static void test_sync_finds_the_vbl_at_a_blocks_last_instruction(void)
+{
+    hybrid_event vbl = {EVENT_VBL, .pc = 2, .cycle = frame_start(3) + 128};
+    TurnCycles = -4 + 24;
+    count_with(&vbl);
+    uint32_t turn = 0;
+    while (TurnAt[turn + 1] < frame_start(3) + 72)
+        turn++;
+    vbl = (hybrid_event){EVENT_VBL,
+                         .pc = C_COUNTS + 6,
+                         .sp = BLOCKS + TASK_PRIO - 0x20,
+                         .cycle = TurnAt[turn] + TurnCycles + 56,
+                         .exact = true,
+                         .regs = {[13] = BLOCKS, [14] = Vars, [15] = 0x2300}};
+    count_with(&vbl);
+    assert(Misplaced[EVENT_VBL] == 0 && Clock == vbl.cycle && rd32(TURNS) == turn + 1);
+    TurnCycles = 36;
+}
+
+/* The reference has a byte from the keyboard controller come before one of the instructions of C's
+   two blocks, in the first task or in the second, and its clock is some cycles off. */
+static void test_a_byte_comes_at_the_references_instruction_in_c(void)
+{
+    static const int before[] = {0, 2, 8, 10}, cycles[] = {0, 8, 24, 28};
+    for (int i = 0; i < 4 * 2 * 3; i++) {
+        int insn = i % 4, task = i / 4 % 2;
+        clear();
+        CODE(C_READS, 0x5280, 0x1039, LONG(BYTE), 0x4E71, 0x4E71);
+        CODE(0x6100, 0x13F8, 0xFC02, LONG(BYTE), /* move.b $FFFC02,BYTE */
+             0x08B8, 6, 0xFA11, 0x4E73);         /* bclr #6,$FFFA11; rte */
+        wr32(0x118, 0x6100);
+        PROGRAM(SPAWN(MAIN, 0, C_READS), SPAWN(MAIN, 0, C_READS));
+        host_init();
+        assert(run(3));
+        hybrid_event events[] = {
+            {EVENT_KEYBOARD, .pc = C_READS + (uint32_t)before[insn],
+             .sp = BLOCKS + (uint32_t)task * 0x118 + TASK_PRIO - 8,
+             .cycle = ReadAt[task] + FRAME_CYCLES + cycles[insn] + 56 + (i / 8 - 1) * 700,
+             .byte = 'x'},
+            {EVENT_VBL, .pc = 2, .cycle = frame_start(4) + 128}};
+        Sync = (hybrid_sync){events, 2, NULL, NULL, NULL};
+        assert(run(4));
+        assert(Misplaced[EVENT_KEYBOARD] == 0 && rd8(BYTE) == 'x');
+        assert(rd8(SEEN + 1) == (!task || insn < 2 ? 'x' : 0));
+        assert(rd8(SEEN) == (!task && insn < 2 ? 'x' : 0));
+    }
+}
+
 /* The original saves what C has left in D1, which the reference has something else for. */
 static void test_what_c_leaves_in_registers_doesnt_count(void)
 {
@@ -702,6 +778,8 @@ int main(void)
     test_a_nested_vbl_in_c_takes_the_short_path();
     test_a_vbl_comes_again_where_a_handler_returns_to_c();
     test_sync_finds_the_vbl_in_c();
+    test_sync_finds_the_vbl_at_a_blocks_last_instruction();
+    test_a_byte_comes_at_the_references_instruction_in_c();
     test_sync_finds_the_vbl_in_the_end_of_a_task();
     test_what_c_leaves_in_registers_doesnt_count();
     test_a_change_to_what_c_leaves_doesnt_count();

@@ -255,6 +255,7 @@
 0000C996 MapDraw code
 0000C9A6 MapDrawList code
 0000C9E2 TileCopy code
+0000CA04 FlowersAnimate code
 0000CA3E TileDraw code
 0000CAE4 TileBlit code
 0000CB56 TaskScrollIn code
@@ -276,6 +277,7 @@
 0000D842 HudPanelDraw code
 0000D866 TextGlyph code
 0000D8DC BigGlyph code
+0000D8EC HudGlyph code
 0000D972 TextToLists code
 0000D986 TextToScreen code
 0000D998 NumberFormat code
@@ -357,6 +359,7 @@
 00012E9A CopperListOther data
 00012E9E CopperList data
 00012EA2 BlitSource data
+00012EA6 BlitSource2 data
 00012EAA TaskListMain data
 00012FC0 TaskListVbl data
 000130D6 TaskListFrame data
@@ -385,6 +388,8 @@
 00013674 CheatOn data
 00013675 CheatHelps data
 00013677 Paused data
+00013690 PrintCol data
+00013692 PrintRow data
 00013696 PrintDelay data
 00013698 PrintBack data
 0001369C PrintPlanesB data
@@ -394,6 +399,8 @@
 000136AC TextScreen data
 000136B0 TextColours data
 000136B4 HiScoreList data
+000136E4 ColorCycleCount data
+000136E6 RenderInGame data
 000136EE TileMasks data
 000136F2 FadeTint data
 000136F4 FadeDark data
@@ -408,6 +415,7 @@
 0001370C GameWon data
 0001370D LevelOver data
 0001370E GameQuit data
+0001370F PrintFireCuts data
 00013710 JoinBlocked data
 00013712 ScreenCleared data
 00013714 RandomSeed data

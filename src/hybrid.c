@@ -73,6 +73,7 @@ static int Wait;          /* the cycles that the hardware has added to an instru
 static uint8_t Received;  /* the keyboard controller's last byte */
 static long Last;         /* host_run's */
 static size_t Next;       /* of Sync.events */
+static bool AtNext;       /* and that comes right before the next instruction */
 static bool LookingAhead; /* nothing that happens now counts */
 static int64_t VblThere; /* where Sync's EVENT_VBL comes on the port's clock. NOT_YET: not looked */
 static int64_t OwnThere; /* where the port's own clock has it. The same */
@@ -105,6 +106,7 @@ static uint32_t PushedAt[MAX_PUSHED]; /* where that's set */
 static int PushedCount;
 static int Charged;                      /* the last charge */
 static const trap *TrapAt[RAM_SIZE / 2]; /* by address */
+static const trap *CodeOf[RAM_SIZE / 2]; /* the one with the instruction there */
 
 static unsigned reg(int r) { return m68k_get_reg(NULL, (m68k_register_t)r); }
 static void set_reg(int r, unsigned v) { m68k_set_reg((m68k_register_t)r, v); }
@@ -503,15 +505,16 @@ static void replace_garbage(void)
 
 /* --- Where the reference has something come --- */
 
-static bool left_out(const trap *t) { return LeftOut == t->addr || LeftOut == EVERYTHING; }
+static bool left_out(const trap *t)
+{
+    return LeftOut == t[t->kind == TRAP_PART].addr || LeftOut == EVERYTHING;
+}
 
 /* The one that has the original's instruction at pc in C, or NULL. */
 static const trap *translated(uint32_t pc)
 {
-    for (const trap *t = Traps; t < Traps + TrapCount; t++)
-        if (pc >= t->addr && pc < t->end && !left_out(t))
-            return t;
-    return NULL;
+    const trap *t = CodeOf[pc % RAM_SIZE / 2];
+    return t && !left_out(t) ? t : NULL;
 }
 
 /* Whether D0-A6, by number, is as the reference has it. */
@@ -522,7 +525,8 @@ static bool same_reg(int r, unsigned ref)
 }
 
 /* How many cycles the original takes from pc, the start of C's next block, to an instruction there.
-   Or -1 if it isn't in that block.
+   Or -1 if it isn't in that block. After a branch that isn't taken, C charges 4 cycles less than
+   the block takes, so its last instruction can be right at the end.
    ponytail: a rol.l D5 counts as one by 0, so in a sprite's row this can be up to 160 cycles short.
    The next VBL's cycle corrects the clock again. */
 static int into_block(uint32_t pc, int cycles, uint32_t there)
@@ -538,7 +542,7 @@ static int into_block(uint32_t pc, int cycles, uint32_t there)
         into += in.cycles;
         pc += in.len;
     }
-    return pc == there && into < cycles ? into : -1;
+    return pc == there && into <= cycles ? into : -1;
 }
 
 /* How many cycles it is from here to where the reference has event e, or -1 if it isn't here: 0 for
@@ -548,8 +552,10 @@ static int cycles_to(const hybrid_event *e, uint32_t pc, int cycles)
 {
     bool c = cycles && Coroutines[Current].c_stack;
     int into = cycles ? into_block(pc, cycles, e->pc) : pc == e->pc ? 0 : -1;
-    if (into < 0 || (reg(M68K_REG_SR) >> 8 & 7) >= (e->what == EVENT_VBL ? 4u : 6u) ||
-        (reg(M68K_REG_A7) != e->sp && !c && !sched_c_stack(reg(M68K_REG_A7))))
+    if (into < 0 || (reg(M68K_REG_SR) >> 8 & 7) >= (e->what == EVENT_VBL ? 4u : 6u))
+        return -1;
+    uint32_t sp = reg(M68K_REG_A7), stack = sched_c_stack(sp);
+    if (sp != e->sp && !(stack && stack == sched_c_stack(e->sp))) /* C doesn't push the same */
         return -1;
     if (!e->exact)
         return into;
@@ -685,13 +691,14 @@ static void set_place(const hybrid_event *e)
         set_reg(M68K_REG_A7, e->sp);
 }
 
-/* Whether a byte from the keyboard controller, or the end of a load, comes here. C doesn't get to
-   the reference's instruction, and it makes no difference there. */
-static bool comes(const hybrid_event *e, uint32_t pc, int64_t off)
+/* Whether a byte from the keyboard controller, or the end of a load, comes here. In C, that's the
+   block with the reference's instruction, or the next one if it's right at the end. So C reads what
+   the byte changes at the end of a block. */
+static bool comes(const hybrid_event *e, uint32_t pc, int cycles)
 {
-    if (translated(e->pc))
-        return off >= 0 && (reg(M68K_REG_SR) >> 8 & 7) < 6;
-    return cycles_to(e, pc, 0) == 0;
+    int into = AtNext ? 0 : cycles_to(e, pc, cycles);
+    AtNext = into > 0 && into == cycles;
+    return into >= 0 && !AtNext;
 }
 
 /* What the reference has come here, in place of schedule. In a load, the original is where the
@@ -723,7 +730,7 @@ static int sync(uint32_t pc, int cycles, bool waiting)
             into = (int)(VblThere - Clock);
             set_place(e);
         }
-    } else if (!(waiting && e->what == EVENT_LOADED) && !comes(e, pc, off)) {
+    } else if (!(waiting && e->what == EVENT_LOADED) && !comes(e, pc, cycles)) {
         if (off < window)
             return 0;
         Misplaced[e->what]++;
@@ -809,7 +816,8 @@ static void run_trap(const trap *t)
     if (t->kind != TRAP_EXACT) {
         me->c_stack = before;
         for (int r = 0; r < 15; r++)
-            set_reg(event_reg(r), regs[r]);
+            if (t->kind == TRAP_INTERRUPT || (r != A3 && r != A4)) /* cpu_set_a3 */
+                set_reg(event_reg(r), regs[r]);
     }
     if (t->kind == TRAP_INTERRUPT) { /* its rte */
         handler_over();
@@ -887,9 +895,11 @@ static void run_original(void)
 
 void charge(uint32_t block, int cycles)
 {
-    uint32_t sp = reg(M68K_REG_A7);
+    uint32_t sp = reg(M68K_REG_A7), a3 = reg(M68K_REG_A3), a4 = reg(M68K_REG_A4);
     if (block == LeftOut)
         stop("C doesn't leave $%06X to the original, as it should (ORIGINAL)", (unsigned)block);
+    if (!CodeOf[block / 2]) /* and comes has to know that it's in C */
+        stop("$%06X is in none of the traps", (unsigned)block);
     set_reg(M68K_REG_PC, block);
     cycles -= arrive(block, cycles, false);
     while (deliverable()) {
@@ -898,6 +908,8 @@ void charge(uint32_t block, int cycles)
         cycles -= arrive(reg(M68K_REG_PC), cycles, false);
     }
     set_reg(M68K_REG_A7, sp);
+    if (Coroutines[Current].c_stack) /* the reference has what the original does with them here */
+        set_reg(M68K_REG_A3, a3), set_reg(M68K_REG_A4, a4);
     Clock += cycles;
     Charged = cycles;
 }
@@ -956,6 +968,7 @@ void cpu_set_sp(uint32_t sp) { set_reg(M68K_REG_A7, sp); }
 uint32_t cpu_task(void) { return reg(M68K_REG_A5); }
 void cpu_set_d0(uint32_t v) { set_reg(M68K_REG_D0, v); }
 void cpu_set_a0(uint32_t v) { set_reg(M68K_REG_A0, v); }
+void cpu_set_a3(uint32_t v) { set_reg(M68K_REG_A3, v); }
 void cpu_set_a4(uint32_t v) { set_reg(M68K_REG_A4, v); }
 
 void cpu_push_a0_a4(void)
@@ -1040,6 +1053,7 @@ void host_init(void)
     Load.on = false;
     Frontier.pc = 0;
     Next = 0;
+    AtNext = false;
     VblThere = NOT_YET;
     OwnVbl = (hybrid_own_vbl){0};
     Stop[0] = 0;
@@ -1047,8 +1061,12 @@ void host_init(void)
     Nested = 0;
     memset(Pushed, 0, sizeof Pushed);
     PushedCount = 0;
-    for (const trap *t = Traps; t < Traps + TrapCount; t++)
-        TrapAt[t->addr / 2] = t->kind == TRAP_TASK || left_out(t) ? NULL : t;
+    for (const trap *t = Traps; t < Traps + TrapCount; t++) {
+        if (t->kind != TRAP_TASK && t->kind != TRAP_PART)
+            TrapAt[t->addr / 2] = left_out(t) ? NULL : t;
+        for (uint32_t a = t->addr; a < t->end; a += 2)
+            CodeOf[a / 2] = t;
+    }
     sched_init(start);
 
     m68k_pulse_reset();

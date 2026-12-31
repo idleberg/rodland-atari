@@ -19,6 +19,7 @@ typedef struct {
 static void PlayerInit(const setup *s)
 {
     uint32_t player = s->player;
+    cpu_set_a3(s->life_colours), cpu_set_a4(player);
     charge(0xBCFA, 284);
     wr16(player + P_HUD_ROW, s->hud_row);
     wr8(player + P_BANK, s->bank);
@@ -53,6 +54,80 @@ void PlayersInit(void)
     PlayerInit(&one);
     charge(0xBCD4, 76);
     PlayerInit(&two);
+}
+
+/* $BE9E: the joystick, also into a demo, or what a demo has instead */
+uint16_t PlayerReadInput(uint32_t player)
+{
+    if (ORIGINAL(0xBE9E, A4, player))
+        return (uint16_t)cpu_reg(D0);
+    charge(0xBE9E, 24);
+    uint16_t in = rd16(rd32(player + P_JOY)); /* KeyboardInt writes it: the end of a charge */
+    charge(0xBEA4, 24);
+    uint32_t at = rd32(player + P_STREAM_AT);
+    if (rd8(player + P_PLAYBACK)) {
+        charge(0xBEB2, 44);
+        uint8_t left = (uint8_t)(rd8(player + P_STREAM_LEFT) - 1);
+        wr8(player + P_STREAM_LEFT, left);
+        if (!left) {
+            charge(0xBEBC, -4 + 28);
+            at += 2;
+            wr8(player + P_STREAM_LEFT, rd8(at + 1));
+        }
+        charge(0xBEC4, 44);
+        wr32(player + P_STREAM_AT, at);
+        return rd8(at);
+    }
+    charge(0xBEAA, -4 + 24);
+    if (rd8(player + P_RECORDING)) {
+        charge(0xBECE, 40);
+        if ((uint8_t)in != rd8(player + P_INPUT_PREV)) {
+            charge(0xBED8, -4 + 32);
+            at += 2;
+            wr8(at, (uint8_t)in);
+            wr8(at + 1, 0);
+        }
+        charge(0xBEE0, 48);
+        wr8(at + 1, (uint8_t)(rd8(at + 1) + 1));
+        wr32(player + P_STREAM_AT, at);
+        return in;
+    }
+    charge(0xBEB0, -4 + 16);
+    return in;
+}
+
+/* $BD4E: a player joins with fire, or for a demo */
+void TaskPlayer(void)
+{
+    uint32_t player = rd32(CurrentTask + TASK_PLAYER_RECORD);
+    for (;;) {
+        int before = 0;
+        charge(0xBD4E, 28);
+        cpu_set_a4(player);
+        wr8(player, 0);
+        for (;;) {
+            charge(0xBD54, 20);
+            WaitFrame();
+            charge(0xBD58, 24);
+            if (rd8(JoinBlocked))
+                continue;
+            charge(0xBD5E, -4 + 40);
+            cpu_set_a4(player);
+            if (rd8(DemoMode))
+                break;
+            charge(0xBD68, -4 + 20);
+            uint16_t in = PlayerReadInput(player);
+            charge(0xBD6C, 16);
+            if (in & 0x80) {
+                before = -4;
+                break;
+            }
+        }
+        charge(0xBD70, before + 32);
+        wr8(player, 0xFF);
+        PlayerGame();
+        charge(0xBD74, 12);
+    }
 }
 
 /* $5718: the version and the keys, in the colours of the text at $5786 */

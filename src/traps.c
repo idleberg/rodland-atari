@@ -7,6 +7,7 @@
 #include "game.h"
 #include "hybrid.h"
 #include "m68k.h"
+#include "scheduler.h"
 
 #define Z 4 /* in SR */
 
@@ -52,40 +53,33 @@ static void queue_init(uint32_t *r) { QueueInit(r[A0]); }
 static void palette_set(uint32_t *r) { PaletteSet(r[A0]); }
 static void color_tint(uint32_t *r) { r[D0] = ColorTint((uint16_t)r[D0]); }
 static void color_scale(uint32_t *r) { r[D0] = ColorScale((uint16_t)r[D0]); }
-/* After a wait, A3 and A4 have what the other tasks left in them (LeftA3). */
-static void has_waited(uint32_t *r) { r[A3] = cpu_reg(A3), r[A4] = cpu_reg(A4); }
-static void blit_queue_wait(uint32_t *r)
+static void blit_queue_add(uint32_t *r)
 {
-    BlitQueueWait();
-    has_waited(r);
+    BlitQueueAdd((uint16_t)r[D7], (uint16_t)r[D6], (uint16_t)r[D0]);
 }
-static void screen_clear(uint32_t *r)
-{
-    ScreenClear();
-    has_waited(r);
-}
-static void title_screen(uint32_t *r)
-{
-    TitleScreen();
-    has_waited(r);
-}
-static void channel_stop(uint32_t *r)
-{
-    ChannelStop(r[A1]);
-    r[A4] = 0xFFFF8800; /* the sound chip, from $8800.w */
-}
-static void hud_draw_score(uint32_t *r) { HudDrawScore(r[A4]); }
+static void block_copy(uint32_t *r) { BlockCopy(r[A3], r[A4], (uint16_t)r[D7], (uint16_t)r[D6]); }
+static void blit_queue_run(uint32_t *r) { BlitQueueRun(r[A0], r[A1]); }
+static void task_list_sort(uint32_t *r) { TaskListSort(r[A0]); }
+static void channel_stop(uint32_t *r) { ChannelStop(r[A1]); }
+static void big_glyph(uint32_t *r) { BigGlyph((uint8_t)r[D0], (uint16_t)r[D2], (uint16_t)r[D3]); }
+static void hud_glyph(uint32_t *r) { HudGlyph((uint8_t)r[D0], (uint16_t)r[D2], (uint16_t)r[D3]); }
+static void print_string(uint32_t *r) { PrintString(r[A0]); }
+static void print_char(uint32_t *r) { PrintChar((uint8_t)r[D0]); }
+static void voice_update(uint32_t *r) { VoiceUpdate(r[A0]); }
+static void music_cmd_end(uint32_t *r) { MusicCmdEnd(r[A0]); }
+static void player_read_input(uint32_t *r) { r[D0] = PlayerReadInput(r[A4]); }
 static void sprite_draw_32(uint32_t *r)
 {
     SpriteDraw32((int16_t)r[D0], (int16_t)r[D4], (uint16_t)r[D7], r[A1], r[A2], r[A3], r[A4]);
-    r[A3] = LeftA3, r[A4] = LeftA4;
 }
 
 const trap Traps[] = {
     {0x4EB4, 0x4EFE, TRAP_TASK, MainInit, NULL},
     {0x4EFE, 0x4F04, TRAP_TASK, MainLoop, NULL},
     {0x4F04, 0x4FAE, TRAP_TASK, TaskGameFlow, NULL},
-    {0x5718, 0x5746, TRAP_ROUTINE, NULL, title_screen},
+    {0x551E, 0x5556, TRAP_TASK, TaskRender, NULL},
+    {0x5556, 0x5586, TRAP_TASK, TaskCopperSwap, NULL},
+    {0x5718, 0x5746, TRAP_ROUTINE, TitleScreen, NULL},
     {0x59FA, 0x5A12, TRAP_ROUTINE, MemInit, NULL},
     {0x5A74, 0x5ACC, TRAP_ROUTINE, NULL, alloc_mem_wait},
     {0x5ACC, 0x5B24, TRAP_ROUTINE, NULL, free_mem},
@@ -104,11 +98,14 @@ const trap Traps[] = {
     {0x5C66, 0x5C84, TRAP_ROUTINE, NULL, spawn_task_vbl_retry},
     {0x5C84, 0x5C8A, TRAP_ROUTINE, NULL, spawn_task_vbl},
     {0x5CA8, 0x5D18, TRAP_ROUTINE, NULL, spawn_task_frame},
+    {0x5D18, 0x5D5C, TRAP_ROUTINE, NULL, task_list_sort},
     {0x5914, 0x598C, TRAP_TASK, TaskLoading, NULL},
     {0x6906, 0x693E, TRAP_ROUTINE, TileMasksBuild, NULL},
     {0xA50C, 0xA552, TRAP_TASK, TaskHurry, NULL},
-    {0xBA28, 0xBA8A, TRAP_ROUTINE, NULL, hud_draw_score},
+    {0xB978, 0xBCAE, TRAP_TASK, TaskHud, NULL},
     {0xBCAE, 0xBD4E, TRAP_ROUTINE, PlayersInit, NULL},
+    {0xBD4E, 0xBD76, TRAP_TASK, TaskPlayer, NULL},
+    {0xBE9E, 0xBEEA, TRAP_ROUTINE, NULL, player_read_input},
     {0xC45A, 0xC518, TRAP_INTERRUPT, KeyboardInt, NULL},
     {0xC528, 0xC55A, TRAP_ROUTINE, KeyboardInit, NULL},
     {0xC55A, 0xC56A, TRAP_ROUTINE, NULL, keyboard_send},
@@ -116,21 +113,36 @@ const trap Traps[] = {
     {0xC648, 0xC676, TRAP_ROUTINE, CopperInit, NULL},
     {0xC676, 0xC6A2, TRAP_ROUTINE, NULL, screen_init},
     {0xC6CA, 0xC6FC, TRAP_ROUTINE, NULL, palette_set},
-    {0xC704, 0xC736, TRAP_ROUTINE, NULL, screen_clear},
+    {0xC704, 0xC736, TRAP_ROUTINE, ScreenClear, NULL},
+    {0xC77A, 0xC782, TRAP_ROUTINE, PaletteRefresh, NULL},
+    {0xC782, 0xC796, TRAP_ROUTINE, FadeIn, NULL},
     {0xC796, 0xC7A2, TRAP_ROUTINE, NULL, color_tint},
     {0xC7A2, 0xC7CA, TRAP_ROUTINE, NULL, color_scale},
-    {0xC7FC, 0xC818, TRAP_ROUTINE, NULL, blit_queue_wait},
+    {0xC7CA, 0xC7FC, TRAP_ROUTINE, NULL, blit_queue_add},
+    {0xC7FC, 0xC818, TRAP_ROUTINE, BlitQueueWait, NULL},
     {0xC820, 0xC8C2, TRAP_INTERRUPT, VblHandler, NULL},
     {0xC8C2, 0xC8D4, TRAP_ROUTINE, InstallVblHandler, NULL},
     {0xC8D4, 0xC940, TRAP_ROUTINE, VblKeyCommands, NULL},
+    {0xCD06, 0xCD08, TRAP_PART, NULL, NULL},
     {0xD08C, 0xD4A6, TRAP_ROUTINE, NULL, sprite_draw_32},
+    {0xD710, 0xD752, TRAP_PART, NULL, NULL},
+    {0xD752, 0xD780, TRAP_ROUTINE, NULL, block_copy},
+    {0xD780, 0xD7A8, TRAP_ROUTINE, NULL, blit_queue_run},
     {0xD7A8, 0xD7B4, TRAP_ROUTINE, NULL, queue_init},
     {0xD830, 0xD842, TRAP_ROUTINE, TextInit, NULL},
+    {0xD8DC, 0xD8EC, TRAP_ROUTINE, NULL, big_glyph},
+    {0xD8EC, 0xD972, TRAP_ROUTINE, NULL, hud_glyph},
     {0xD972, 0xD986, TRAP_ROUTINE, TextToLists, NULL},
+    {0xD9FC, 0xDA1E, TRAP_ROUTINE, NULL, print_string},
+    {0xDA20, 0xDA68, TRAP_ROUTINE, NULL, print_char}, /* with ToUpper */
+    {0xE652, 0xE66C, TRAP_ROUTINE, ColorCycle, NULL},
     {0xEDBC, 0xEDF6, TRAP_ROUTINE, VblPalette, NULL},
     {0xEF80, 0xEFDE, TRAP_ROUTINE, AudioInit, NULL},
     {0xEFDE, 0xEFF2, TRAP_ROUTINE, NULL, channel_stop},
     {0xF4DA, 0xF4EA, TRAP_ROUTINE, DiskInit, NULL},
+    {0xFD0A, 0xFF6A, TRAP_TASK, TaskMusic, NULL},
+    {0xFFCC, 0x10070, TRAP_ROUTINE, NULL, voice_update},
+    {0x101A6, 0x101C2, TRAP_ROUTINE, NULL, music_cmd_end},
 };
 const int TrapCount = sizeof Traps / sizeof *Traps;
 
@@ -138,12 +150,17 @@ const int TrapCount = sizeof Traps / sizeof *Traps;
 
 void FreeMemOnNext(uint32_t addr, uint32_t size)
 {
+    uint32_t sp = cpu_sp();
     if (LeftOut != 0x5ACC) {
+        coroutine *next = &Coroutines[Current];
+        uint32_t before = next->c_stack;
         leave_garbage();
+        if (!before) /* this runs in C on the original's stack, and an interrupt can come in it */
+            next->c_stack = sp;
         FreeMem(addr, size);
+        next->c_stack = before;
         return;
     }
-    uint32_t sp = cpu_sp();
     set(A0, addr);
     set(D0, size);
     jump_original(0x5ACC, sp + 4);
@@ -156,15 +173,49 @@ void VblKeyEnd(uint32_t at, uint16_t key)
     call_original(at);
 }
 
-void BlitQueueAdd(uint16_t size, uint16_t skip, uint16_t at)
+void PlayerGame(void) { call_original(0xBD76); }
+
+void ChannelNoteSet(uint32_t channel, uint16_t note)
 {
-    set(D7, size);
-    set(D6, skip);
-    set(D0, at);
-    call_original(0xC7CA);
+    set(D0, note);
+    set(A1, channel);
+    call_original(0xF078);
 }
 
-void FadeIn(void) { call_original(0xC782); }
+void ChannelVolumeSet(uint32_t channel, uint8_t volume)
+{
+    set(D0, volume);
+    set(A1, channel);
+    call_original(0xF210);
+}
+
+void VoiceNoteOn(uint32_t voice)
+{
+    set(A0, voice);
+    call_original(0xFF6A);
+}
+
+uint32_t MusicCmd(uint32_t command, uint32_t voice, uint32_t at, uint8_t arg)
+{
+    set(A3, at);
+    if (command == 0x101A6) {
+        MusicCmdEnd(voice);
+        return at;
+    }
+    set(A0, voice);
+    set(D0, arg);
+    m68k_set_reg(M68K_REG_SR, (cpu_reg(SR) & ~(unsigned)Z) | (arg ? 0 : Z)); /* from its move */
+    call_original(command);
+    return cpu_reg(A3);
+}
+
+void FlowersAnimate(void) { call_original(0xCA04); }
+
+void ColorRotate(uint32_t last)
+{
+    set(A0, last);
+    call_original(0xE66C);
+}
 
 void BankRef(uint16_t bank)
 {
@@ -179,10 +230,10 @@ void Attract(void) { call_original(0x4FAE); }
 void PlayGame(void) { call_original(0x508A); }
 void GameOver(void) { call_original(0xDBEE); }
 
-void PrintString(uint32_t text)
+bool FireEdge(void)
 {
-    set(A0, text);
-    call_original(0xD9FC);
+    call_original(0x5592);
+    return !(cpu_reg(SR) & Z);
 }
 
 void TextNumber(uint32_t value, uint16_t digits)
