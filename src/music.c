@@ -174,6 +174,14 @@ void MusicCmdEnd(uint32_t voice)
     charge(0x101C0, 16);
 }
 
+/* $10222 and $10224, which no song has: the second makes the border green */
+void MusicCmdNone(void) { charge(0x10222, 16); }
+void MusicCmdGreen(void)
+{
+    charge(0x10224, 32);
+    hw_wr16(IO_PALETTE, 0x00F0);
+}
+
 /* $FF34: the track's commands up to its next note */
 static void VoiceSequence(uint32_t voice)
 {

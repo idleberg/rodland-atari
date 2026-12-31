@@ -196,6 +196,8 @@ static void c_works(void)
 #define C_COUNTS_CODE 0x5280, 0x5280, 0x4E71, 0x4E71, 0x60F6 /* 8, 8, 4, 4 and 12 cycles */
 static int64_t TurnAt[100000];
 static int TurnCycles = 36;
+#define C_NOTHING (C_COUNTS + 0x20) /* a block of its own: a nop */
+static bool WithNothing;
 static void c_counts(void)
 {
     volatile uint32_t turns = 0, sp = cpu_sp();
@@ -203,9 +205,11 @@ static void c_counts(void)
         assert(turns == rd32(TURNS) && turns < 100000 && cpu_sp() == sp);
         TurnAt[turns] = Clock;
         cpu_set_a3(turns), cpu_set_a4(~turns);
+        if (WithNothing)
+            charge(C_NOTHING, -4 + 4);
         charge(C_COUNTS, TurnCycles);
-        assert(cpu_reg(A3) == turns &&
-               cpu_reg(A4) == ~turns); /* also if the reference's VBL came */
+        /* also if the reference's VBL came */
+        assert(cpu_reg(A3) == turns && cpu_reg(A4) == ~turns && cpu_reg(A6) == Vars);
         turns++;
         wr32(TURNS, turns);
         if (turns % 2)
@@ -550,6 +554,29 @@ static void test_sync_finds_the_vbl_at_a_blocks_last_instruction(void)
     TurnCycles = 36;
 }
 
+/* After a branch that isn't taken, a block of one instruction can be charged nothing at all. The
+   VBL comes there too. The reference has another A6, as in Unpack, and C keeps its own. */
+static void test_sync_finds_the_vbl_at_a_block_without_a_charge(void)
+{
+    hybrid_event vbl = {EVENT_VBL, .pc = 2, .cycle = frame_start(3) + 128};
+    WithNothing = true;
+    count_with(&vbl);
+    uint32_t turn = 0;
+    while (TurnAt[turn + 1] < frame_start(3) + 72)
+        turn++;
+    vbl = (hybrid_event){EVENT_VBL,
+                         .pc = C_NOTHING,
+                         .sp = BLOCKS + TASK_PRIO - 0x20,
+                         .cycle = TurnAt[turn] + 56,
+                         .exact = true,
+                         .regs = {[0] = 77, [13] = BLOCKS, [14] = 0x12345, [15] = 0x2300}};
+    count_with(&vbl);
+    assert(Misplaced[EVENT_VBL] == 0 && Clock == vbl.cycle && rd32(TURNS) == turn);
+    Sync = (hybrid_sync){0};
+    assert(run(5) && rd32(TURNS) > turn);
+    WithNothing = false;
+}
+
 /* The reference has a byte from the keyboard controller come before one of the instructions of C's
    two blocks, in the first task or in the second, and its clock is some cycles off. */
 static void test_a_byte_comes_at_the_references_instruction_in_c(void)
@@ -779,6 +806,7 @@ int main(void)
     test_a_vbl_comes_again_where_a_handler_returns_to_c();
     test_sync_finds_the_vbl_in_c();
     test_sync_finds_the_vbl_at_a_blocks_last_instruction();
+    test_sync_finds_the_vbl_at_a_block_without_a_charge();
     test_a_byte_comes_at_the_references_instruction_in_c();
     test_sync_finds_the_vbl_in_the_end_of_a_task();
     test_what_c_leaves_in_registers_doesnt_count();

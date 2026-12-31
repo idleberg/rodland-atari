@@ -126,6 +126,53 @@ uint32_t AllocMemWait(uint32_t size)
     return block;
 }
 
+/* $5A56 */
+uint32_t AllocMemClear(uint32_t size)
+{
+    if (ORIGINAL(0x5A56, D0, size))
+        return cpu_reg(A0);
+    charge(0x5A56, 32);
+    uint32_t block = AllocMemWait(size), at = block;
+    charge(0x5A5A, 32);
+    charge(0x5A60, -4 + 36);
+    for (uint16_t n = (uint16_t)((size + 7) >> 3);; n--, at += 8) {
+        charge(0x5A6C, 12);
+        if (!n)
+            break;
+        charge(0x5A68, 40);
+        wr32(at, 0);
+        wr32(at + 4, 0);
+    }
+    charge(0x5A70, 4 + 20);
+    return block;
+}
+
+/* $5B24: the size of the largest free block. The original also adds up all of them and counts them,
+   and nothing uses that. */
+uint32_t MemLargest(void)
+{
+    if (ORIGINAL(0x5B24))
+        return cpu_reg(D1);
+    uint32_t largest = 0, block = FreeList;
+    charge(0x5B24, 28);
+    charge(0x5B2C, 44);
+    IntsOff();
+    do {
+        charge(0x5B3A, 44);
+        uint32_t size = rd32(block + MEM_SIZE);
+        if (size > largest) {
+            charge(0x5B46, 4);
+            largest = size;
+        }
+        block = rd32(block + MEM_NEXT);
+        charge(0x5B48, block ? 28 : 24);
+    } while (block);
+    IntsOn(0x5B4E);
+    charge(0x5B58, 16);
+    charge(0x5B2A, 16);
+    return largest;
+}
+
 /* $59FA */
 void MemInit(void)
 {

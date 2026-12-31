@@ -91,6 +91,7 @@
 00005A88 AllocMem code
 00005ACC FreeMem code
 00005B0C MemMerge code
+00005B24 MemLargest code
 00005B5A MemAddRegion code
 00005B70 FreeListsInit code
 00005B7C ObjectExpired code
@@ -217,6 +218,8 @@
 0000C148 FrameMirrorGet code
 0000C156 FrameMirror code
 0000C1C4 MirrorPlane code
+0000C206 ReverseBits data
+0000C39A MirrorPlaneWide code
 0000C3E4 BankFree code
 0000C428 FrameFree code
 0000C45A KeyboardInt code
@@ -346,6 +349,8 @@
 00010070 MusicCmdTable data
 00010170 MusicCmdLoop code
 000101A6 MusicCmdEnd code
+00010222 MusicCmdNone code
+00010224 MusicCmdGreen code
 00012470 Vars data
 000124CA KeyMatrix data
 000124DA DiskDriveInUse data
@@ -384,6 +389,7 @@
 000135DC Player2 data
 00013670 HurryOn data
 00013671 HurryPaused data
+00013672 HiScoreReset data
 00013673 FontAlt data
 00013674 CheatOn data
 00013675 CheatHelps data
@@ -399,6 +405,9 @@
 000136AC TextScreen data
 000136B0 TextColours data
 000136B4 HiScoreList data
+000136BE HiScoreBuf data
+000136D4 TitlePictureSize data
+000136D8 TitlePicture data
 000136E4 ColorCycleCount data
 000136E6 RenderInGame data
 000136EE TileMasks data

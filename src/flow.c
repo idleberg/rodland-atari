@@ -1,8 +1,15 @@
 /* Game flow, from the Amiga port's src/flow.c. */
+#include <string.h>
+
+#include "disk.h"
 #include "game.h"
 
 #define TASK_PLAYER 0xBD4Eu
 #define TASK_PLAYER_RECORD 0x116 /* the player, in its block */
+
+/* A high score. The list is a ring: the next one is at +0, and the one before at +4. */
+#define HISCORE_SIZE 0x18
+#define HISCORE_SCORE 0x12
 
 typedef struct {
     uint32_t player;
@@ -148,6 +155,160 @@ void TitleScreen(void)
     charge(0x5740, 20);
     FadeIn();
     charge(0x5744, 16);
+}
+
+/* $5122 */
+bool AnyPlayerActive(void)
+{
+    if (ORIGINAL(0x5122))
+        return !(cpu_reg(SR) & Z);
+    charge(0x5122, 20);
+    uint8_t active = rd8(Player1); /* a VBL's task writes these: the end of a charge */
+    charge(0x5128, 12);
+    active |= rd8(Player2);
+    charge(0x512C, 32);
+    return active;
+}
+
+/* $DA98: a new entry at the end of the list */
+static uint32_t HiScoreNew(void)
+{
+    charge(0xDA98, 24);
+    uint32_t entry = AllocMemClear(HISCORE_SIZE);
+    charge(0xDA9E, 220);
+    wr32(entry + 4, rd32(HiScoreList + 4));
+    wr32(HiScoreList + 4, entry);
+    wr32(entry, HiScoreList);
+    wr32(rd32(entry + 4), entry);
+    wr32(entry + 8, 0x416D616E); /* Amanda */
+    wr32(entry + 0xC, 0x64612020);
+    wr32(entry + HISCORE_SCORE, 10000);
+    wr16(entry + 0x16, 2);
+    return entry;
+}
+
+/* $DB9C: what the disk has of each entry, 16 bytes from its name on */
+static void HiScoreLoad(void)
+{
+    charge(0xDB9C, 32);
+    uint32_t buf = AllocMemWait(SECTOR_SIZE);
+    charge(0xDBA6, 28);
+    wr32(HiScoreBuf, buf);
+    charge(0xDBAC, -4 + 60);
+    bool failed = DiskIo(HISCORE_SECTOR, 1, DISK_MOTOR_OFF, buf);
+    charge(0xDBC0, 16);
+    if (!failed) {
+        charge(0xDBC4, -4 + 40);
+        for (uint32_t entry = HiScoreList, from = buf;; from += 16) {
+            charge(0xDBDA, 28);
+            entry = rd32(entry);
+            if (entry == HiScoreList)
+                break;
+            charge(0xDBD0, 88);
+            memcpy(ram + entry + 8, ram + from, 16);
+        }
+    }
+    charge(0xDBE0, 40);
+    FreeMem(buf, SECTOR_SIZE);
+}
+
+/* $DA6C: ten entries, from 100,000 down to 10,000, and then the disk's, unless Del was pressed: it
+   makes these the disk's */
+void HiScoreInit(void)
+{
+    if (ORIGINAL(0xDA6C))
+        return;
+    charge(0xDA6C, 48);
+    wr32(HiScoreList, HiScoreList);
+    wr32(HiScoreList + 4, HiScoreList);
+    for (uint16_t n = 10; n; n--) {
+        charge(0xDA7A, 20);
+        uint32_t entry = HiScoreNew();
+        charge(0xDA7C, 48 + mulu_cycles(10000, 4));
+        wr32(entry + HISCORE_SCORE, n * 10000u);
+    }
+    charge(0xDA8A, -4 + 32);
+    if (rd8(HiScoreReset)) {
+        HiScoreSave();
+        return;
+    }
+    charge(0xDA94, 12);
+    HiScoreLoad();
+}
+
+/* $E522 */
+void TitlePictureLoad(void)
+{
+    if (ORIGINAL(0xE522))
+        return;
+    charge(0xE522, 24);
+    pack_place place = PackLookup(0x25);
+    charge(0xE528, 84);
+    wr32(TitlePictureSize, place.size + PACK_SPACE);
+    uint32_t block = AllocMemWait(place.size + PACK_SPACE);
+    charge(0xE53A, 76);
+    wr32(TitlePicture, block);
+    DiskReadRetry(place.sector, place.count, 0, block);
+    charge(0xE548, 20);
+    DiskMotorOff();
+    charge(0xE54C, 28);
+    Unpack(block);
+}
+
+/* $4FAE: the title, the high scores, a picture and a demo, over and over until a player joins */
+void Attract(void)
+{
+    if (ORIGINAL(0x4FAE))
+        return;
+    charge(0x4FAE, 20);
+    bool active = AnyPlayerActive();
+    charge(0x4FB2, 12);
+    if (!active) {
+        charge(0x4FB4, -4 + 24);
+        BankRef(2);
+        charge(0x4FBA, 20);
+        BankFreeUnused();
+        charge(0x4FBE, 20);
+        BankLoadPending();
+        charge(0x4FC2, 20);
+        TitlePictureLoad();
+        charge(0x4FC8, 20);
+        active = AnyPlayerActive();
+        charge(0x4FCC, 12);
+        int before = active ? 0 : -4;
+        while (!active) {
+            charge(0x4FCE, before + 40);
+            before = 0;
+            wr16(SongRequest, 0);
+            if (!rd16(DemoIndex)) {
+                charge(0x4FD8, -4 + 16);
+                wr16(SongRequest, 4);
+            }
+            charge(0x4FDE, 20);
+            AttractTitle();
+            charge(0x4FE4, 24);
+            PictureLoad(0);
+            charge(0x4FEC, 20);
+            HiScoreShow();
+            charge(0x4FF2, 20);
+            PictureShow();
+            charge(0x4FF8, 20);
+            PictureFree();
+            charge(0x4FFE, 36);
+            wr16(SongRequest, 0);
+            RunDemo();
+            charge(0x5006, 20);
+            active = AnyPlayerActive();
+            charge(0x500A, 12);
+            if (active)
+                before = -4;
+        }
+        charge(0x500C, before + 24);
+        BankUnref(2);
+        charge(0x5012, 20);
+        TitlePictureFree();
+    }
+    charge(0x5018, 16);
 }
 
 /* $4F04, MainInit's one task of the main list: the players, the tasks that are always there, the

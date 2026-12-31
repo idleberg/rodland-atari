@@ -9,8 +9,6 @@
 #include "m68k.h"
 #include "scheduler.h"
 
-#define Z 4 /* in SR */
-
 static void set(int r, uint32_t v) { m68k_set_reg((m68k_register_t)(M68K_REG_D0 + r), v); }
 
 /* --- C, for the original --- */
@@ -22,7 +20,7 @@ static void spawned(uint32_t *r, uint32_t task)
 {
     r[A0] = r[A1] = task;
     r[A2] = task + TASK_PRIO - 4;
-    r[SR] &= ~(uint32_t)Z;
+    r[SR] &= ~Z;
 }
 static void spawn_task_main(uint32_t *r)
 {
@@ -39,8 +37,14 @@ static void spawn_task_frame(uint32_t *r)
 static void alloc_mem_wait(uint32_t *r)
 {
     r[A0] = r[D0] = AllocMemWait(r[D0]);
-    r[SR] &= ~(uint32_t)Z;
+    r[SR] &= ~Z;
 }
+static void alloc_mem_clear(uint32_t *r)
+{
+    r[A0] = r[D0] = AllocMemClear(r[D0]);
+    r[SR] &= ~Z;
+}
+static void mem_largest(uint32_t *r) { r[D1] = MemLargest(); }
 static void free_mem(uint32_t *r) { FreeMem(r[A0], r[D0]); }
 static void mem_add_region(uint32_t *r) { MemAddRegion(r[A0], r[D0]); }
 static void keyboard_send(uint32_t *r) { KeyboardSend((uint8_t)r[D0]); }
@@ -72,17 +76,43 @@ static void sprite_draw_32(uint32_t *r)
 {
     SpriteDraw32((int16_t)r[D0], (int16_t)r[D4], (uint16_t)r[D7], r[A1], r[A2], r[A3], r[A4]);
 }
+static void disk_read_retry(uint32_t *r)
+{
+    DiskReadRetry((uint16_t)r[D1], (uint16_t)r[D2], (uint16_t)r[D3], r[A0]);
+    r[D0] = 0;
+    r[SR] |= Z;
+}
+static void unpack(uint32_t *r) { r[D0] = Unpack(r[A0]); }
+static void pack_lookup(uint32_t *r)
+{
+    pack_place place = PackLookup((uint16_t)r[D0]);
+    r[D0] = place.size, r[D1] = place.sector, r[D2] = place.count;
+}
+static void bank_ref(uint32_t *r) { BankRef((uint16_t)r[D0]); }
+static void bank_frame(uint32_t *r)
+{
+    r[A0] = r[D0] = BankFrame((uint16_t)r[D0]);
+    r[SR] = (r[SR] & ~Z) | (r[A0] ? 0 : Z);
+}
+static void bank_mirror(uint32_t *r) { BankMirror((uint16_t)r[D0]); }
+static void frame_interleave(uint32_t *r) { FrameInterleave(r[A0]); }
+static void frame_mirror_get(uint32_t *r) { r[A0] = FrameMirrorGet(r[A0]); }
+static void any_player_active(uint32_t *r) { r[SR] = (r[SR] & ~Z) | (AnyPlayerActive() ? 0 : Z); }
 
 const trap Traps[] = {
     {0x4EB4, 0x4EFE, TRAP_TASK, MainInit, NULL},
     {0x4EFE, 0x4F04, TRAP_TASK, MainLoop, NULL},
     {0x4F04, 0x4FAE, TRAP_TASK, TaskGameFlow, NULL},
+    {0x4FAE, 0x501A, TRAP_ROUTINE, Attract, NULL},
+    {0x5122, 0x5132, TRAP_ROUTINE, NULL, any_player_active},
     {0x551E, 0x5556, TRAP_TASK, TaskRender, NULL},
     {0x5556, 0x5586, TRAP_TASK, TaskCopperSwap, NULL},
     {0x5718, 0x5746, TRAP_ROUTINE, TitleScreen, NULL},
     {0x59FA, 0x5A12, TRAP_ROUTINE, MemInit, NULL},
+    {0x5A56, 0x5A74, TRAP_ROUTINE, NULL, alloc_mem_clear},
     {0x5A74, 0x5ACC, TRAP_ROUTINE, NULL, alloc_mem_wait},
     {0x5ACC, 0x5B24, TRAP_ROUTINE, NULL, free_mem},
+    {0x5B24, 0x5B5A, TRAP_ROUTINE, NULL, mem_largest},
     {0x5B5A, 0x5B70, TRAP_ROUTINE, NULL, mem_add_region},
     {0x5B70, 0x5B7C, TRAP_ROUTINE, FreeListsInit, NULL},
     {0x5BAC, 0x5BB4, TRAP_EXACT, RunTaskListMain, NULL},
@@ -106,6 +136,13 @@ const trap Traps[] = {
     {0xBCAE, 0xBD4E, TRAP_ROUTINE, PlayersInit, NULL},
     {0xBD4E, 0xBD76, TRAP_TASK, TaskPlayer, NULL},
     {0xBE9E, 0xBEEA, TRAP_ROUTINE, NULL, player_read_input},
+    {0xBF16, 0xBF38, TRAP_ROUTINE, NULL, bank_frame},
+    {0xBF38, 0xBF44, TRAP_ROUTINE, NULL, bank_ref},
+    {0xBF76, 0xBFBC, TRAP_ROUTINE, BankFreeUnused, NULL},
+    {0xBFBC, 0xC12C, TRAP_ROUTINE, BankLoadPending, NULL},
+    {0xC12C, 0xC148, TRAP_ROUTINE, NULL, bank_mirror},
+    {0xC306, 0xC39A, TRAP_PART, NULL, NULL},
+    {0xC148, 0xC206, TRAP_ROUTINE, NULL, frame_mirror_get},
     {0xC45A, 0xC518, TRAP_INTERRUPT, KeyboardInt, NULL},
     {0xC528, 0xC55A, TRAP_ROUTINE, KeyboardInit, NULL},
     {0xC55A, 0xC56A, TRAP_ROUTINE, NULL, keyboard_send},
@@ -123,6 +160,7 @@ const trap Traps[] = {
     {0xC820, 0xC8C2, TRAP_INTERRUPT, VblHandler, NULL},
     {0xC8C2, 0xC8D4, TRAP_ROUTINE, InstallVblHandler, NULL},
     {0xC8D4, 0xC940, TRAP_ROUTINE, VblKeyCommands, NULL},
+    {0xCBFC, 0xCC90, TRAP_ROUTINE, NULL, frame_interleave},
     {0xCD06, 0xCD08, TRAP_PART, NULL, NULL},
     {0xD08C, 0xD4A6, TRAP_ROUTINE, NULL, sprite_draw_32},
     {0xD710, 0xD752, TRAP_PART, NULL, NULL},
@@ -135,14 +173,23 @@ const trap Traps[] = {
     {0xD972, 0xD986, TRAP_ROUTINE, TextToLists, NULL},
     {0xD9FC, 0xDA1E, TRAP_ROUTINE, NULL, print_string},
     {0xDA20, 0xDA68, TRAP_ROUTINE, NULL, print_char}, /* with ToUpper */
+    {0xDB9C, 0xDBEE, TRAP_PART, NULL, NULL},
+    {0xDA6C, 0xDAD8, TRAP_ROUTINE, HiScoreInit, NULL},
+    {0xE522, 0xE554, TRAP_ROUTINE, TitlePictureLoad, NULL},
     {0xE652, 0xE66C, TRAP_ROUTINE, ColorCycle, NULL},
     {0xEDBC, 0xEDF6, TRAP_ROUTINE, VblPalette, NULL},
     {0xEF80, 0xEFDE, TRAP_ROUTINE, AudioInit, NULL},
     {0xEFDE, 0xEFF2, TRAP_ROUTINE, NULL, channel_stop},
     {0xF4DA, 0xF4EA, TRAP_ROUTINE, DiskInit, NULL},
+    {0xF4EA, 0xF4FE, TRAP_ROUTINE, NULL, disk_read_retry},
+    {0xF4FE, 0xF518, TRAP_ROUTINE, DiskMotorOff, NULL},
+    {0xFA22, 0xFB8C, TRAP_ROUTINE, NULL, unpack},
+    {0xFB8E, 0xFBA2, TRAP_ROUTINE, NULL, pack_lookup},
     {0xFD0A, 0xFF6A, TRAP_TASK, TaskMusic, NULL},
     {0xFFCC, 0x10070, TRAP_ROUTINE, NULL, voice_update},
     {0x101A6, 0x101C2, TRAP_ROUTINE, NULL, music_cmd_end},
+    {0x10222, 0x10224, TRAP_ROUTINE, MusicCmdNone, NULL},
+    {0x10224, 0x1022C, TRAP_ROUTINE, MusicCmdGreen, NULL},
 };
 const int TrapCount = sizeof Traps / sizeof *Traps;
 
@@ -165,6 +212,14 @@ void FreeMemOnNext(uint32_t addr, uint32_t size)
     set(D0, size);
     jump_original(0x5ACC, sp + 4);
     cpu_set_sp(sp);
+}
+
+bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at)
+{
+    set(D1, sector), set(D2, count), set(D3, flags);
+    set(A0, at);
+    call_original(DISK_IO);
+    return cpu_reg(D0) != 0;
 }
 
 void VblKeyEnd(uint32_t at, uint16_t key)
@@ -204,7 +259,7 @@ uint32_t MusicCmd(uint32_t command, uint32_t voice, uint32_t at, uint8_t arg)
     }
     set(A0, voice);
     set(D0, arg);
-    m68k_set_reg(M68K_REG_SR, (cpu_reg(SR) & ~(unsigned)Z) | (arg ? 0 : Z)); /* from its move */
+    m68k_set_reg(M68K_REG_SR, (cpu_reg(SR) & ~Z) | (arg ? 0 : Z)); /* from its move */
     call_original(command);
     return cpu_reg(A3);
 }
@@ -217,16 +272,42 @@ void ColorRotate(uint32_t last)
     call_original(0xE66C);
 }
 
-void BankRef(uint16_t bank)
+void BankFree(uint16_t bank, uint32_t at)
 {
     set(D0, bank);
-    call_original(0xBF38);
+    set(A0, at);
+    call_original(0xC3E4);
 }
 
-void BankFreeUnused(void) { call_original(0xBF76); }
-void BankLoadPending(void) { call_original(0xBFBC); }
-void HiScoreInit(void) { call_original(0xDA6C); }
-void Attract(void) { call_original(0x4FAE); }
+void MirrorPlaneWide(uint32_t frame, uint32_t from, uint32_t to)
+{
+    set(A0, frame);
+    set(A2, from);
+    set(A3, to);
+    call_original(0xC39A);
+}
+
+void BankUnref(uint16_t bank)
+{
+    set(D0, bank);
+    call_original(0xBF44);
+}
+
+void BankFreeAll(void) { call_original(0xBF50); }
+void HiScoreSave(void) { call_original(0xDB2A); }
+void HiScoreShow(void) { call_original(0xDAD8); }
+void AttractTitle(void) { call_original(0xE560); }
+void TitlePictureFree(void) { call_original(0xE554); }
+
+void PictureLoad(uint16_t picture)
+{
+    set(D0, picture);
+    call_original(0xE6BE);
+}
+
+void PictureShow(void) { call_original(0xE73A); }
+void PictureFree(void) { call_original(0xE72A); }
+void RunDemo(void) { call_original(0x501A); }
 void PlayGame(void) { call_original(0x508A); }
 void GameOver(void) { call_original(0xDBEE); }
 

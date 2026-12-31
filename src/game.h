@@ -16,9 +16,10 @@
  */
 
 #define Vars 0x12470u
-#define JoyDirTable 0xC518u /* the directions of a joystick's reply as the game has them */
-#define KeyMatrix 0x124CAu  /* a bit for each key that's down */
-#define JoyPort1 0x124DCu   /* words: the second byte has the directions, and fire in bit 7 */
+#define JoyDirTable 0xC518u     /* the directions of a joystick's reply as the game has them */
+#define KeyMatrix 0x124CAu      /* a bit for each key that's down */
+#define DiskDriveInUse 0x124DAu /* its motor is on */
+#define JoyPort1 0x124DCu       /* words: the second byte has the directions, and fire in bit 7 */
 #define JoyPort0 0x124DEu
 #define LastKeyCode 0x124E0u
 #define FreeList 0x124EAu
@@ -45,14 +46,17 @@
 #define VblRegSave 0x13204u
 #define VblRegSaveNested 0x13244u /* for a VBL while the last one's ticks still run */
 #define FrameSkip 0x13284u        /* a catch-up tick, so nothing is drawn */
+#define BankPtrs 0x1328Au         /* each of the 32 banks that's loaded, or 0 */
+#define BankRefs 0x1330Au         /* and how much refers to it: words */
 #define DiskTrackBuf 0x1334Eu
 #define Player1 0x1358Cu
 #define Player2 0x135DCu
-#define HurryOn 0x13670u     /* enemies are in a hurry (TaskHurry) */
-#define HurryPaused 0x13671u /* the time to that isn't counted */
-#define FontAlt 0x13673u     /* text is in the second font */
-#define CheatOn 0x13674u     /* Space skips the level */
-#define CheatHelps 0x13675u  /* how often Help was pressed in a pause. 5 set CheatOn */
+#define HurryOn 0x13670u      /* enemies are in a hurry (TaskHurry) */
+#define HurryPaused 0x13671u  /* the time to that isn't counted */
+#define HiScoreReset 0x13672u /* Del was pressed: HiScoreInit saves the new list */
+#define FontAlt 0x13673u      /* text is in the second font */
+#define CheatOn 0x13674u      /* Space skips the level */
+#define CheatHelps 0x13675u   /* how often Help was pressed in a pause. 5 set CheatOn */
 #define Paused 0x13677u
 #define PrintCol 0x13690u   /* where the next letter goes. A text sets it with $80 on top... */
 #define PrintRow 0x13692u   /* ...and this with $A0 */
@@ -65,7 +69,12 @@
 #define TextRow 0x136AAu
 #define TextScreen 0x136ACu
 #define TextColours 0x136B0u
-#define HUD_COLOURS 0xD87Cu      /* for that */
+#define HUD_COLOURS 0xD87Cu  /* for that */
+#define HiScoreList 0x136B4u /* a ring: its first entry and its last */
+#define HiScoreBuf 0x136BEu  /* a sector, while they're loaded or saved */
+#define HISCORE_SECTOR 0x31Fu
+#define TitlePictureSize 0x136D4u
+#define TitlePicture 0x136D8u
 #define ColorCycleCount 0x136E4u /* 0 to 7. Below 0 there is no ColorCycle */
 #define RenderInGame 0x136E6u    /* TaskRender has a level to draw */
 #define TileMasks 0x136EEu       /* a block of a mask for each tile */
@@ -83,6 +92,7 @@
 #define JoinBlocked 0x13710u
 #define ScreenCleared 0x13712u
 #define LevelIndex 0x13718u
+#define DemoIndex 0x1371Cu /* the next demo */
 #define MainStack 0x1371Eu /* MainLoop's own, $100 bytes */
 #define FramesPerPicture 0x1381Eu
 #define JoyPort0Reply 0x13820u /* what the joystick itself says, without the keys */
@@ -106,6 +116,7 @@
 #define MusicVolume 0x13C22u /* up to 200, for all of it */
 #define MusicOff 0x13C24u
 #define SongTable 0xFDA6u /* the four tracks of each of the 10 songs */
+#define PackTable 0xFBA2u /* 8 bytes a pack: its sector, how many there are, and its size */
 
 /* A task's block, $116 bytes or more. The head of a list is one too. */
 #define TASK_NEXT 0x0
@@ -121,6 +132,20 @@
 #define OBJ_DX 0x12A
 #define OBJ_FLAGS 0x145 /* bit 0: mirrored */
 #define OBJ_FRAME 0x146 /* a word: the bank, then the frame */
+
+/* A frame in a bank: this header, and then the picture. The pack has it in four planes, one after
+   the other. */
+#define F_WIDTH 0x0
+#define F_HEIGHT 0x2
+#define F_X 0x4 /* from the object's place to the picture */
+#define F_Y 0x6
+#define F_KEY 0x8 /* the colour that isn't drawn, and from FrameInit on: */
+#define F_MASK 0x8
+#define F_MIRROR 0xC /* the same one mirrored, or itself as long as there's none */
+#define F_WORDS 0x10 /* in a row */
+#define F_PLANE 0x12 /* bytes in each of them */
+#define F_SPARE 0x14 /* pixels that aren't used at the end of a row */
+#define F_DATA 0x16
 
 /* A player's record. */
 #define P_SMASH 0x1 /* set for a frame when a smash lands */
@@ -215,6 +240,7 @@ void cpu_store(uint32_t a, uint16_t regs);
 bool original(const uint32_t *call, size_t n);
 enum { D0, D1, D2, D3, D4, D5, D6, D7, A0, A1, A2, A3, A4, A5, A6, SR };
 uint32_t cpu_reg(int r);
+#define Z 4u /* in SR */
 
 /* For what keeps the original's stack. */
 static inline void cpu_push(uint32_t v)
@@ -247,7 +273,9 @@ void MemInit(void);
 void FreeListsInit(void);
 void MemAddRegion(uint32_t start, uint32_t size);
 uint32_t AllocMemWait(uint32_t size); /* never 0 */
+uint32_t AllocMemClear(uint32_t size);
 void FreeMem(uint32_t block, uint32_t size);
+uint32_t MemLargest(void);
 
 /* --- frame.c --- */
 
@@ -262,6 +290,25 @@ void VblHandler(void);
 void InstallVblHandler(void);
 void VblKeyCommands(void);
 void VblPalette(void);
+
+/* --- bank.c --- */
+
+typedef struct {
+    uint32_t size; /* unpacked */
+    uint16_t sector, count;
+} pack_place;
+#define PACK_SPACE 0x110 /* what Unpack needs behind a pack */
+pack_place PackLookup(uint16_t pack);
+void DiskReadRetry(uint16_t sector, uint16_t count, uint16_t flags, uint32_t to);
+void DiskMotorOff(void);
+uint32_t Unpack(uint32_t at); /* its size, or 0 if there's no pack */
+void BankRef(uint16_t bank);
+uint32_t BankFrame(uint16_t index); /* or 0 */
+void BankFreeUnused(void);
+void BankLoadPending(void);
+void BankMirror(uint16_t bank);
+void FrameInterleave(uint32_t frame);
+uint32_t FrameMirrorGet(uint32_t frame);
 
 /* --- sched.c --- */
 
@@ -291,6 +338,10 @@ void TaskGameFlow(void);
 void TitleScreen(void);
 void PlayersInit(void);
 void TaskPlayer(void);
+bool AnyPlayerActive(void);
+void HiScoreInit(void);
+void TitlePictureLoad(void);
+void Attract(void);
 uint16_t PlayerReadInput(uint32_t player);
 
 void TileMasksBuild(void); /* level.c */
@@ -300,6 +351,8 @@ void ChannelStop(uint32_t channel);
 void TaskMusic(void);
 void VoiceUpdate(uint32_t voice);
 void MusicCmdEnd(uint32_t voice);
+void MusicCmdNone(void);
+void MusicCmdGreen(void);
 
 /* gfx.c */
 void TaskRender(void);
@@ -332,6 +385,11 @@ void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
 
 /* --- Still the original's (traps.c) --- */
 
+/* DiskIo, which waits until the load is over. flags has 0 to read and 1 to write, and maybe
+   DISK_MOTOR_OFF, for when it's over. It returns whether it has failed, which it never does here.
+ */
+#define DISK_MOTOR_OFF 0x8000u
+bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at);
 void VblKeyEnd(uint32_t at, uint16_t key);        /* one of VblKeyCommands' */
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
 void ObjectWatch(uint32_t word);
@@ -347,11 +405,18 @@ void VoiceNoteOn(uint32_t voice);
 uint32_t MusicCmd(uint32_t command, uint32_t voice, uint32_t at, uint8_t arg);
 void FlowersAnimate(void);
 void ColorRotate(uint32_t last); /* six colours, of which this is the last one */
-void BankRef(uint16_t bank);
-void BankFreeUnused(void);
-void BankLoadPending(void);
-void HiScoreInit(void);
-void Attract(void);
+void BankFree(uint16_t bank, uint32_t at);
+void BankUnref(uint16_t bank);
+void BankFreeAll(void);
+void MirrorPlaneWide(uint32_t frame, uint32_t from, uint32_t to); /* every fourth word */
+void HiScoreSave(void);
+void HiScoreShow(void);
+void AttractTitle(void);
+void TitlePictureFree(void);
+void PictureLoad(uint16_t picture);
+void PictureShow(void);
+void PictureFree(void);
+void RunDemo(void);
 void PlayGame(void);
 void GameOver(void);
 bool FireEdge(void); /* fire is pressed, and wasn't before */

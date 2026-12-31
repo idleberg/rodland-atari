@@ -38,7 +38,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$5A88` `AllocMem` | near | 25 | 68 | `AllocMem`, frame.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$5ACC` `FreeMem` | near | 25 | 64 | `FreeMem`, frame.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$5B0C` `MemMerge` | same | 8 | 24 | `MemMerge`, frame.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
-| `$5B24` | new | 3 | 8 |  | 04 | 8 | 8 | 8 | 8 | 8 | 8 |  |
+| `$5B24` `MemLargest` | new | 3 | 8 |  | 04 | 8 | 8 | 8 | 8 | 8 | 8 |  |
 | `$5B2C` | new | 18 | 46 |  | 04 | 8 | 8 | 8 | 8 | 8 | 8 |  |
 | `$5B5A` `MemAddRegion` | same | 8 | 22 | `MemAddRegion`, frame.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$5B70` `FreeListsInit` | near | 4 | 12 | `FreeListsInit`, frame.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
@@ -61,7 +61,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$C8D4` `VblKeyCommands` | near | 34 | 108 | `VblKeyCommands`, frame.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 | 2 |
 | `$C940` `QuitGame` | same, 1 constant | 26 | 86 | `QuitGame`, frame.c | 11 |  |  |  | 2707 |  | 2389 | 9 |
 | `$F4DA` `DiskInit` | near | 4 | 16 | `DiskInit`, frame.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
-| `$10222` | same | 1 | 2 |  | 04 |  |  |  |  |  |  | all |
+| `$10222` `MusicCmdNone` | same | 1 | 2 |  | 04 |  |  |  |  |  |  | all |
 
 ## Scheduler
 
@@ -143,7 +143,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$C148` `FrameMirrorGet` | same | 5 | 14 | `FrameMirrorGet`, bank.c | 04 | 252 | 252 | 252 | 252 | 252 | 252 |  |
 | `$C156` `FrameMirror` | near | 32 | 110 | `FrameMirror`, bank.c | 04 | 252 | 252 | 252 | 252 | 252 | 252 |  |
 | `$C1C4` `MirrorPlane` | new | 72 | 214 |  | 04 | 252 | 252 | 252 | 252 | 252 | 252 |  |
-| `$C39A` | near | 29 | 74 | `MirrorPlane`, bank.c | 10 | 3818 | 2913 | 2913 | 2213 | 1499 | 2491 |  |
+| `$C39A` `MirrorPlaneWide` | near | 29 | 74 | `MirrorPlane`, bank.c | 10 | 3818 | 2913 | 2913 | 2213 | 1499 | 2491 |  |
 | `$C3E4` `BankFree` | near | 20 | 68 | `BankFree`, bank.c | 05 | 4133 | 855 | 855 | 855 | 4596 | 929 |  |
 | `$C428` `FrameFree` | same | 19 | 50 | `FrameFree`, bank.c | 05 | 4133 | 855 | 855 | 855 | 4596 | 929 |  |
 | `$CBFC` `FrameInterleave` | new | 55 | 148 |  | 04 | 129 | 129 | 129 | 129 | 129 | 129 |  |
@@ -180,7 +180,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$FAF0` | same | 17 | 42 | in `Unpack`, bank.c | 04 | 99 | 99 | 99 | 99 | 99 | 99 |  |
 | `$FB24` | same | 39 | 92 | in `Unpack`, bank.c | 04 | 99 | 99 | 99 | 99 | 99 | 99 |  |
 | `$FB8E` `PackLookup` | same | 7 | 20 | `PackLookup`, bank.c | 04 | 8 | 8 | 8 | 8 | 8 | 8 |  |
-| `$10224` | near | 2 | 8 | `DiskRead`, bank.c | 04 |  |  |  |  |  |  | all |
+| `$10224` `MusicCmdGreen` | near | 2 | 8 |  | 04 |  |  |  |  |  |  | all |
 
 ## Game flow, menus and high scores
 

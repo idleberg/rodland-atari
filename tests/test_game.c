@@ -48,6 +48,9 @@ static void clear_stacks(uint8_t *memory)
     if (Entry != PROGRAM) {
         memset(memory + VblRegSave, 0, 52);
         memset(memory + MainStack, 0, 0x100);
+        /* and its A7, which is higher in C: the heads of the lists keep that in a load */
+        memset(memory + TaskListVbl + TASK_SP, 0, 4);
+        memset(memory + TaskListFrame + TASK_SP, 0, 4);
     }
     for (uint32_t list = TaskListMain; list <= TaskListFrame; list += TaskListVbl - TaskListMain)
         for (uint32_t t = rd32(list); t && t != list; t = rd32(t)) {
@@ -100,11 +103,11 @@ static void checkpoint_here(void) { op_long(0x4239, 0xFF8802); } /* clr.b $FF880
 static void interrupts(uint16_t sr) { op(0x46FC), op(sr); }      /* move #sr,SR */
 
 /* Memory for the program, as MemInit has it for the game. */
-static void add_heap(void)
+static void add_heap(uint32_t start, uint32_t size)
 {
     call(0x5B70); /* FreeListsInit */
-    set_a(0, HEAP);
-    set_d(0, HEAP_SIZE);
+    set_a(0, start);
+    set_d(0, size);
     call(0x5B5A); /* MemAddRegion */
 }
 
@@ -233,18 +236,19 @@ static void test_SpriteDraw32(void)
 #define TASKS 0x1E000
 #define RESULTS 0x1F000
 
-/* Blocks of all sizes, in and out in any order. */
+/* Blocks of all sizes, in and out in any order, and some of them cleared. */
 static void test_memory(void)
 {
-    static const uint32_t routines[] = {0x5A74, 0x5ACC, 0x5B5A, 0x5B70, 0};
+    static const uint32_t routines[] = {0x5A56, 0x5A74, 0x5ACC, 0x5B24, 0x5B5A, 0x5B70, 0};
+    LastFrame = 8;
     for (int i = 0; i < 100; i++) {
         uint32_t sizes[16] = {0};
         begin();
+        for (uint32_t a = HEAP; a < HEAP + HEAP_SIZE; a += 2)
+            wr16(a, (uint16_t)rnd(0x10000));
         wr16(IntsOffNest, (uint16_t)rnd(2));
-        call(0x5B70);
-        set_a(0, HEAP + rnd(16));
-        set_d(0, HEAP_SIZE - rnd(16));
-        call(0x5B5A);
+        uint32_t start = HEAP + rnd(16);
+        add_heap(start, HEAP_SIZE - rnd(16));
         for (int turn = 0; turn < 60; turn++) {
             uint32_t n = rnd(16), at = RESULTS + 4 * n;
             if (sizes[n]) {
@@ -255,11 +259,15 @@ static void test_memory(void)
             } else {
                 sizes[n] = 1 + rnd(rnd(4) ? 200 : 3000);
                 set_d(0, sizes[n]);
-                call(0x5A74);        /* AllocMemWait */
-                op(0x57C1);          /* seq D1, for who looks at the flags */
-                op_long(0x23C8, at); /* move.l A0,at */
+                call(rnd(2) ? 0x5A74 : 0x5A56); /* AllocMemWait, AllocMemClear */
+                op(0x57C1);                     /* seq D1, for who looks at the flags */
+                op_long(0x23C8, at);            /* move.l A0,at */
                 op_long(0x13C1, RESULTS + 64 + n);
             }
+            call(0x5B24);                    /* MemLargest */
+            op_long(0x23C1, RESULTS + 0x80); /* move.l D1,RESULTS+$80 */
+            if (turn % 10 == 9)
+                checkpoint_here();
         }
         set_a(0, 0);
         set_d(0, 100);
@@ -268,7 +276,9 @@ static void test_memory(void)
         set_d(0, 0);
         call(0x5ACC);
         compare_each("memory", routines);
+        assert(Count == 7);
     }
+    LastFrame = 2;
     begin();
     call(0x59FA);
     compare("MemInit", 0x59FA);
@@ -367,7 +377,7 @@ static void test_the_interrupts(void)
         Code = PROGRAM + 10; /* after begin's */
         wr16(IntsOffNest, 1);
         interrupts(0x2700);
-        add_heap();
+        add_heap(HEAP, HEAP_SIZE);
         call(0x5C1E); /* TaskListsInit */
         for (int t = 0; t < 2; t++) {
             set_a(0, tasks[t]);
@@ -460,10 +470,7 @@ static void test_the_screens(void)
         Code = PROGRAM + 10; /* after begin's */
         wr16(IntsOffNest, 1);
         interrupts(0x2700);
-        call(0x5B70); /* FreeListsInit */
-        set_a(0, 0x30000);
-        set_d(0, 0x2C000);
-        call(0x5B5A); /* MemAddRegion */
+        add_heap(0x30000, 0x2C000);
         call(0x5C1E); /* TaskListsInit */
         call(0xF4DA); /* DiskInit */
         call(0xC648); /* CopperInit */
@@ -510,7 +517,7 @@ static void begin_tasks(void)
     Code = PROGRAM + 10;
     wr16(IntsOffNest, 1);
     interrupts(0x2700);
-    add_heap();
+    add_heap(HEAP, HEAP_SIZE);
     call(0x5C1E); /* TaskListsInit */
 }
 static void spawn(uint32_t in, int prio, uint32_t entry)
@@ -588,7 +595,7 @@ static void test_a_VBL_in_BlitQueueWait(void)
         call(0x5BC4);
         op((uint16_t)(0x6000 | ((loop - Code - 2) & 0xFF))); /* bra */
         Code = PROGRAM + 10;                                 /* after begin's */
-        add_heap();
+        add_heap(HEAP, HEAP_SIZE);
         call(0x5C1E); /* TaskListsInit */
         set_word(RESULTS + 8, 800);
         uint32_t list = i & 1 ? CopperListA : CopperListB;
@@ -763,7 +770,7 @@ static uint32_t write_track(uint32_t at)
 {
     uint32_t start = at;
     for (uint32_t n = 10 + rnd(40); n; n--) {
-        uint32_t what = rnd(rnd(4) ? 0x26 : 0x80);
+        uint32_t what = rnd(rnd(4) ? 0x27 : 0x80);
         if (what < 0x13) {
             wr8(at++, (uint8_t)(rnd(4) ? 0x18 + rnd(0x40) : 0)); /* a note, or a rest */
             wr8(at++, (uint8_t)(1 + rnd(4)));
@@ -784,7 +791,7 @@ static uint32_t write_track(uint32_t at)
    chip is a checkpoint. */
 static void test_the_music(void)
 {
-    static const uint32_t routines[] = {0xFD0A, 0xFFCC, 0x101A6, 0};
+    static const uint32_t routines[] = {0xFD0A, 0xFFCC, 0x101A6, 0x10222, 0x10224, 0};
     for (int i = 0; i < 8; i++) {
         begin();
         for (uint32_t t = 0; i % 2 && t < 40; t++)
@@ -867,7 +874,7 @@ static void test_the_start(void)
         wr32(a, rnd(0x80000));
     wr16(IntsOffNest, 1);
     interrupts(0x2700);
-    add_heap();
+    add_heap(HEAP, HEAP_SIZE);
     call(0x5C1E); /* TaskListsInit */
     call(0x6906); /* TileMasksBuild */
     set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
@@ -891,6 +898,160 @@ static void test_the_start(void)
         op_long(0x23CC, RESULTS + 8); /* move.l A4,RESULTS+8 */
     }
     compare_each("the start", routines);
+}
+
+/* A load that's over at once. */
+static int64_t no_wait(void) { return Clock; }
+
+static void store_d(uint32_t regs, uint32_t at) /* movem.l regs,at: bit 0 is D0 */
+{
+    op_long(0x48F9, regs << 16 | at >> 16);
+    op((uint16_t)at);
+}
+
+/* Every pack on the disk but the main program, from there to memory, and then what isn't one. */
+#define PACK_COUNT 45
+static void test_the_packs(void)
+{
+    static const uint32_t routines[] = {0xF4EA, 0xF4FE, 0xFA22, 0xFB8E, 0};
+    LoadEndHook = no_wait;
+    for (uint32_t pack = 0; pack < PACK_COUNT; pack++) {
+        begin();
+        for (uint32_t a = HEAP; a < HEAP + HEAP_SIZE; a += 2)
+            wr16(a, (uint16_t)rnd(0x10000));
+        interrupts(
+            0x2700); /* a VBL between two instructions that share a cycle would take one more */
+        set_d(1, 0), set_d(2, 0), set_d(0, pack);
+        call(0xFB8E); /* PackLookup */
+        store_d(7, RESULTS);
+        set_a(0, HEAP), set_d(3, 0);
+        call(0xF4EA); /* DiskReadRetry */
+        store_d(1, RESULTS + 12);
+        checkpoint_here();
+        for (uint32_t i = 0; i < 2; i++) {
+            set_a(0, HEAP + 0x100 * i); /* at $100 there's none any more */
+            call(0xFA22);               /* Unpack */
+            store_d(1, RESULTS + 16 + 4 * i);
+            call(0xF4FE); /* DiskMotorOff, which only does it once */
+            checkpoint_here();
+        }
+        if (pack % 16 == 1)
+            compare_each("the packs", routines);
+        else
+            compare("the packs", EVERYTHING);
+        uint32_t more = rd32(RESULTS + 16) - rd32(RESULTS); /* the table leaves out up to 2 bytes */
+        assert(Count == 4 && (more == 0 || more == 2) && !rd32(RESULTS + 20));
+    }
+    LoadEndHook = NULL;
+}
+
+/* These two need most of the memory, and what they find goes after it. */
+#define BIG_HEAP 0x18000
+#define FOUND 0x5F000
+
+/* A frame of more than two words in a row, in a bank that's loaded. */
+static bool has_a_wide_mirror(void)
+{
+    for (uint32_t bank = 0; bank < 32; bank++)
+        for (uint32_t n = 0, at = rd32(BankPtrs + 4 * bank); at && n < 32; n++) {
+            uint32_t frame = rd32(at + 4 * n);
+            if (frame && rd16(frame + F_WORDS) > 2 && rd32(frame + F_MIRROR) != frame)
+                return true;
+        }
+    return false;
+}
+
+/* Banks come and go, and their frames are looked up and mirrored, as they are and as BankMirror
+   does it. Bank $17 is always the first one: it has wide frames, and BankLoadPending mirrors them.
+   With those, the small heap has less than 64 KB left, so all banks go in the next turn. It has
+   room for all of the others together. */
+static void test_the_banks(void)
+{
+    static const uint32_t routines[] = {0x5B24, 0xBF16, 0xBF38, 0xBF76, 0xBFBC, 0xC12C,
+                                        0xC148, 0xCBFC, 0xF4EA, 0xFA22, 0xFB8E, 0};
+    LoadEndHook = no_wait;
+    for (int i = 0; i < 4; i++) {
+        begin();
+        wr16(IntsOffNest, 1); /* no VBL gets in */
+        interrupts(0x2700);
+        add_heap(BIG_HEAP, i % 2 ? 0x20000 : 0x40000);
+        for (int turn = 0; turn < 4; turn++) {
+            uint32_t found = FOUND + 0x40 * (uint32_t)turn;
+            if (i % 2 && turn == 1)
+                set_word(BankRefs + 2 * 0x17, 0);
+            for (uint32_t n = 0; n < 2; n++) {
+                uint32_t bank = turn || n ? ONE_OF(0, 1, 4, 0xF, 0x11, 0x14, 0x1A) : 0x17;
+                set_d(0, bank);
+                call(0xBF38); /* BankRef */
+                if (turn && rnd(2))
+                    set_word(BankRefs + 2 * bank, 0);
+            }
+            call(0xBF76); /* BankFreeUnused */
+            checkpoint_here();
+            call(0xBFBC);           /* BankLoadPending */
+            op_long(0x23CB, found); /* move.l A3,found, and A4 */
+            op_long(0x23CC, found + 4);
+            checkpoint_here();
+            for (uint32_t n = 0; n < 6; n++) {
+                set_d(0, rnd(0x10000));
+                call(0xBF16); /* BankFrame */
+                op(0x57F9);   /* seq found+8+n */
+                op((found + 8 + n) >> 16), op((uint16_t)(found + 8 + n));
+                op(0x670C);                          /* beq over the next two */
+                call(0xC148);                        /* FrameMirrorGet */
+                op_long(0x23C8, found + 16 + 4 * n); /* move.l A0,found+16+4n */
+            }
+            set_d(0, rnd(32));
+            call(0xC12C); /* BankMirror */
+            checkpoint_here();
+        }
+        compare_each("the banks", routines);
+        assert(Count == 13);
+        if (i % 2) /* the border shows it */
+            assert(Io[IO_PALETTE] == 0x0F && Io[IO_PALETTE + 1] == 0x0F);
+        else
+            assert(has_a_wide_mirror());
+    }
+    LoadEndHook = NULL;
+}
+
+/* A player who joins in the load of that number. */
+#define LOADS (FOUND + 4)
+static uint32_t JoinsIn, Joins;
+static int64_t someone_joins(void)
+{
+    wr32(LOADS, rd32(LOADS) + 1);
+    if (rd32(LOADS) == JoinsIn)
+        wr8(Joins, 0xFF);
+    return Clock;
+}
+
+/* The high scores, from the disk or after Del, and then Attract with somebody who is there already,
+   or who joins in the load of bank 2 or in the title picture's. */
+static void test_the_first_loads(void)
+{
+    static const uint32_t routines[] = {0x4FAE, 0x5122, 0xDA6C, 0xE522, 0};
+    LoadEndHook = someone_joins;
+    for (int i = 0; i < 6; i++) {
+        begin();
+        wr16(IntsOffNest, 1); /* no VBL gets in */
+        interrupts(0x2700);
+        add_heap(BIG_HEAP, 0x40000);
+        for (uint32_t a = 0; a < SECTOR_SIZE; a++)
+            disk[HISCORE_SECTOR * SECTOR_SIZE + a] = (uint8_t)rnd(256);
+        set_byte(HiScoreReset, i % 2 ? 0xFF : 0);
+        call(0xDA6C); /* HiScoreInit, with one load or save */
+        checkpoint_here();
+        JoinsIn = 1 + (uint32_t)i / 2;
+        Joins = rnd(2) ? Player1 : Player2;
+        call(0x5122);           /* AnyPlayerActive */
+        op_long(0x56F9, FOUND); /* sne FOUND */
+        call(0x4FAE);           /* Attract */
+        checkpoint_here();
+        compare_each("the first loads", routines);
+        assert(Count == 3 && rd32(LOADS) == (i < 2 ? 1 : 4));
+    }
+    LoadEndHook = NULL;
 }
 
 /* The first load is a checkpoint, and doesn't end. */
@@ -962,7 +1123,7 @@ static void test_the_scheduler(void)
         wr32(FrameCount, 0xFFFE);
         wr16(IntsOffNest, 1);
         interrupts(0x2700);
-        add_heap();
+        add_heap(HEAP, HEAP_SIZE);
         call(0x5C1E); /* TaskListsInit */
         for (int t = 0; t < 12; t++) {
             set_a(0, entries[rnd(5)]);
@@ -1004,7 +1165,7 @@ static void test_a_spawn_can_be_left_to_the_original(void)
         Code = PROGRAM + 10;     /* after begin's */
         wr16(IntsOffNest, 1);
         interrupts(0x2700);
-        add_heap();
+        add_heap(HEAP, HEAP_SIZE);
         call(0x5C1E); /* TaskListsInit */
         set_a(0, TASKS);
         set_d(0, 0);
@@ -1034,7 +1195,7 @@ static void compare_task(const char *name, uint32_t entry, uint16_t frame, bool 
     wr32(FrameCount, frame);
     wr16(IntsOffNest, 1); /* no VBL gets in */
     interrupts(0x2700);
-    add_heap();
+    add_heap(HEAP, HEAP_SIZE);
     call(0x5C1E); /* TaskListsInit */
     set_a(5, PARENT);
     set_a(0, entry);
@@ -1115,6 +1276,9 @@ int main(void)
     test_the_music();
     test_a_voice();
     test_the_start();
+    test_the_packs();
+    test_the_banks();
+    test_the_first_loads();
     test_from_the_entry_point();
     test_the_scheduler();
     test_the_interrupts();

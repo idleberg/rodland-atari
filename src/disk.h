@@ -16,6 +16,11 @@ extern uint8_t disk[DISK_SIZE];
 #define PACKS_START 0x1400u
 #define PACKS_END 0x5AE2Fu
 
+/* "RNC\1", unpacked size, packed size; all big-endian. Despite the magic this
+   is not ProPack's Huffman method 1, and there are no CRCs. */
+#define PACK_HEADER_SIZE 12
+#define PACK_MAGIC 0x524E4301u
+
 /* Reads a disk image, the bytes of a .stx file, into disk, and builds the entry image from it in
    ram. False if it isn't Rod-Land's or is damaged: the reason is in err, ram is as it was, and
    disk has what could be read. A sector that the port doesn't need may be missing or have an

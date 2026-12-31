@@ -1,6 +1,6 @@
 # CPU time is a cycle model, synced to the trace in parity
 
-The port has one clock, in CPU cycles. Code still on Musashi is timed by Musashi. Translated code adds a charge at the top of each basic block, with counts that a tool in the build makes from the disassembly. When a charge crosses the end of a frame, the VBL handler runs at the start of the next one, on top of the C. This is the arcade port's model (its ADR 0008). A block that takes longer than a line of the picture, 512 cycles, gets more than one charge, because a palette split has to come at its line.
+The port has one clock, in CPU cycles. Code still on Musashi is timed by Musashi. Translated code adds a charge at the top of each basic block, with counts that a tool in the build makes from the disassembly. When a charge crosses the end of a frame, the VBL handler runs at the start of the next one, on top of the C. This is the arcade port's model (its ADR 0008). A block that takes longer than a line of the picture, 512 cycles, gets more than one charge, because a palette split has to come at its line. A charge can also be nothing: a branch that isn't taken is counted as taken, so the next block gives 4 cycles back, and that can be all it has. The reference's VBL can still come there.
 
 CPU time matters more here than in the other 68000 ports. The CPU draws the sprites, so a busy picture takes longer than a frame, and then the VBL handler runs catch-up ticks with drawing off. How many depends on time alone, and they change the game's state.
 

@@ -53,6 +53,7 @@
 #define NOT_YET -1
 #define NOWHERE INT64_MAX
 #define WAIT_STEP 16 /* the clock's step while DiskIo waits */
+#define NO_BLOCK -1  /* cycles, for an instruction of the original's */
 
 hybrid_sync Sync;
 hybrid_load Load;
@@ -546,12 +547,13 @@ static int into_block(uint32_t pc, int cycles, uint32_t there)
 }
 
 /* How many cycles it is from here to where the reference has event e, or -1 if it isn't here: 0 for
-   the original, and up to so many cycles if C is about to start a block of them. C's own stack and
+   the original, with NO_BLOCK, and up to so many cycles if C is about to start a block of them.
+   That can be 0 too, for one instruction after a branch that isn't taken. C's own stack and
    registers don't tell anything. */
 static int cycles_to(const hybrid_event *e, uint32_t pc, int cycles)
 {
-    bool c = cycles && Coroutines[Current].c_stack;
-    int into = cycles ? into_block(pc, cycles, e->pc) : pc == e->pc ? 0 : -1;
+    bool block = cycles != NO_BLOCK, c = block && Coroutines[Current].c_stack;
+    int into = block ? into_block(pc, cycles, e->pc) : pc == e->pc ? 0 : -1;
     if (into < 0 || (reg(M68K_REG_SR) >> 8 & 7) >= (e->what == EVENT_VBL ? 4u : 6u))
         return -1;
     uint32_t sp = reg(M68K_REG_A7), stack = sched_c_stack(sp);
@@ -637,7 +639,7 @@ static void look(const hybrid_event *e, uint32_t pc, int cycles)
     int64_t off = Clock + IRQ_ENTRY - e->cycle;
     if (off >= Nearest && OwnThere != NOT_YET)
         sched_outside(stop_looking);
-    if (off < Nearest && off + cycles > -Nearest) {
+    if (off < Nearest && off + cycles >= -Nearest) {
         int into = cycles_to(e, pc, cycles);
         if (into >= 0 && llabs(off + into) < Nearest) {
             VblThere = Clock + into;
@@ -722,7 +724,7 @@ static int sync(uint32_t pc, int cycles, bool waiting)
             look(e, pc, cycles);
             return 0;
         }
-        if (VblThere == NOWHERE ? off < window : Clock + (cycles ? cycles - 1 : 0) < VblThere)
+        if (VblThere == NOWHERE ? off < window : Clock + (cycles > 0 ? cycles - 1 : 0) < VblThere)
             return 0;
         if (VblThere == NOWHERE) {
             Misplaced[EVENT_VBL]++;
@@ -839,7 +841,7 @@ static void step(void)
 {
     uint32_t pc = reg(M68K_REG_PC), sp = reg(M68K_REG_A7);
     bool waiting = Load.on && in_disk_io(pc);
-    arrive(pc, 0, waiting);
+    arrive(pc, NO_BLOCK, waiting);
     if (waiting && Load.on)
         select_drive();
     if (deliverable()) {
@@ -895,7 +897,8 @@ static void run_original(void)
 
 void charge(uint32_t block, int cycles)
 {
-    uint32_t sp = reg(M68K_REG_A7), a3 = reg(M68K_REG_A3), a4 = reg(M68K_REG_A4);
+    uint32_t sp = reg(M68K_REG_A7), a3 = reg(M68K_REG_A3), a4 = reg(M68K_REG_A4),
+             a6 = reg(M68K_REG_A6);
     if (block == LeftOut)
         stop("C doesn't leave $%06X to the original, as it should (ORIGINAL)", (unsigned)block);
     if (!CodeOf[block / 2]) /* and comes has to know that it's in C */
@@ -908,8 +911,10 @@ void charge(uint32_t block, int cycles)
         cycles -= arrive(reg(M68K_REG_PC), cycles, false);
     }
     set_reg(M68K_REG_A7, sp);
-    if (Coroutines[Current].c_stack) /* the reference has what the original does with them here */
+    if (Coroutines[Current].c_stack) { /* the reference has what the original does with them here */
         set_reg(M68K_REG_A3, a3), set_reg(M68K_REG_A4, a4);
+        set_reg(M68K_REG_A6, a6); /* Unpack has something else than Vars there */
+    }
     Clock += cycles;
     Charged = cycles;
 }

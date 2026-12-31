@@ -6,11 +6,6 @@
 #include "mem.h"
 #include "sha256.h"
 
-/* "RNC\1", unpacked size, packed size; all big-endian. Despite the magic this
-   is not ProPack's Huffman method 1, and there are no CRCs. */
-#define PACK_HEADER_SIZE 12
-#define PACK_MAGIC 0x524E4301u
-
 /* Translation of the bootblock unpacker at $16C. The stream is read backwards
    from the end of the packed data, and the output is written backwards from
    the end of the unpacked data. Bits come MSB-first from a byte buffer whose
