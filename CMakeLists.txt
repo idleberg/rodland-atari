@@ -129,7 +129,8 @@ FetchContent_Declare(minicoro
 FetchContent_MakeAvailable(minicoro)
 
 # The hybrid dev build (ADR 0005), with the translated game, and the parity runner. Never shipped.
-add_library(hybrid STATIC src/hybrid.c src/timing.c src/traps.c src/sched.c src/hud.c src/gfx.c src/object.c)
+add_library(hybrid STATIC src/hybrid.c src/timing.c src/traps.c src/sched.c src/core.c
+  src/frame.c src/flow.c src/level.c src/object.c src/hud.c src/gfx.c src/music.c)
 target_include_directories(hybrid PUBLIC src)
 target_include_directories(hybrid SYSTEM PRIVATE ${minicoro_SOURCE_DIR})
 target_link_libraries(hybrid PUBLIC disk musashi video)
@@ -228,6 +229,11 @@ foreach(name all SpriteDraw32)
     COMMAND parity --original ${name} tests/fixtures/attract.log work/ref/attract
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endforeach()
+# With one of them turned back, the C frontier is the frame before it first runs. FreeMem has MemMerge
+# in its trap.
+add_test(NAME parity_frontier
+  COMMAND parity --original MemMerge tests/fixtures/attract.log work/ref/attract
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 # With one of the game's inputs changed, from right to left, parity fails a frame later.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/fixtures/one-player.log)
 file(READ tests/fixtures/one-player.log changed)
@@ -240,10 +246,12 @@ add_test(NAME parity_no_sync
   COMMAND parity --no-sync tests/fixtures/one-player.log work/ref/one-player
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(hybrid_data game_data shell_data parity parity_poke parity_one-player parity_two-player parity_extra
-  parity_input parity_original_all parity_original_SpriteDraw32 parity_no_sync PROPERTIES SKIP_RETURN_CODE 77)
+  parity_input parity_original_all parity_original_SpriteDraw32 parity_frontier parity_no_sync PROPERTIES SKIP_RETURN_CODE 77)
 set_tests_properties(parity_input PROPERTIES
   PASS_REGULAR_EXPRESSION "frame 2751: \\$0124DD, JoyPort1\\+\\$1 differs")
 set_tests_properties(parity_no_sync PROPERTIES
   PASS_REGULAR_EXPRESSION "every frame has the reference's ticks")
+set_tests_properties(parity_frontier PROPERTIES
+  PASS_REGULAR_EXPRESSION "C frontier is frame 0, and then Musashi ran \\$005ACC, FreeMem\\+\\$0")
 set_tests_properties(parity_poke PROPERTIES
   PASS_REGULAR_EXPRESSION "frame 135: \\$0031C4, BonusPaths\\+\\$0 differs")

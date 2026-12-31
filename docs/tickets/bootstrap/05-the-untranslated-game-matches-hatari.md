@@ -57,6 +57,8 @@ Status: done
 - **`$13842`–`$13859`**, the registers that `TimerBInt` saves. The trace doesn't have Timer B, so it lands where the port's clock has it.
 - **`$13882`–`$13891`**, the same for `KeyboardInt`. The trace has only its PC and stack pointer, and in a loop, another turn looks the same.
 - **During a load only:** the buffer it reads into, `$43E` (set while `DiskIo` works) and `$FA1A` (the track that the head is on).
+- **The `A7` that a task has saved, while it runs** (`+$E` in its block). `Yield` writes it again before anything reads it. If the last one was in C, it's a bit higher than the original's. That started with `ScreenClear` in C (milestone 1, ticket 02), because it waits and then returns to the original.
+- **With `--original` only:** the `A7` in the heads of the VBL's list and the frame's, which is where the VBL interrupted something. C always calls what's left out, and where the original jumps to it instead, that's 4 bytes lower.
 
 Two things aren't masked but copied from the reference: `$0`–`$7`, because the game reads the system ROM's long there, and D0–A6 at frame 1, which the disk's loader left.
 

@@ -6,37 +6,92 @@
    A0 or in the Z flag is what it returns. */
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
+#include "hw.h"
 #include "mem.h"
 
 /* --- Memory, named as in re/symbols.txt, or as in the Amiga port where it's part of something ---
  */
 
 #define Vars 0x12470u
+#define JoyDirTable 0xC518u /* the directions of a joystick's reply as the game has them */
+#define KeyMatrix 0x124CAu  /* a bit for each key that's down */
+#define JoyPort1 0x124DCu   /* words: the second byte has the directions, and fire in bit 7 */
+#define JoyPort0 0x124DEu
+#define LastKeyCode 0x124E0u
+#define FreeList 0x124EAu
+/* The three screens, a record each: where it is, the end of its queue of blits, its block and that
+   one's size, and the queue. A and B are shown in turns, and what doesn't move is in Screen. */
+#define CopperListA 0x124F2u
+#define CopperListB 0x1275Cu
+#define Screen 0x129C6u
+#define CopperListOther 0x12E9Au /* which one of them it is that's drawn */
+#define CopperList 0x12E9Eu      /* and shown */
+#define BlitSource 0x12EA2u      /* and drawn from */
 #define TaskListMain 0x12EAAu
 #define TaskListVbl 0x12FC0u
 #define TaskListFrame 0x130D6u
 #define TaskCount 0x131ECu
+#define PictureCount 0x131EEu
 #define FrameCount 0x131F2u
+#define VblCount 0x131F6u
 #define ObjectEpoch 0x131F8u /* goes up to end every object that watches it */
 #define EnemyEpoch 0x131FEu
 #define LevelCount 0x13200u
 #define IntsOffNest 0x13202u
+#define VblRegSave 0x13204u
+#define VblRegSaveNested 0x13244u /* for a VBL while the last one's ticks still run */
+#define FrameSkip 0x13284u        /* a catch-up tick, so nothing is drawn */
+#define DiskTrackBuf 0x1334Eu
 #define Player1 0x1358Cu
 #define Player2 0x135DCu
 #define HurryOn 0x13670u     /* enemies are in a hurry (TaskHurry) */
 #define HurryPaused 0x13671u /* the time to that isn't counted */
 #define FontAlt 0x13673u     /* text is in the second font */
-#define TextCol 0x136A8u     /* bit 0: TextNumber starts with a space */
+#define CheatOn 0x13674u     /* Space skips the level */
+#define CheatHelps 0x13675u  /* how often Help was pressed in a pause. 5 set CheatOn */
+#define Paused 0x13677u
+#define PrintDelay 0x13696u /* frames from one letter to the next */
+#define PrintBack 0x13698u  /* where a letter goes: Screen's picture, B's and A's */
+#define PrintPlanesB 0x1369Cu
+#define PrintPlanesA 0x136A0u
+#define PrintColours 0x136A4u
+#define TextCol 0x136A8u /* bit 0: TextNumber starts with a space */
 #define TextRow 0x136AAu
+#define TextScreen 0x136ACu
 #define TextColours 0x136B0u
+#define HUD_COLOURS 0xD87Cu     /* for that */
+#define TileMasks 0x136EEu      /* a block of a mask for each tile */
+#define FadeTint 0x136F2u       /* $100: all white */
+#define FadeDark 0x136F4u       /* $100: all black */
+#define PaletteCurrent 0x136F6u /* the last one of PaletteSet */
 #define DemoMode 0x13706u
-#define MainStack 0x1371Eu       /* MainLoop's own, $100 bytes */
+#define AbortOnFire 0x13709u
+#define InGame 0x1370Au
+#define LevelOver 0x1370Du
+#define GameQuit 0x1370Eu
+#define JoinBlocked 0x13710u
+#define ScreenCleared 0x13712u
+#define MainStack 0x1371Eu /* MainLoop's own, $100 bytes */
+#define FramesPerPicture 0x1381Eu
+#define JoyPort0Reply 0x13820u /* what the joystick itself says, without the keys */
+#define PaletteNext 0x13822u
+#define KeyboardRegSave 0x13882u
+#define PaletteSplits 0x138C2u    /* the table of the colours that change on the way down, or 0 */
+#define PaletteSplitNext 0x138C6u /* where TimerBInt is in that */
+#define PaletteSplitsLeft 0x138CAu
+#define KeyboardIntNext 0x138CCu /* where the next byte goes on, or 0 */
+#define TicksRun 0x138D0u        /* up to this FrameCount */
 #define SpriteMaskFirst 0x138D2u /* of a row's first word, and of its last */
 #define SpriteMaskLast 0x138D4u
 #define SpriteLeft 0x138D6u
+#define VblRunning 0x138DEu
 #define HudOn 0x138DFu
+#define AudioChannels 0x138E4u /* three records of 14 bytes */
+#define PsgMixer 0x1390Eu
+#define MusicOff 0x13C24u
 
 /* A task's block, $116 bytes or more. The head of a list is one too. */
 #define TASK_NEXT 0x0
@@ -54,10 +109,20 @@
 #define OBJ_FRAME 0x146 /* a word: the bank, then the frame */
 
 /* A player's record. */
+#define P_SMASH 0x1 /* set for a frame when a smash lands */
 #define P_BANK 0x4
+#define P_LADDER_FRAME 0x9 /* the frame that its ladders have */
 #define P_RECORDING 0xC
+#define P_START_FLAGS 0xF /* its object's OBJ_FLAGS at a life's start */
+#define P_START_X 0x10
+#define P_JOY 0x16 /* where its joystick is: JoyPort0 or JoyPort1 */
 #define P_SCORE 0x28
+#define P_HISCORE 0x2C
 #define P_HUD_ROW 0x36
+#define P_LIFE_COLOURS 0x38
+#define P_LIFE_CHAR 0x3C
+#define P_NAME 0x40    /* the text for it */
+#define P_STREAMS 0x46 /* its demos, $100 bytes each */
 
 /* --- What the host does (hybrid.c) --- */
 
@@ -81,13 +146,49 @@ void cpu_set_a4(uint32_t v);
 void cpu_push_a0_a4(void);
 void cpu_pull_a0_a4(void);
 
-/* Runs the task that starts at an address of the original, in C if it's translated. It never comes
-   back: tasks end with TaskExit. */
-void run_task(uint32_t entry);
+/* Goes on at an address of the original, in C if a task or MainLoop is translated there. It never
+   comes back: tasks end with TaskExit. */
+void go_on(uint32_t at);
 /* A task is ending, and nothing uses its stack any more. */
 void task_ends(uint32_t task);
 /* Stops the program for good, with the reason. */
 void stop(const char *format, ...);
+
+/* The hardware's registers (hw.h). An access comes after the charge of its block, and counts from
+   where that starts. So where the time matters, with the keyboard controller and the sound chip,
+   the original's instruction starts a charge of its own. */
+uint8_t hw_rd8(uint32_t a);
+void hw_wr8(uint32_t a, uint8_t v);
+static inline void hw_wr16(uint32_t a, uint16_t v)
+{
+    hw_wr8(a, (uint8_t)(v >> 8));
+    hw_wr8(a + 1, (uint8_t)v);
+}
+void hw_set(uint32_t a, uint8_t bits); /* bset, and bclr: */
+void hw_clear(uint32_t a, uint8_t bits);
+/* movep.w to the sound chip: selects one of its registers, and writes it. */
+void psg_write(uint8_t reg, uint8_t v);
+
+/* What an interrupt found in the original's registers, as movem.l saves it: bit 0 of regs is D0,
+   and bit 14 is A6. They're all as they were when a handler in C returns. */
+void cpu_store(uint32_t a, uint16_t regs);
+
+/* A routine that C calls starts with this, because parity --original can leave it to the original
+   all the same. It has the routine's address, and each register that a parameter is in with its
+   value. If it's true, the original has run, and its result is in cpu_reg. */
+#define ORIGINAL(...)                                                                              \
+    original((const uint32_t[]){__VA_ARGS__}, sizeof (uint32_t[]){__VA_ARGS__} / sizeof(uint32_t))
+bool original(const uint32_t *call, size_t n);
+enum { D0, D1, D2, D3, D4, D5, D6, D7, A0, A1, A2, A3, A4, A5, A6, SR };
+uint32_t cpu_reg(int r);
+
+/* For what keeps the original's stack. */
+static inline void cpu_push(uint32_t v)
+{
+    cpu_set_sp(cpu_sp() - 4);
+    wr32(cpu_sp(), v);
+}
+static inline void cpu_drop(uint32_t bytes) { cpu_set_sp(cpu_sp() + bytes); }
 
 /* The original's critical sections. IntsOff is within a block, and at is the address of the subq.w
    that IntsOn starts with. */
@@ -106,6 +207,28 @@ static inline void IntsOn(uint32_t at)
     }
 }
 
+/* --- core.c --- */
+
+void MemInit(void);
+void FreeListsInit(void);
+void MemAddRegion(uint32_t start, uint32_t size);
+uint32_t AllocMemWait(uint32_t size); /* never 0 */
+void FreeMem(uint32_t block, uint32_t size);
+
+/* --- frame.c --- */
+
+void MainInit(void);
+void MainLoop(void);
+void DiskInit(void);
+void KeyboardInt(void);
+void KeyboardInit(void);
+void KeyboardSend(uint8_t byte);
+void ReadJoysticks(void);
+void VblHandler(void);
+void InstallVblHandler(void);
+void VblKeyCommands(void);
+void VblPalette(void);
+
 /* --- sched.c --- */
 
 #define CurrentTask cpu_task() /* its block, or a list's head while the scheduler is at work */
@@ -122,12 +245,33 @@ void TaskExit(void); /* doesn't return */
 uint32_t SpawnTaskMain(int16_t prio, uint16_t size, uint32_t entry);
 uint32_t SpawnTaskVbl(int16_t prio, uint16_t size, uint32_t entry);
 uint32_t SpawnTaskFrame(int16_t prio, uint16_t size, uint32_t entry);
+uint32_t SpawnTaskVblRetry(int16_t prio, uint16_t size, uint32_t entry);
 
 /* --- The other translated routines --- */
 
 void TaskHurry(void);               /* object.c */
 void TaskLoading(void);             /* object.c */
 void HudDrawScore(uint32_t player); /* hud.c */
+/* flow.c */
+void TaskGameFlow(void);
+void TitleScreen(void);
+void PlayersInit(void);
+
+void TileMasksBuild(void);          /* level.c */
+void AudioInit(void);               /* music.c */
+void ChannelStop(uint32_t channel); /* music.c */
+
+/* gfx.c */
+void CopperInit(void);
+void ScreenInit(uint32_t list, uint32_t size);
+void QueueInit(uint32_t list);
+void ScreenClear(void);   /* waits until the pictures that are shown are clear, too */
+void BlitQueueWait(void); /* waits until all of the blits are done */
+void PaletteSet(uint32_t palette);
+uint16_t ColorTint(uint16_t colour);  /* by FadeTint */
+uint16_t ColorScale(uint16_t colour); /* by FadeDark */
+void TextInit(void);
+void TextToLists(void); /* PrintString's letters go where the screens are now */
 /* gfx.c: SpriteDraw's end for a frame that's two words wide. spare is how many pixels of those it
    doesn't use, and at is where it goes in the picture of list, before it's cut at the left. */
 void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
@@ -139,13 +283,23 @@ extern uint32_t LeftA3, LeftA4;
 
 /* --- Still the original's (traps.c) --- */
 
-uint32_t AllocMemWait(uint32_t size);
-void FreeMemOnNext(uint32_t addr, uint32_t size); /* for TaskExit */
+void VblKeyEnd(uint32_t at, uint16_t key);        /* one of VblKeyCommands' */
+void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
 void ObjectWatch(uint32_t word);
 bool ObjectExpired(void); /* the word that it watches has changed */
 void ObjectAnim(uint32_t anim, uint16_t ticks);
 bool ObjectStep(void); /* a frame. True once it has expired */
 void ObjectExit(void); /* doesn't return */
+void BlitQueueAdd(uint16_t size, uint16_t skip, uint16_t at); /* copies from BlitSource */
+void FadeIn(void);                                            /* and waits until it's over */
+void BankRef(uint16_t bank);
+void BankFreeUnused(void);
+void BankLoadPending(void);
+void HiScoreInit(void);
+void Attract(void);
+void PlayGame(void);
+void GameOver(void);
+void PrintString(uint32_t text); /* at PrintDelay, in PrintColours */
 void TextNumber(uint32_t value, uint16_t digits);
 void TextPrint(uint32_t text);
 

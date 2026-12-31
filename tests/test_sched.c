@@ -219,6 +219,65 @@ static void c_routine(uint32_t *r)
     write_letter('c');
 }
 
+/* One that C calls, and the other way around if it's left out. */
+#define C_DOUBLES 0x8E00u
+#define C_CALLS 0x8F00u
+static uint16_t c_doubles(uint16_t n)
+{
+    if (ORIGINAL(C_DOUBLES, D0, n))
+        return (uint16_t)cpu_reg(D1);
+    charge(C_DOUBLES, 24);
+    wr32(SIGNAL, 1);
+    return (uint16_t)(2 * n);
+}
+static void c_calls(void)
+{
+    charge(C_CALLS, 20);
+    wr32(TURNS, c_doubles(21));
+    charge(C_CALLS + 4, 16);
+}
+static void doubles(uint32_t *r) { r[D1] = c_doubles((uint16_t)r[D0]); }
+
+/* MainInit and MainLoop in C, with a task that spawns one on Musashi in its third frame. */
+#define C_MAIN 0x8B00u
+#define C_LATE 0x8C00u
+#define M_LATE 0x9200u
+static void c_late(void)
+{
+    charge(C_LATE, 8);
+    WaitTicks(2);
+    SpawnTaskMain(5, 0x116, M_LATE);
+    for (;;)
+        WaitFrame();
+}
+static void c_main(void)
+{
+    charge(C_MAIN, 8);
+    TaskListsInit();
+    SpawnTaskMain(0, 0x116, C_LATE);
+    wr16(IntsOffNest, 0);
+    cpu_mask(3);
+    for (;;) {
+        charge(C_MAIN + 2, 20);
+        cpu_push(C_MAIN + 6);
+        RunTaskListMain();
+        cpu_drop(4);
+    }
+}
+
+/* A VBL handler in C. It changes registers, as the original's does before it takes them back. */
+#define C_VBL 0x8D00u
+#define SAVED 0x7020
+static void c_vbl(void)
+{
+    charge(C_VBL, 40);
+    cpu_store(SAVED, 0x0107);
+    cpu_set_d0(0xDDDDDDDD);
+    cpu_set_a0(0xAAAAAAAA);
+    cpu_set_a4(0xAAAAAAAA);
+    wr32(FrameCount, rd32(FrameCount) + 1);
+}
+
 static void wait_ticks(uint32_t *r) { WaitTicks((int16_t)r[0]); }
 static void spawn_main(uint32_t *r) { SpawnTaskMain((int16_t)r[0], (uint16_t)r[1], r[8]); }
 static void spawn_vbl(uint32_t *r) { SpawnTaskVbl((int16_t)r[0], (uint16_t)r[1], r[8]); }
@@ -244,6 +303,11 @@ const trap Traps[] = {
     {C_WORKS, C_WORKS + 0x100, TRAP_TASK, c_works, NULL},
     {C_COUNTS, C_COUNTS + 0x100, TRAP_TASK, c_counts, NULL},
     {C_ROUTINE, C_ROUTINE + 0x100, TRAP_ROUTINE, NULL, c_routine},
+    {C_DOUBLES, C_DOUBLES + 0x100, TRAP_ROUTINE, NULL, doubles},
+    {C_CALLS, C_CALLS + 0x100, TRAP_ROUTINE, c_calls, NULL},
+    {C_MAIN, C_MAIN + 0x100, TRAP_TASK, c_main, NULL},
+    {C_LATE, C_LATE + 0x100, TRAP_TASK, c_late, NULL},
+    {C_VBL, C_VBL + 0x100, TRAP_INTERRUPT, c_vbl, NULL},
 };
 const int TrapCount = sizeof Traps / sizeof *Traps;
 
@@ -574,6 +638,60 @@ static void test_a_routine_can_be_left_to_the_original(void)
     }
 }
 
+/* The interrupt is over as the 68000 has it: every register, the flags and the stack. */
+static void test_a_handler_in_c_gives_everything_back(void)
+{
+    clear();
+    wr32(0x70, C_VBL);
+    CODE(ENTRY_POINT, 0x4FF9, LONG(0x70000), 0x203C, LONG(0x12345678), /* move.l #$12345678,D0 */
+         0x223C, LONG(1), 0x243C, LONG(2), 0x207C, LONG(0x8888),       /* D1, D2, A0 */
+         0x287C, LONG(0xCCCC), 0x2A7C, LONG(0x5555),                   /* A4, A5 */
+         0x46FC, 0x2315, 0x60FE);                                      /* X, Z and C are set */
+    host_init();
+    assert(run(3));
+    assert(rd32(FrameCount) == 2 && rd32(SAVED) == 0x12345678 && rd32(SAVED + 4) == 1);
+    assert(rd32(SAVED + 8) == 2 && rd32(SAVED + 12) == 0x8888);
+    assert(m68k_get_reg(NULL, M68K_REG_D0) == 0x12345678);
+    assert(m68k_get_reg(NULL, M68K_REG_A0) == 0x8888 && m68k_get_reg(NULL, M68K_REG_A4) == 0xCCCC);
+    assert(m68k_get_reg(NULL, M68K_REG_A5) == 0x5555);
+    assert(m68k_get_reg(NULL, M68K_REG_A7) == 0x6FFFA && rd16(0x6FFFA) == 0x2315); /* the third's */
+}
+
+/* A program that starts in C stays there, with its interrupts, until a task on Musashi runs. */
+static void test_the_c_frontier_is_the_frame_before_musashi_first_runs(void)
+{
+    clear();
+    PROGRAM(SPAWN(MAIN, 0, C_WAITS));
+    host_init();
+    assert(run(3));
+    assert(Frontier.frame == 0 && Frontier.pc == ENTRY_POINT);
+
+    clear();
+    wr32(0x70, C_VBL);
+    M_WAITS(M_LATE, 'm');
+    host_init();
+    m68k_set_reg(M68K_REG_PC, C_MAIN);
+    assert(run(3));
+    assert(!Frontier.pc && strcmp(written(), "") == 0);
+    assert(run(6));
+    assert(Frontier.frame == 2 && Frontier.pc == M_LATE && written()[0] == 'm');
+}
+
+/* C calls it, and it's left to the original. So it gets its parameters in registers, and leaves its
+   result in one. */
+static void test_c_calls_the_original_of_what_is_left_out(void)
+{
+    for (int c = 0; c < 2; c++) {
+        clear();
+        CODE(C_DOUBLES, 0xD040, 0x3200, 0x4E75); /* add.w D0,D0; move.w D0,D1; rts */
+        CODE(ENTRY_POINT, 0x4FF9, LONG(0x70000), JSR(C_CALLS), INTERRUPTS_ON, 0x60FE);
+        LeftOut = c ? 0 : C_DOUBLES;
+        host_init();
+        assert(run(1));
+        assert(rd32(TURNS) == 42 && rd32(SIGNAL) == (c ? 1 : 0));
+    }
+}
+
 int main(void)
 {
     test_tasks_of_both_kinds_take_turns_in_all_lists();
@@ -589,5 +707,8 @@ int main(void)
     test_a_change_to_what_c_leaves_doesnt_count();
     test_what_the_look_ahead_saves_doesnt_count();
     test_a_routine_can_be_left_to_the_original();
+    test_c_calls_the_original_of_what_is_left_out();
+    test_a_handler_in_c_gives_everything_back();
+    test_the_c_frontier_is_the_frame_before_musashi_first_runs();
     return 0;
 }

@@ -19,8 +19,12 @@
    the wrong moments. Memory isn't compared, because it has traces of what each VBL interrupted.
    What's reported is how long every frame gets the ticks that it has in the reference.
 
+   Both end with the C frontier: the last frame before Musashi first ran an instruction of the
+   original, and which one that was.
+
    With --original, the routine or task of that name in re/symbols.txt runs on Musashi, and not in
-   C. The name can be all, and then nothing runs in C but DiskIo.
+   C. What's in one trap with it does, too. The name can be all, and then nothing runs in C but
+   DiskIo.
 
    Exits 0 on parity, 1 on a difference or a reference that ends before the log, 2 on bad arguments,
    and 77 (skip) without RODLAND_DISK or the reference. */
@@ -49,9 +53,6 @@
 #define DUMP_REGS 0x80034 /* D0-A7, longs. SR is on the stack */
 
 #define MAIN_STACK_END (MainStack + 0x100)
-#define FRAMES_PER_PICTURE 0x1381E
-#define TICKS_RUN 0x138D0
-#define VBL_RUNNING 0x138DE
 
 #define MAX_EVENTS 32 /* in a frame */
 #define MAX_SYMBOLS 4096
@@ -85,7 +86,7 @@ static struct {     /* how the port's own clock does (ADR 0008) */
     long vbls, misses, tick_misses;
     int64_t sum, most; /* cycles that it's off */
 } Model;
-static bool OwnRunning; /* VBL_RUNNING where the port's own clock has the next VBL */
+static bool OwnRunning; /* VblRunning where the port's own clock has the next VBL */
 static const char *RefDir;
 static long Pictures; /* that match */
 static ref_reader *Ref;
@@ -236,11 +237,12 @@ static int symbol(uint32_t a)
 /* For --original. */
 static void leave_out(const char *name)
 {
-    for (const trap *t = Traps; t < Traps + TrapCount; t++) {
-        const char *is = Symbols[symbol(t->addr)].name;
-        if (t->kind != TRAP_EXACT && Symbols[symbol(t->addr)].addr == t->addr && !strcmp(is, name))
+    int s = 0;
+    while (s < SymbolCount && strcmp(Symbols[s].name, name))
+        s++;
+    for (const trap *t = Traps; s < SymbolCount && t < Traps + TrapCount; t++)
+        if (t->kind != TRAP_EXACT && Symbols[s].addr >= t->addr && Symbols[s].addr < t->end)
             LeftOut = t->addr;
-    }
     if (!strcmp(name, "all"))
         LeftOut = EVERYTHING;
     if (!LeftOut)
@@ -279,9 +281,11 @@ static bool same(long n, const char *what, const uint8_t *ref, const uint8_t *po
 
 /* --- The tasks' stacks --- */
 
-/* A stack: what's live is in [sp, high), and what's below it is dead, or C's. */
+/* A stack: what's live is in [sp, high), and what's below it is dead, or C's. What its task has
+   saved as its A7 is dead too while that runs: Yield writes it again. */
 typedef struct {
     uint32_t low, sp, high;
+    bool runs;
 } stack;
 
 static stack Stacks[MAX_STACKS];
@@ -294,17 +298,18 @@ static int StackCount;
 static void add_stack(uint32_t low, uint32_t high, uint32_t sp)
 {
     uint32_t a7 = m68k_get_reg(NULL, M68K_REG_A7), ticking = rd32(TaskListVbl + TASK_SP);
-    if (rd8(VBL_RUNNING) && ticking > low && ticking <= high)
-        sp = ticking;
+    bool runs = false;
+    if (rd8(VblRunning) && ticking > low && ticking <= high)
+        sp = ticking, runs = true;
     if (a7 > low && a7 <= high)
-        sp = a7;
+        sp = a7, runs = true;
     if (Load.on && Load.sp > low && Load.sp <= high)
         sp = Load.sp;
     if (sched_c_stack(low))
         sp = sched_c_stack(low);
     if (StackCount == MAX_STACKS || low >= sp || sp > high || high > RAM_SIZE)
         die("frame %ld: the task lists are damaged", Frame);
-    Stacks[StackCount++] = (stack){low, sp, high};
+    Stacks[StackCount++] = (stack){low, sp, high, runs};
 }
 
 static void find_stacks(void)
@@ -355,8 +360,13 @@ static void make_mask(void)
     find_stacks();
     for (const stack *s = Stacks; s < Stacks + StackCount; s++) {
         mask(s->low, s->sp);
-        if (s->low != MainStack && sched_c_stack(s->low))
+        if (s->low != MainStack && (s->runs || sched_c_stack(s->low)))
             mask(s->low - TASK_STACK + TASK_SP, s->low);
+    }
+    if (LeftOut) { /* C calls it where the original may have jumped: 4 bytes lower, for a VBL's A7
+                    */
+        mask(TaskListVbl + TASK_SP, TaskListVbl + TASK_SP + 4);
+        mask(TaskListFrame + TASK_SP, TaskListFrame + TASK_SP + 4);
     }
     if (Load.on) {
         mask(Load.to, Load.to + Load.size);
@@ -440,7 +450,7 @@ static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
 static uint32_t be32(const uint8_t *p) { return (uint32_t)be16(p) << 16 | be16(p + 2); }
 
 /* For Sync. */
-static void own_vbl(void) { OwnRunning = rd8(VBL_RUNNING); }
+static void own_vbl(void) { OwnRunning = rd8(VblRunning); }
 
 /* Counts the ticks that the frame before got, from the memory at the start of this one. The VBL
    handler runs as many as frames have passed, once there are enough for a picture, and all but the
@@ -448,14 +458,14 @@ static void own_vbl(void) { OwnRunning = rd8(VBL_RUNNING); }
    interrupted an earlier one that's still at work. */
 static int count_ticks(ticks *t, const uint8_t *memory)
 {
-    uint16_t run = be16(memory + TICKS_RUN);
+    uint16_t run = be16(memory + TicksRun);
     int got = (uint16_t)(run - t->run);
     if (got > 1)
         t->catch_ups += got - 1;
     if (t->per_picture && got > t->per_picture)
         t->overdue += got - t->per_picture;
     t->run = run;
-    t->per_picture = be16(memory + FRAMES_PER_PICTURE);
+    t->per_picture = be16(memory + FramesPerPicture);
     return got;
 }
 
@@ -467,7 +477,7 @@ static void count_misses(void)
     int64_t off = llabs(OwnVbl.off);
     Model.vbls++;
     Model.misses += OwnVbl.missed;
-    Model.tick_misses += OwnRunning != !!rd8(VBL_RUNNING);
+    Model.tick_misses += OwnRunning != !!rd8(VblRunning);
     Model.sum += OwnVbl.off;
     if (off > Model.most)
         Model.most = off;
@@ -561,6 +571,17 @@ static void report(void)
            (long long)Model.sum);
 }
 
+static void report_frontier(void)
+{
+    int s = symbol(Frontier.pc);
+    if (Frontier.pc)
+        printf("parity: the C frontier is frame %ld, and then Musashi ran $%06X, %s+$%X\n",
+               Frontier.frame, (unsigned)Frontier.pc, Symbols[s].name,
+               (unsigned)(Frontier.pc - Symbols[s].addr));
+    else
+        printf("parity: the C frontier is frame %ld, and the run is over\n", Last);
+}
+
 static void report_own_clock(void)
 {
     if (Parted)
@@ -642,6 +663,7 @@ int main(int argc, char **argv)
         report_own_clock();
     else
         report();
+    report_frontier();
     ref_close(Ref);
     if (!Settled && !NoSync)
         die("no settled frame, so nothing was compared");

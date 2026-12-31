@@ -1,5 +1,5 @@
 /* The hybrid (hybrid.h) on small programs of our own in place of the game, so no disk image is
-   needed. Each starts at the entry point and leaves its results from $7000 on.
+   needed. Each is at PROGRAM and leaves its results from $7000 on.
    test_hybrid data runs the game itself, without a reference (tools/parity.c has that). It exits
    with 77 without RODLAND_DISK. */
 #undef NDEBUG /* the checks must run in every build type */
@@ -14,7 +14,7 @@
 #include "mem.h"
 #include "video.h"
 
-#define ENTRY_POINT 0x4EB4
+#define PROGRAM 0x5000 /* nothing is in C there */
 #define FRAMES_SEEN 0x7000
 #define LINES_SEEN 0x7002
 #define RESULT 0x7004
@@ -50,10 +50,10 @@ static void clear(void)
     CODE(0x6000, COUNT(FRAMES_SEEN), RTE);
 }
 
-/* Runs the program from the entry point to the start of frame last. It gets a stack first. */
+/* Runs the program from its first instruction to the start of frame last. It gets a stack first. */
 #define RUN(last, ...)                                                                             \
-    (CODE(ENTRY_POINT, 0x4FF9, 0x0007, 0x0000 /* lea $70000,A7 */, __VA_ARGS__), host_init(),      \
-     host_run(last, Err, sizeof Err))
+    (CODE(PROGRAM, 0x4FF9, 0x0007, 0x0000 /* lea $70000,A7 */, __VA_ARGS__), host_init(),          \
+     m68k_set_reg(M68K_REG_PC, PROGRAM), host_run(last, Err, sizeof Err))
 
 static int64_t Starts[10];
 static void note_start(void) { Starts[Frame] = Clock; }
@@ -355,7 +355,7 @@ static void test_an_instruction_takes_as_long_as_on_the_atari(void)
 static void test_sync_puts_the_vbl_where_the_reference_has_it(void)
 {
     static const hybrid_event vbl = {.what = EVENT_VBL,
-                                     .pc = ENTRY_POINT + 12,
+                                     .pc = PROGRAM + 12,
                                      .sp = 0x70000,
                                      .cycle = 22000,
                                      .exact = true,

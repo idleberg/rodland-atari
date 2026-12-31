@@ -12,9 +12,11 @@ A task's block stays in emulated RAM (ADR 0003), but C doesn't write the saved r
 
 ## How it works
 
-**Every task has a coroutine, also one that's on Musashi**, and so does `MainLoop`. An untranslated task can call a routine in C that waits, and then there's C on its native stack. The coroutine of an untranslated task just runs Musashi, one instruction after the other.
+**Every task has a coroutine, also one that's on Musashi**, and so does `MainLoop`. An untranslated task can call a routine in C that waits, and then there's C on its native stack. The coroutine of an untranslated task just runs Musashi, one instruction after the other. A task gets its coroutine with its first turn, and not when it's spawned, because the original can do that too.
 
 **They don't resume each other.** A task that switches goes back to one loop on the program's own stack, which resumes the next. That loop also runs what doesn't belong on a small native stack, such as parity's compare, and it's where the hybrid stops at the end of a frame.
+
+**What a task leaves to do on the next one's stack is done by the next one's coroutine.** That's the last instruction of `Yield`, and freeing the block after `TaskExit`. An interrupt that comes there then finds the stack and the coroutine of the same task.
 
 **A task in C has the original's stack too.** `A7` is where the original would have it, or a bit higher, because C's own calls push nothing there. The interrupts and the untranslated routines that C calls use that stack. What's on it from before C took over is the original's, and parity compares it. Below that it's masked. For a task that's all in C, that's the whole stack and the saved `A7` at `+$E`, and the rest of its block is compared.
 

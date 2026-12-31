@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "hw.h"
 #include "video.h"
 
 /* The hybrid dev build (ADR 0005): the original runs on Musashi from the entry point, over the
@@ -77,6 +78,13 @@ extern void (*TaskExitHook)(uint32_t task); /* called when a task ends, with its
 extern int64_t (*LoadEndHook)(void);
 /* Called when the game writes one of the sound chip's registers, at Clock, or NULL. */
 extern void (*PsgHook)(unsigned reg, uint8_t value);
+/* Where Musashi first ran an instruction of the original, and the C frontier: the last frame before
+   that. While it hasn't run any, pc is 0. */
+typedef struct {
+    uint32_t pc;
+    long frame;
+} hybrid_frontier;
+extern hybrid_frontier Frontier;
 /* The address of a routine or task that is in C, and runs on Musashi all the same. Or EVERYTHING,
    or 0. Set it before host_init. */
 #define EVERYTHING 1
@@ -86,11 +94,8 @@ extern uint8_t Key;         /* and one from the keyboard, which is 0 again once 
 
 #define IO_START 0xFF8000u
 #define IO_SIZE 0x8000u
-extern uint8_t Io[IO_SIZE]; /* the hardware's registers, as last written, and where in it: */
-#define IO_SCREEN_HIGH 0x201u
-#define IO_SCREEN_MID 0x203u
-#define IO_PALETTE 0x240u /* 16 words */
-extern uint8_t Psg[16];   /* the sound chip's own */
+extern uint8_t Io[IO_SIZE]; /* the hardware's registers (hw.h), as last written */
+extern uint8_t Psg[16];     /* the sound chip's own */
 /* What the frame that has just ended showed, at the start of each VBL handler. Frame 1 isn't a
    whole one and shows nothing. */
 extern video_line Picture[SCREEN_H];

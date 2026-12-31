@@ -1,8 +1,6 @@
 /* The HUD, from the Amiga port's src/hud.c. */
 #include "game.h"
 
-#define HUD_COLOURS 0xD87Cu
-
 /* The draws that use the second font save and restore its flag. */
 static uint8_t FontAltOn(void)
 {

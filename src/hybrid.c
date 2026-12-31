@@ -20,32 +20,9 @@
 
 #define TASK_EXIT 0x005BD0u
 
-#define VEC_VBL 0x070u
-#define VEC_KEYBOARD 0x118u
-#define VEC_TIMER_B 0x120u
 #define IRQ_ENTRY 56 /* from an interrupt to its handler's first instruction */
-#define RTS 16
-
-/* The hardware's registers, in Io. */
-#define MFP_START 0x7A00u
-#define MFP_END 0x7A40u
-#define MFP_IERA 0x7A07u
-#define MFP_IERB 0x7A09u
-#define MFP_ISRA 0x7A0Fu
-#define MFP_ISRB 0x7A11u
-#define MFP_IMRA 0x7A13u
-#define MFP_IMRB 0x7A15u
-#define MFP_TBCR 0x7A1Bu
-#define MFP_TBDR 0x7A21u
-#define PSG_SELECT 0x0800u
-#define PSG_WRITE 0x0802u
-#define ACIA_CTRL 0x7C00u
-#define ACIA_DATA 0x7C02u
-#define ACIA_END 0x7C08u /* after the MIDI port's, which KeyboardInt reads too */
-
-/* The bits of the two interrupts, in the A and the B registers above. */
-#define TIMER_B 0x01u
-#define KEYBOARD 0x40u
+#define RTS 16       /* cycles */
+#define RTE 0x4E73   /* the instruction */
 
 /* The picture: 200 lines of 512 cycles, after 63 without one. Timer B counts the end of each, and
    its handler starts 468 cycles into the line, as measured in Hatari. */
@@ -87,6 +64,7 @@ void (*TaskExitHook)(uint32_t task);
 int64_t (*LoadEndHook)(void);
 void (*PsgHook)(unsigned reg, uint8_t value);
 uint32_t LeftOut;
+hybrid_frontier Frontier;
 uint8_t Joystick[2], Key, Io[IO_SIZE], Psg[16];
 video_line Picture[SCREEN_H];
 
@@ -100,23 +78,32 @@ static int64_t VblThere; /* where Sync's EVENT_VBL comes on the port's clock. NO
 static int64_t OwnThere; /* where the port's own clock has it. The same */
 static int64_t Nearest;  /* how far VblThere is from the reference's cycle */
 static int64_t NextVbl;  /* on the port's own clock, like the next three */
-static int64_t NextReply;         /* the reply's next byte... */
-static int ReplyLeft;             /* ...and how many there are left */
-static int64_t LoadEnd;           /* when the load is over */
-static int64_t DriveOn;           /* when the drive is selected for it */
-static unsigned LoadRegs[15];     /* what DiskIo found in D0-A6 */
-static int64_t SentAt;            /* when the last byte to the keyboard controller is out */
-static int64_t LineEnd;           /* the next end of a line of the picture... */
-static int Line;                  /* ...and which one that is */
-static uint32_t Screen;           /* the frame's screen address */
-static uint8_t TimerBCount;       /* lines to go */
-static char Stop[200];            /* why host_run can't go on */
-static unsigned Garbage[15];      /* what C left in D0-A6 (leave_garbage) */
-static unsigned GarbageRegs;      /* bit r: Garbage[r] is some */
+static int64_t NextReply;   /* the reply's next byte... */
+static int ReplyLeft;       /* ...and how many there are left */
+static int64_t LoadEnd;     /* when the load is over */
+static int64_t DriveOn;     /* when the drive is selected for it */
+static int64_t SentAt;      /* when the last byte to the keyboard controller is out */
+static int64_t LineEnd;     /* the next end of a line of the picture... */
+static int Line;            /* ...and which one that is */
+static uint32_t ScreenAt;   /* the frame's screen address */
+static uint8_t TimerBCount; /* lines to go */
+static char Stop[200];      /* why host_run can't go on */
+/* What C left in D0-A6 (leave_garbage). A register is garbage while bit r of regs is set, and as
+   far as it still has the value in was. */
+typedef struct {
+    unsigned was[15], regs;
+} garbage;
+static garbage Garbage;
+#define MAX_NESTED 8
+static garbage Interrupted[MAX_NESTED]; /* what it was when each of the handlers at work came */
+static int Nested;
+static unsigned LoadRegs[15];     /* what DiskIo found in D0-A6... */
+static garbage LoadGarbage;       /* ...and in Garbage */
 static uint16_t Pushed[RAM_SIZE]; /* garbage on a stack: the byte, and $100 */
 #define MAX_PUSHED 0x4000
 static uint32_t PushedAt[MAX_PUSHED]; /* where that's set */
 static int PushedCount;
+static int Charged;                      /* the last charge */
 static const trap *TrapAt[RAM_SIZE / 2]; /* by address */
 
 static unsigned reg(int r) { return m68k_get_reg(NULL, (m68k_register_t)r); }
@@ -145,6 +132,8 @@ static uint8_t io_read(uint32_t a)
         KeyboardPending = false;
         return Received;
     }
+    if (a == ACIA_MIDI_DATA) /* never in a game, but a test puts a byte there */
+        Io[ACIA_MIDI_CTRL] &= 0x7F;
     return Io[a];
 }
 
@@ -218,6 +207,7 @@ static void disk_io(void)
     }
     for (int r = 0; r < 15; r++)
         LoadRegs[r] = reg(M68K_REG_D0 + r);
+    LoadGarbage = Garbage;
     Load.on = true;
     Load.sp = reg(M68K_REG_A7);
     Load.to = to, Load.size = op ? 0 : count * SECTOR_SIZE;
@@ -252,9 +242,10 @@ static void disk_io_end(void)
     wr16(0xFA1A, (uint16_t)((first + (count ? count - 1 : 0)) / 10 * 2)); /* where the head is */
     Psg[14] |= 7;
     LoadRegs[M68K_REG_D0] = 0;
-    LoadRegs[M68K_REG_A1] = rd32(Vars + 0xEDE); /* DiskTrackBuf */
+    LoadRegs[M68K_REG_A1] = rd32(DiskTrackBuf);
     for (int r = 0; r < 15; r++)
         set_reg(M68K_REG_D0 + r, LoadRegs[r]);
+    Garbage = LoadGarbage;
     set_reg(M68K_REG_SR, (reg(M68K_REG_SR) & 0xFF00) | 4);
     set_reg(M68K_REG_PC, rd32(Load.sp));
     set_reg(M68K_REG_A7, Load.sp + 4);
@@ -292,6 +283,9 @@ static uint32_t deliverable(void)
 static void take(uint32_t vector)
 {
     unsigned sr = reg(M68K_REG_SR);
+    if (Nested == MAX_NESTED)
+        stop("more than %d interrupts at once", MAX_NESTED);
+    Interrupted[Nested++] = Garbage;
     push(reg(M68K_REG_PC), 4);
     push(sr, 2);
     set_reg(M68K_REG_SR, (sr & 0xFF) | (vector == VEC_VBL ? 0x2400 : 0x2600));
@@ -307,12 +301,19 @@ static void take(uint32_t vector)
         Frame++;
         Next = 0;
         VblThere = NOT_YET;
-        Screen = (uint32_t)Io[IO_SCREEN_HIGH] << 16 | (uint32_t)Io[IO_SCREEN_MID] << 8;
+        ScreenAt = (uint32_t)Io[IO_SCREEN_HIGH] << 16 | (uint32_t)Io[IO_SCREEN_MID] << 8;
         if (VblHook)
             sched_outside(VblHook);
         while (Frame >= Last)
             sched_outside(NULL);
     }
+}
+
+/* After its rte. The registers are as they were before, so what's garbage is, too. */
+static void handler_over(void)
+{
+    if (Nested)
+        Garbage = Interrupted[--Nested];
 }
 
 static void receive(uint8_t byte)
@@ -326,7 +327,7 @@ static void show_line(void)
 {
     video_line *l = &Picture[Line];
     for (unsigned i = 0; i < sizeof l->planes; i++)
-        l->planes[i] = rd8(Screen + (unsigned)Line * sizeof l->planes + i);
+        l->planes[i] = rd8(ScreenAt + (unsigned)Line * sizeof l->planes + i);
     memcpy(l->palette, Io + IO_PALETTE, sizeof l->palette);
 }
 
@@ -373,19 +374,19 @@ static bool in_disk_io(uint32_t pc) { return pc >= DISK_IO && pc < DISK_IO_END; 
    The original doesn't use those (but for A3 and A4 in two places, ADR 0005), but it saves them on
    the stack with the ones that it needs, and takes them back. They don't tell one place from
    another, and they're replaced with what the reference has at each VBL (set_place). */
-static void leave_garbage(void)
+void leave_garbage(void)
 {
     for (int r = 0; r < 15; r++)
-        Garbage[r] = reg(M68K_REG_D0 + r);
-    GarbageRegs = 0x7FFF & ~(1u << 13); /* A5 is the task in C, too */
+        Garbage.was[r] = reg(M68K_REG_D0 + r);
+    Garbage.regs = 0x7FFF & ~(1u << 13); /* A5 is the task in C, too */
 }
 
 /* Which bytes of D0-A6, by number, are garbage, as a mask. One that has another value since is the
    original's own. */
 static unsigned garbage_in(int r)
 {
-    unsigned differs = reg(M68K_REG_D0 + r) ^ Garbage[r], mask = 0;
-    for (unsigned byte = 0xFF; GarbageRegs >> r & 1 && byte; byte <<= 8)
+    unsigned differs = reg(M68K_REG_D0 + r) ^ Garbage.was[r], mask = 0;
+    for (unsigned byte = 0xFF; Garbage.regs >> r & 1 && byte; byte <<= 8)
         if (!(differs & byte))
             mask |= byte;
     return mask;
@@ -478,7 +479,7 @@ static void follow_garbage(unsigned op, unsigned list, uint32_t before)
             }
         }
         if (any)
-            GarbageRegs |= 1u << r, Garbage[r] = reg(M68K_REG_D0 + r);
+            Garbage.regs |= 1u << r, Garbage.was[r] = reg(M68K_REG_D0 + r);
     }
 }
 
@@ -497,7 +498,7 @@ static void replace_garbage(void)
         Pushed[a] = 0;
     }
     PushedCount = kept;
-    GarbageRegs = 0;
+    Garbage.regs = 0;
 }
 
 /* --- Where the reference has something come --- */
@@ -582,8 +583,9 @@ static const struct {
     {&Line, sizeof Line},
     {&TimerBCount, sizeof TimerBCount},
     {&TimingLeftOver, sizeof TimingLeftOver},
-    {Garbage, sizeof Garbage},
-    {&GarbageRegs, sizeof GarbageRegs},
+    {&Garbage, sizeof Garbage},
+    {Interrupted, sizeof Interrupted},
+    {&Nested, sizeof Nested},
     {PushedAt, sizeof PushedAt},
     {&PushedCount, sizeof PushedCount},
     {Stop, sizeof Stop},
@@ -663,19 +665,21 @@ static void look_ahead(void)
     OwnVbl.missed = OwnVbl.known && OwnThere != VblThere;
 }
 
+/* The original's registers where the reference has e, instead of what C has in them. */
 static void set_regs(const hybrid_event *e)
 {
-    for (int r = 0; e->exact && r < 16; r++)
+    if (!e->exact)
+        return;
+    for (int r = 0; r < 16; r++)
         set_reg(event_reg(r), e->regs[r]);
+    replace_garbage();
 }
 
-/* The original's registers where the reference has e, instead of what C has in them. */
+/* The place, too. */
 static void set_place(const hybrid_event *e)
 {
     uint32_t sp = reg(M68K_REG_A7);
     set_regs(e);
-    if (e->exact)
-        replace_garbage();
     set_reg(M68K_REG_PC, e->pc);
     if (e->sp < sp && sched_c_stack(sp))
         set_reg(M68K_REG_A7, e->sp);
@@ -793,16 +797,28 @@ static void run_trap(const trap *t)
     uint32_t regs[16], sp = reg(M68K_REG_A7), before = me->c_stack;
     for (int r = 0; r < 16; r++)
         regs[r] = reg(event_reg(r));
-    if (t->kind == TRAP_ROUTINE && !before)
+    if (t->kind != TRAP_EXACT && !before)
         me->c_stack = sp;
+    /* It may have interrupted Unpack, which has something else there. */
+    if (t->kind == TRAP_INTERRUPT)
+        set_reg(M68K_REG_A6, Vars);
     if (t->with)
         t->with(regs);
     else
         t->fn();
-    if (t->kind == TRAP_ROUTINE) {
+    if (t->kind != TRAP_EXACT) {
         me->c_stack = before;
         for (int r = 0; r < 15; r++)
             set_reg(event_reg(r), regs[r]);
+    }
+    if (t->kind == TRAP_INTERRUPT) { /* its rte */
+        handler_over();
+        set_reg(M68K_REG_A7, sp + 6);
+        set_reg(M68K_REG_SR, rd16(sp));
+        set_reg(M68K_REG_PC, rd32(sp + 2));
+        return;
+    }
+    if (t->kind == TRAP_ROUTINE) {
         set_reg(M68K_REG_SR, (reg(M68K_REG_SR) & 0xFF00) | (regs[15] & 0xFF));
         leave_garbage();
     }
@@ -842,16 +858,21 @@ static void step(void)
         run_trap(TrapAt[pc / 2]);
         return;
     }
+    if (!Frontier.pc && !LookingAhead)
+        Frontier = (hybrid_frontier){pc, Frame > 1 ? Frame - 1 : 0};
     Wait = 0;
     if (pc == TASK_EXIT) /* left out */
         task_ends(reg(M68K_REG_A5));
     unsigned op = rd16(pc), list = rd16(pc + 2);
-    int changed = GarbageRegs ? changes(op) : -1;
+    int changed = Garbage.regs ? changes(op) : -1;
     unsigned garbage = changed < 0 ? 0 : garbage_in(changed);
     Clock += timing_step();
     follow_garbage(op, list, sp);
+    if (op == RTE)
+        handler_over();
     if (garbage)
-        Garbage[changed] = (Garbage[changed] & ~garbage) | (reg(M68K_REG_D0 + changed) & garbage);
+        Garbage.was[changed] =
+            (Garbage.was[changed] & ~garbage) | (reg(M68K_REG_D0 + changed) & garbage);
     Clock += (Wait + 3) & ~3;
 }
 
@@ -867,6 +888,8 @@ static void run_original(void)
 void charge(uint32_t block, int cycles)
 {
     uint32_t sp = reg(M68K_REG_A7);
+    if (block == LeftOut)
+        stop("C doesn't leave $%06X to the original, as it should (ORIGINAL)", (unsigned)block);
     set_reg(M68K_REG_PC, block);
     cycles -= arrive(block, cycles, false);
     while (deliverable()) {
@@ -876,6 +899,55 @@ void charge(uint32_t block, int cycles)
     }
     set_reg(M68K_REG_A7, sp);
     Clock += cycles;
+    Charged = cycles;
+}
+
+/* C's instructions with the hardware come after their charge, but Musashi's before theirs. */
+static void start_access(void) { Clock -= Charged, Wait = 0; }
+static void end_access(void) { Clock += Charged + ((Wait + 3) & ~3); }
+
+uint8_t hw_rd8(uint32_t a)
+{
+    start_access();
+    uint8_t v = io_read(a);
+    end_access();
+    return v;
+}
+
+void hw_wr8(uint32_t a, uint8_t v)
+{
+    start_access();
+    io_write(a, v);
+    end_access();
+}
+
+void hw_set(uint32_t a, uint8_t bits) { hw_wr8(a, hw_rd8(a) | bits); }
+void hw_clear(uint32_t a, uint8_t bits) { hw_wr8(a, (uint8_t)(hw_rd8(a) & ~bits)); }
+
+void psg_write(uint8_t r, uint8_t v)
+{
+    start_access();
+    io_write(PSG_SELECT, r);
+    io_write(PSG_WRITE, v);
+    end_access();
+}
+
+bool original(const uint32_t *call, size_t n)
+{
+    if (call[0] != LeftOut)
+        return false;
+    for (size_t i = 1; i + 1 < n; i += 2)
+        set_reg(event_reg((int)call[i]), call[i + 1]);
+    call_original(call[0]);
+    return true;
+}
+uint32_t cpu_reg(int r) { return reg(event_reg(r)); }
+
+void cpu_store(uint32_t a, uint16_t regs)
+{
+    for (int r = 0; r < 15; r++)
+        if (regs >> r & 1)
+            wr32(a, cpu_reg(r)), a += 4;
 }
 
 void cpu_mask(unsigned level) { set_reg(M68K_REG_SR, (reg(M68K_REG_SR) & 0xF8FF) | level << 8); }
@@ -917,18 +989,21 @@ void task_ends(uint32_t task)
         TaskExitHook(task);
 }
 
-void run_task(uint32_t entry)
+void go_on(uint32_t at)
 {
-    const trap *t = translated(entry);
-    set_reg(M68K_REG_A7, reg(M68K_REG_A7) + 4); /* entry was on it */
-    if (t && t->kind == TRAP_TASK && t->addr == entry) {
-        Coroutines[Current].c_stack = reg(M68K_REG_A7);
+    const trap *t = translated(at);
+    bool c = t && t->kind == TRAP_TASK && t->addr == at;
+    Coroutines[Current].c_stack = c ? reg(M68K_REG_A7) : 0;
+    if (c) {
         t->fn();
         return;
     }
-    set_reg(M68K_REG_PC, entry);
+    set_reg(M68K_REG_PC, at);
     run_original();
 }
+
+/* From where host_init has left the PC. */
+static void start(void) { go_on(reg(M68K_REG_PC)); }
 
 void stop(const char *format, ...)
 {
@@ -963,16 +1038,18 @@ void host_init(void)
     LineEnd = frame_start(2) + LINE_END;
     Line = ReplyLeft = 0;
     Load.on = false;
+    Frontier.pc = 0;
     Next = 0;
     VblThere = NOT_YET;
     OwnVbl = (hybrid_own_vbl){0};
     Stop[0] = 0;
-    GarbageRegs = 0;
+    Garbage.regs = 0;
+    Nested = 0;
     memset(Pushed, 0, sizeof Pushed);
     PushedCount = 0;
     for (const trap *t = Traps; t < Traps + TrapCount; t++)
         TrapAt[t->addr / 2] = t->kind == TRAP_TASK || left_out(t) ? NULL : t;
-    sched_init(run_original);
+    sched_init(start);
 
     m68k_pulse_reset();
     timing_step(); /* only the reset exception: no instruction runs */
@@ -980,6 +1057,7 @@ void host_init(void)
     for (int r = 0; r < 15; r++)
         set_reg(M68K_REG_D0 + r, 0);
     set_reg(M68K_REG_A6, Vars);
+    set_reg(M68K_REG_A7, MainStack + 0x100); /* MainInit's, from its first instruction on */
     set_reg(M68K_REG_SR, 0x2700);
     set_reg(M68K_REG_PC, ENTRY_POINT);
 }

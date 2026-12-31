@@ -12,6 +12,7 @@ It exits 1 while either of the first two has anything in it. Each gap is closed 
 
 - `routines.md` has a column for what never ran. That's where to start.
 - Three routines are likely dead: `ObjectLinkChild`, `ObjectSpawnLinked` and `ObjectAllocLinked`. If one isn't, translate it here.
+- Ticket 02 has the reasons why these are dead, too: `HardwareInit`, `VarsClear`, `$59EC`, `SpawnTaskMainRetry`, `SpawnTaskFrameRetry` and `$5D10`.
 - `BankFreeAll` is called, but only if less than 64 KB is free when banks are loaded. No run has had that.
 
 **Blocked by:** 17 (The other bonuses), 18 (The EXTRA bonus), 20 (The last boss, second half).

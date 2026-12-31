@@ -30,6 +30,7 @@ static uint64_t Memory[MAX_COROUTINES][COROUTINE_SIZE / 8];
 static void (*Start)(void), (*Outside)(void);
 static bool Asked;         /* for Outside */
 static int Callers[LISTS]; /* the coroutine that runs each list, which its head stands for */
+static uint32_t Ended;     /* the block of a task that's over, until it's free */
 
 /* A coroutine that fails is a bug in the port, and there is nothing left to go on with. */
 static void check(mco_result result)
@@ -48,20 +49,36 @@ static uintptr_t stack_end(int i)
     return (uintptr_t)native(i)->stack_base + native(i)->stack_size;
 }
 
+/* What the last task leaves to do on the stack of the one that goes on: the rts of Yield, or what
+   comes after TaskExit. */
+static void take_over(void)
+{
+    uint32_t ended = Ended;
+    Ended = 0;
+    if (ended)
+        FreeMemOnNext(ended, rd16(ended + TASK_SIZE));
+    else
+        charge(0x5BCE, 16);
+}
+
 static void run_coroutine(mco_coro *co)
 {
     (void)co;
-    if (Coroutines[Current].block)
-        run_task(Coroutines[Current].entry);
-    else
+    if (Coroutines[Current].block) {
+        take_over();
+        cpu_drop(4); /* its entry was on its stack */
+        go_on(Coroutines[Current].entry);
+    } else {
         Start();
+    }
     stop("a task returned"); /* the original would go on at what's above its stack */
 }
 
+/* A task gets one when it has its first turn, because the original can have spawned it. */
 static int new_coroutine(uint32_t block, uint32_t entry)
 {
     int i = 0;
-    while (i < MAX_COROUTINES && Coroutines[i].used)
+    while (i < MAX_COROUTINES && (Coroutines[i].used || i == Current)) /* it may be ending */
         i++;
     if (i == MAX_COROUTINES)
         stop("more than %d tasks", MAX_COROUTINES);
@@ -77,8 +94,10 @@ void sched_init(void (*start)(void))
 {
     memset(Coroutines, 0, sizeof Coroutines);
     CoroutinesEnd = 0;
+    Ended = 0;
     Asked = false;
     Start = start;
+    Current = -1;
     Current = new_coroutine(0, 0);
 }
 
@@ -117,15 +136,16 @@ void sched_copy(bool back)
     static struct {
         coroutine coroutines[MAX_COROUTINES];
         int end, current, callers[LISTS];
+        uint32_t ended;
     } saved;
     if (back) {
         memcpy(Coroutines, saved.coroutines, sizeof Coroutines);
         memcpy(Callers, saved.callers, sizeof Callers);
-        CoroutinesEnd = saved.end, Current = saved.current;
+        CoroutinesEnd = saved.end, Current = saved.current, Ended = saved.ended;
     } else {
         memcpy(saved.coroutines, Coroutines, sizeof Coroutines);
         memcpy(saved.callers, Callers, sizeof Callers);
-        saved.end = CoroutinesEnd, saved.current = Current;
+        saved.end = CoroutinesEnd, saved.current = Current, saved.ended = Ended;
     }
     for (int i = 0; i < CoroutinesEnd; i++) {
         if (!Coroutines[i].used)
@@ -160,24 +180,14 @@ static void switch_task(void)
     for (int i = 0; to < 0 && i < CoroutinesEnd; i++)
         if (Coroutines[i].used && Coroutines[i].block == CurrentTask)
             to = i;
-    if (to < 0)
-        stop("there's no task at $%06X", (unsigned)CurrentTask);
+    if (to < 0) /* its first turn: where it starts is on its stack, as if it had been called */
+        to = new_coroutine(CurrentTask, rd32(cpu_sp()));
     if (to == Current)
         return;
     int from = Current;
     Current = to;
     leave(from);
 }
-
-/* --- The original's stack --- */
-
-static void push(uint32_t v)
-{
-    cpu_set_sp(cpu_sp() - 4);
-    wr32(cpu_sp(), v);
-}
-
-static void drop(uint32_t bytes) { cpu_set_sp(cpu_sp() + bytes); }
 
 /* --- The routines --- */
 
@@ -190,17 +200,17 @@ void Yield(void)
     cpu_set_task(rd32(CurrentTask + TASK_NEXT));
     charge(0x5BCA, 16);
     cpu_set_sp(rd32(CurrentTask + TASK_SP));
-    charge(0x5BCE, 16); /* the rts, already on the next one's stack */
     switch_task();
+    take_over();
 }
 
 /* bsr Yield, from at. */
 static void yield_from(uint32_t at)
 {
     charge(at, 20);
-    push(at + 2);
+    cpu_push(at + 2);
     Yield();
-    drop(4);
+    cpu_drop(4);
 }
 
 /* $5BAC, $5BB4, $5BBC: the head stands for the caller, so one pass runs every task once, up to its
@@ -227,7 +237,7 @@ void WaitTicks(int16_t ticks)
     d0 += rd32(FrameCount);
     cpu_set_d0(d0);
     charge(0x5C02, 12);
-    push(d0);
+    cpu_push(d0);
     do {
         yield_from(0x5C04);
         charge(0x5C06, 16);
@@ -239,7 +249,7 @@ void WaitTicks(int16_t ticks)
         charge(0x5C0C, 8);
     } while (d0 & 0x80000000u);
     charge(0x5C0E, 8);
-    drop(4);
+    cpu_drop(4);
     charge(0x5C10, 16);
 }
 
@@ -264,7 +274,7 @@ void YieldN(uint16_t n)
         charge(0x5C18, n ? 12 : 8);
     } while (n);
     charge(0x5C1A, 8);
-    drop(2);
+    cpu_drop(2);
     charge(0x5C1C, 16);
 }
 
@@ -301,10 +311,8 @@ void TaskExit(void)
     charge(0x5BF2, 16);
     wr16(TaskCount, (uint16_t)(rd16(TaskCount) - 1));
     charge(0x5BF6, 12);
-    /* a VBL's handler can start another task in the block before this one is left */
-    Coroutines[Current].block = Coroutines[Current].c_stack = 0;
-    FreeMemOnNext(task, rd16(task + TASK_SIZE));
-    Coroutines[Current].used = false; /* nothing takes its place before this is left */
+    Ended = task;
+    Coroutines[Current].used = false;
     switch_task();
 }
 
@@ -321,6 +329,8 @@ static void task_list_init(uint32_t head)
 /* $5C1E */
 void TaskListsInit(void)
 {
+    if (ORIGINAL(0x5C1E))
+        return;
     charge(0x5C1E, 28);
     task_list_init(TaskListMain);
     charge(0x5C24, 28);
@@ -352,7 +362,6 @@ static uint32_t spawn_task(uint32_t head, int16_t prio, uint16_t size, uint32_t 
     wr16(task + TASK_SIZE, size);
     wr32(task + TASK_PRIO - 4, entry); /* as if it had been called from there */
     wr32(task + TASK_SP, task + TASK_PRIO - 4);
-    new_coroutine(task, entry);
     wr16(TaskCount, (uint16_t)(rd16(TaskCount) + 1));
     IntsOn(0x5D00);
     charge(0x5D0A, 28);
@@ -362,16 +371,36 @@ static uint32_t spawn_task(uint32_t head, int16_t prio, uint16_t size, uint32_t 
 /* $5C60, $5C84, $5CA8 */
 uint32_t SpawnTaskMain(int16_t prio, uint16_t size, uint32_t entry)
 {
+    if (ORIGINAL(0x5C60, D0, (uint16_t)prio, D1, size, A0, entry))
+        return cpu_reg(A0);
     charge(0x5C60, 20);
     return spawn_task(TaskListMain, prio, size, entry);
 }
 uint32_t SpawnTaskVbl(int16_t prio, uint16_t size, uint32_t entry)
 {
+    if (ORIGINAL(0x5C84, D0, (uint16_t)prio, D1, size, A0, entry))
+        return cpu_reg(A0);
     charge(0x5C84, 20);
     return spawn_task(TaskListVbl, prio, size, entry);
 }
 uint32_t SpawnTaskFrame(int16_t prio, uint16_t size, uint32_t entry)
 {
+    if (ORIGINAL(0x5CA8, D0, (uint16_t)prio, D1, size, A0, entry))
+        return cpu_reg(A0);
     charge(0x5CA8, 8);
     return spawn_task(TaskListFrame, prio, size, entry);
+}
+
+/* $5C66. The original tries again after a Yield when there's no memory, and AllocMemWait has always
+   waited for that already. */
+uint32_t SpawnTaskVblRetry(int16_t prio, uint16_t size, uint32_t entry)
+{
+    if (ORIGINAL(0x5C66, D0, (uint16_t)prio, D1, size, A0, entry))
+        return cpu_reg(A0);
+    charge(0x5C66, 28);
+    charge(0x5C6C, 20);
+    uint32_t task = SpawnTaskVbl(prio, size, entry);
+    charge(0x5C6E, 12);
+    charge(0x5C80, 24);
+    return task;
 }
