@@ -87,14 +87,19 @@
 /* objects are drawn, and that's all */
 #define ObjectsFrozen 0x13676u
 #define Paused 0x13677u
-#define BossBusy 0x13678u  /* one of the first stage's bosses moves, or lets a minion out */
-#define BossSlots 0x1367Cu /* where they are: a bit for each of the six places */
-/* The second stage's boss: */
+#define BossBusy 0x13678u /* one of the first stage's bosses moves, or a minion comes out */
+/* The third stage's boss: */
+#define BossHalfRate 0x13679u /* the Amiga version is slower while it's there. Unused here */
+#define BossFalling 0x1367Au  /* it's beaten, and falls out of the picture */
+#define BossHover 0x1367Bu    /* it stays where it is, and its mouth is shut */
+#define BossSlots 0x1367Cu    /* where they are: a bit for each of the six places */
+/* The second stage's, and the third's has all of these but the first and the last, too: */
 #define BossMiddle 0x1367Du  /* it came up in the middle, with a part on each side */
-#define BossPartHit 0x1367Eu /* a rod has hit one, until the boss looks again */
+#define BossPartHit 0x1367Eu /* a rod has hit it, until the boss looks again */
 #define BossBeaten 0x1367Fu
 #define BossAt 0x13680u   /* its X and Y, for its parts */
 #define BossRise 0x13684u /* 4 to 0, one less each time: how high it comes up. 0 is the highest */
+#define QuakeY 0x13686u   /* how far the picture has moved: always 0, as Quake does nothing here */
 /* Where the shot of bank 13 is, as X and Y, or 0. And then which way it goes, as a word */
 #define Shot 0x1368Au
 #define PrintCol 0x13690u   /* where the next letter goes. A text sets it with $80 on top... */
@@ -492,6 +497,9 @@ void TaskCaughtGlow(void);
 void TaskSmashPieces(void);
 void TaskLiftPieces(void);
 void TaskThrow(void);
+void TaskShotUp(void);
+void TaskBoomerang(void);
+void TaskReachE(void);
 void TaskReach7(void);
 void TaskReachMiddle(void);
 void TaskEnemyLetOut(void);
@@ -499,6 +507,11 @@ void TaskBoss16(void);
 void TaskBoss17(void);
 void TaskBossPart(void);
 void TaskBossSpout(void);
+void TaskBoss18(void);
+void TaskBoss18Arm(void);
+void TaskBoss18Mouth(void);
+void TaskBoss18EyeLow(void);
+void TaskBoss18EyeHigh(void);
 void TaskBossMinion(void);
 void BossHitFlash(void);
 void EnemyThink(void);
@@ -523,6 +536,7 @@ void BonusOut(void); /* returns once a player has it */
 void TaskBonusBlast(void);
 void TaskBonusBeam(void);
 void TaskBonusBall(void);
+void TaskBonus6(void);
 /* flow.c */
 void TaskGameFlow(void);
 void TitleScreen(void);
@@ -590,6 +604,8 @@ void LevelCellPairs(void);
 void LevelLifts(void);
 void TaskLift(void);
 void LevelBobbers(void);
+void TaskBobber(void);
+void TaskBobberMount(void);
 void EnemiesSpawn(void);
 /* music.c */
 void AudioInit(void);
@@ -696,6 +712,7 @@ bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at);
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
 void BankFreeAll(void);
 void HiScoreSave(void);
+void BonusBolt(uint32_t place);   /* one of a record in Beams, if it's free. It takes 3 ticks */
 void ExtraBonus(uint32_t player); /* for all the letters of EXTRA */
 void GameOver(void);
 

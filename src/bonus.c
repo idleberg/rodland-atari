@@ -253,6 +253,62 @@ void TaskBonusBeam(void)
     ObjectExit();
 }
 
+/* $AA22: 40 times, a bolt into each of the four places that's free. It ends once all of them have
+   hit something or are over. */
+void TaskBonus6(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0xAA22, 36);
+    wr16(object + OBJ_FRAME, 0x1311);
+    BonusOut();
+    charge(0xAA2C, 20);
+    bool expired = ObjectExpired();
+    charge(0xAA30, 12);
+    if (!expired) {
+        uint32_t beam = rd32(object + B_BEAM);
+        int before = 0, left = 40;
+        charge(0xAA34, 48);
+        wr16(object + OBJ_DX, (uint16_t)-8);
+        clear_flags(1);
+        for (;;) {
+            charge(0xAA44, 44);
+            cpu_set_a3(beam);
+            BonusBolt(beam + BEAM_AT);
+            for (uint32_t i = 1; i < 4; i++) {
+                charge(0xAA4C + 2 * i, 20);
+                BonusBolt(beam + BEAM_AT + 4 * i);
+            }
+            charge(0xAA54, 24);
+            if (rd8(LevelOver))
+                break;
+            charge(0xAA5A, -4 + 24);
+            if (!--left)
+                break;
+            charge(0xAA5E, -4 + 20);
+            WaitFrame();
+            charge(0xAA62, 20);
+            expired = ObjectExpired();
+            charge(0xAA66, 12);
+            if (expired) {
+                before = -4;
+                break;
+            }
+        }
+        charge(0xAA68, before + 8);
+        do {
+            charge(0xAA6A, 20);
+            Yield();
+            charge(0xAA6E, 100);
+            cpu_set_a3(beam);
+        } while (rd32(beam + BEAM_AT) | rd32(beam + BEAM_AT + 4) | rd32(beam + BEAM_AT + 8) |
+                 rd32(beam + BEAM_AT + 12));
+        charge(0xAA84, 12);
+        beam_free();
+    }
+    charge(0xAA86, 12);
+    ObjectExit();
+}
+
 /* $A92A: a ball that jumps away from the player */
 void TaskBonusBall(void)
 {

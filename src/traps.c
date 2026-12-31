@@ -315,6 +315,17 @@ const trap Traps[] = {
     {0x6A58, 0x6A74, TRAP_ROUTINE, NULL, level_floors},
     {0x6A74, 0x6AE6, TRAP_ROUTINE, LevelFlowers, NULL},
     {0x6AE6, 0x6B5C, TRAP_ROUTINE, LevelLadders, NULL},
+    {0x7EF2, 0x7EFC, TRAP_PART, NULL, NULL},
+    {0x7F98, 0x7FA0, TRAP_PART, NULL, NULL},
+    {0x801E, 0x8026, TRAP_PART, NULL, NULL},
+    {0x80AC, 0x8104, TRAP_PART, NULL, NULL},
+    {0x810E, 0x8122, TRAP_PART, NULL, NULL},
+    {0xC5B8, 0xC5BA, TRAP_PART, NULL, NULL},
+    {0x7B02, 0x7EB4, TRAP_TASK, TaskBoss18, NULL},
+    {0x7EB4, 0x7EF2, TRAP_TASK, TaskBoss18Arm, NULL},
+    {0x7EFC, 0x7F98, TRAP_TASK, TaskBoss18Mouth, NULL},
+    {0x7FA0, 0x8008, TRAP_TASK, TaskBoss18EyeLow, NULL},
+    {0x8026, 0x809C, TRAP_TASK, TaskBoss18EyeHigh, NULL},
     {0x8104, 0x810E, TRAP_ROUTINE, BossHitFlash, NULL},
     {0x8454, 0x847E, TRAP_PART, NULL, NULL},
     {0x8508, 0x859A, TRAP_PART, NULL, NULL},
@@ -341,7 +352,10 @@ const trap Traps[] = {
     {0x999A, 0x99D6, TRAP_ROUTINE, NULL, player_near},
     {0x99D6, 0x9A10, TRAP_TASK, TaskCaughtGlow, NULL},
     {0x9FB4, 0xA042, TRAP_TASK, TaskThrow, NULL},
+    {0xA046, 0xA098, TRAP_TASK, TaskShotUp, NULL},
+    {0xA09C, 0xA14E, TRAP_TASK, TaskBoomerang, NULL},
     {0xA154, 0xA1A0, TRAP_TASK, TaskEnemyLetOut, NULL},
+    {0xA1A0, 0xA200, TRAP_TASK, TaskReachE, NULL},
     {0xA204, 0xA27C, TRAP_TASK, TaskReach7, NULL},
     {0xA27C, 0xA2B2, TRAP_TASK, TaskReachMiddle, NULL},
     {0xA2B2, 0xA2EC, TRAP_TASK, TaskFireworks, NULL},
@@ -355,9 +369,12 @@ const trap Traps[] = {
     {0xA630, 0xA636, TRAP_TASK, TaskSmashPieces, NULL},
     {0xA636, 0xA64E, TRAP_TASK, TaskLiftPieces, NULL},
     {0xA6AE, 0xA75C, TRAP_TASK, TaskLift, NULL},
+    {0xA75C, 0xA7E0, TRAP_TASK, TaskBobber, NULL},
+    {0xA7E0, 0xA800, TRAP_TASK, TaskBobberMount, NULL},
     {0xA800, 0xA87E, TRAP_TASK, TaskBonusBlast, NULL},
     {0xA87E, 0xA922, TRAP_TASK, TaskBonusBeam, NULL},
     {0xA92A, 0xAA1A, TRAP_TASK, TaskBonusBall, NULL},
+    {0xAA22, 0xAA8A, TRAP_TASK, TaskBonus6, NULL},
     {0xAE72, 0xAF3E, TRAP_ROUTINE, BonusOut, NULL},
     {0xB0E0, 0xB10E, TRAP_ROUTINE, NULL, score_popup},
     {0xB10E, 0xB156, TRAP_TASK, TaskScorePopup, NULL},
@@ -543,6 +560,11 @@ bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at)
 void BankFreeAll(void) { call_original(0xBF50); }
 void HiScoreSave(void) { call_original(0xDB2A); }
 void GameOver(void) { call_original(0xDBEE); }
+void BonusBolt(uint32_t place)
+{
+    set(A1, place);
+    call_original(0xAA8A);
+}
 void ExtraBonus(uint32_t player)
 {
     set(A4, player);

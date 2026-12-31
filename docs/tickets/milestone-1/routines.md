@@ -52,7 +52,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$C55A` `KeyboardSend` | new | 4 | 14 |  | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$C568` | same | 1 | 2 |  | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$C56A` `ReadJoysticks` | new | 20 | 78 |  | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
-| `$C5B8` | same | 1 | 2 |  | 05 |  |  |  |  |  | 61876 |  |
+| `$C5B8` `Quake` | same | 1 | 2 |  | 05 |  |  |  |  |  | 61876 |  |
 | `$C820` `VblHandler` | new | 38 | 120 |  | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$C898` `UnusedInt` | new | 1 | 2 |  | 03 | 4 | 4 | 4 | 4 | 4 | 4 |  |
 | `$C89A` `VblRunTick` | near | 4 | 12 | `VblRunTick`, object.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
@@ -313,7 +313,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$A6AE` `TaskLift` | same | 35 | 136 | `TaskLift`, level.c | 12 | 3692 |  |  | 5943 |  | 9219 |  |
 | `$A736` `LiftShot` | near | 13 | 38 | `LiftShot`, level.c | 12 | 3718 |  |  | 6000 |  | 9276 |  |
 | `$A75C` `TaskBobber` | same | 33 | 132 | `TaskBobber`, level.c | 15 |  |  |  | 22741 |  | 55100 |  |
-| `$A7E0` | same | 6 | 32 | `TaskBobberMount`, level.c | 15 |  |  |  | 22797 |  | 55156 |  |
+| `$A7E0` `TaskBobberMount` | same | 6 | 32 | `TaskBobberMount`, level.c | 15 |  |  |  | 22797 |  | 55156 |  |
 | `$C996` `MapDraw` | same | 5 | 16 | `MapDraw`, level.c | 07 | 3688 | 2202 | 2194 | 1966 | 1338 | 2286 |  |
 | `$C9A6` `MapDrawList` | near | 22 | 60 | `MapDrawList`, level.c | 07 | 3688 | 2202 | 2194 | 1966 | 1338 | 2286 |  |
 | `$C9E2` `TileCopy` | new | 12 | 34 |  | 07 | 3688 | 2202 | 2194 | 1966 | 1338 | 2286 |  |
@@ -399,21 +399,21 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$79FE` | same | 26 | 92 | `Boss19Fire`, enemy.c | 20 |  |  |  |  |  | 96622 |  |
 | `$7A5A` | same | 45 | 164 | `TaskBoss19Fireball`, enemy.c | 20 |  |  |  |  |  | 96622 |  |
 | `$7B02` `TaskBoss18` | same | 49 | 204 | `TaskBoss18`, enemy.c | 15 |  |  |  | 24910 |  | 60751 |  |
-| `$7BCE` | same | 159 | 590 | `Boss18Think`, enemy.c | 15 |  |  |  | 25074 |  | 60915 | 1 |
-| `$7E1C` | same | 21 | 68 | `Boss18Swing`, enemy.c | 15 |  |  |  |  |  | 61254 |  |
-| `$7E60` | same | 17 | 54 | `Boss18HoverCheck`, enemy.c | 15 |  |  |  |  |  | 61254 |  |
-| `$7E96` | same | 7 | 30 | in `Boss18HoverCheck`, enemy.c | 15 |  |  |  | 25074 |  | 60915 |  |
-| `$7EB4` | same | 14 | 62 | `TaskBoss18Arm`, enemy.c | 15 |  |  |  | 25074 |  | 60915 |  |
+| `$7BCE` `Boss18Think` | same | 159 | 590 | `Boss18Think`, enemy.c | 15 |  |  |  | 25074 |  | 60915 | 1 |
+| `$7E1C` `Boss18Swing` | same | 21 | 68 | `Boss18Swing`, enemy.c | 15 |  |  |  |  |  | 61254 |  |
+| `$7E60` `Boss18HoverCheck` | same | 17 | 54 | `Boss18HoverCheck`, enemy.c | 15 |  |  |  |  |  | 61254 |  |
+| `$7E96` `BossArmsOut` | same | 7 | 30 | in `TaskBoss18`, enemy.c | 15 |  |  |  | 25074 |  | 60915 |  |
+| `$7EB4` `TaskBoss18Arm` | same | 14 | 62 | `TaskBoss18Arm`, enemy.c | 15 |  |  |  | 25074 |  | 60915 |  |
 | `$7EF2` | same | 2 | 8 | in `TaskBoss18Arm`, enemy.c | 15 |  |  |  | 25074 |  | 60915 |  |
-| `$7EFC` | same | 42 | 156 | `TaskBoss18Mouth`, enemy.c | 15 |  |  |  | 25074 |  | 60915 |  |
+| `$7EFC` `TaskBoss18Mouth` | same | 42 | 156 | `TaskBoss18Mouth`, enemy.c | 15 |  |  |  | 25074 |  | 60915 |  |
 | `$7F98` | same | 2 | 8 | in `TaskBoss18Mouth`, enemy.c | 15 |  |  |  | 25074 |  | 60915 |  |
-| `$7FA0` | same | 28 | 104 | `TaskBoss18Eye`, enemy.c | 15 |  |  |  | 25074 |  | 60915 |  |
+| `$7FA0` `TaskBoss18EyeLow` | same | 28 | 104 | `TaskBoss18Eye`, enemy.c | 15 |  |  |  | 25074 |  | 60915 |  |
 | `$801E` | same | 2 | 8 | in `TaskBoss18Eye`, enemy.c | 15 |  |  |  | 25074 |  | 60915 |  |
-| `$8026` | same | 33 | 118 | `TaskBoss18Eye`, enemy.c | 15 |  |  |  | 25074 |  | 60915 |  |
-| `$80AC` | same | 14 | 48 | `Boss18Hit`, enemy.c | 15 |  |  |  |  |  | 61254 |  |
-| `$80DC` | same | 12 | 40 | `Boss18RodCheck`, enemy.c | 15 |  |  |  |  |  | 61254 |  |
+| `$8026` `TaskBoss18EyeHigh` | same | 33 | 118 | `TaskBoss18Eye`, enemy.c | 15 |  |  |  | 25074 |  | 60915 |  |
+| `$80AC` `Boss18Hit` | same | 14 | 48 | `Boss18Hit`, enemy.c | 15 |  |  |  |  |  | 61254 |  |
+| `$80DC` `Boss18RodCheck` | same | 12 | 40 | `Boss18RodCheck`, enemy.c | 15 |  |  |  |  |  | 61254 |  |
 | `$8104` `BossHitFlash` | same, 1 constant | 3 | 10 | `BossHitFlash`, enemy.c | 15 |  |  |  |  |  | 18457 |  |
-| `$810E` | same | 7 | 20 | in `BossHitFlash`, enemy.c | 15 |  |  |  |  |  | 61254 |  |
+| `$810E` | same | 7 | 20 | `BossTouch`, enemy.c | 15 |  |  |  |  |  | 61254 |  |
 | `$8122` `TaskBoss17` | same | 26 | 118 | `TaskBoss17`, enemy.c | 14 |  |  |  | 17746 |  | 39604 |  |
 | `$8198` `Boss17Think` | same | 72 | 272 | `Boss17Think`, enemy.c | 14 |  |  |  | 17910 |  | 39768 | 1 |
 | `$82A8` `Boss17Move` | same | 45 | 162 | `Boss17Move`, enemy.c | 14 |  |  |  |  |  | 39902 |  |
@@ -492,10 +492,10 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$9F74` `EnemyTargetY` | near | 10 | 38 | `EnemyTargetY`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1453 | 2473 |  |
 | `$9F9A` `EnemyClampX` | same | 10 | 26 | `EnemyClampX`, enemy.c | 15 |  |  |  | 20173 |  | 45474 | 2 |
 | `$9FB4` `TaskThrow` | same | 35 | 142 | `TaskThrow`, enemy.c | 12 | 3915 |  |  | 5165 | 6201 | 10079 |  |
-| `$A046` | same | 22 | 82 | `TaskShotUp`, enemy.c | 15 |  |  |  |  |  |  |  |
-| `$A09C` | same | 44 | 178 | `TaskBoomerang`, enemy.c | 15 |  |  |  | 22685 |  | 54487 |  |
+| `$A046` `TaskShotUp` | same | 22 | 82 | `TaskShotUp`, enemy.c | 15 |  |  |  |  |  |  |  |
+| `$A09C` `TaskBoomerang` | same | 44 | 178 | `TaskBoomerang`, enemy.c | 15 |  |  |  | 22685 |  | 54487 |  |
 | `$A154` `TaskEnemyLetOut` | same | 18 | 76 | `TaskEnemyLetOut`, enemy.c | 13 |  |  |  | 9452 |  | 68128 |  |
-| `$A1A0` | same | 31 | 96 | in `TaskEnemyLetOut`, enemy.c | 15 |  |  |  | 19656 |  | 45292 |  |
+| `$A1A0` `TaskReachE` | same | 31 | 96 | `TaskReachE`, enemy.c | 15 |  |  |  | 19656 |  | 45292 |  |
 | `$A204` `TaskReach7` | same | 36 | 120 | `Reach`, enemy.c | 12 | 7682 |  |  |  |  | 27271 |  |
 | `$A27C` `TaskReachMiddle` | same | 14 | 54 | `TaskReachMiddle`, enemy.c | 12 | 7682 |  |  |  |  | 27271 |  |
 | `$A630` `TaskSmashPieces` | same | 8 | 30 | `TaskSmashPieces`, enemy.c | 11 | 3814 | 3211 | 3031 | 6089 | 2093 | 3275 |  |
@@ -514,7 +514,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$A87E` `TaskBonusBeam` | same | 43 | 164 | `TaskBonusBeam`, bonus.c | 12 |  | 3211 |  |  |  | 9450 |  |
 | `$A92A` `TaskBonusBall` | same | 66 | 240 | `TaskBonusBall`, bonus.c | 12 |  |  |  | 8876 |  | 7646 |  |
 | `$AA22` `TaskBonus6` | near | 30 | 104 | `TaskBonus6`, bonus.c | 15 |  |  |  | 19629 |  | 46659 |  |
-| `$AA8A` | same | 17 | 50 | `BonusBolt`, bonus.c | 17 |  |  |  |  |  | 46705 |  |
+| `$AA8A` `BonusBolt` | same | 17 | 50 | `BonusBolt`, bonus.c | 17 |  |  |  |  |  | 46705 |  |
 | `$AABC` | same | 14 | 42 | `BoltAim`, bonus.c | 17 |  |  |  |  |  | 46705 |  |
 | `$AAE6` | same | 26 | 98 | `TaskBonusBolt`, bonus.c | 17 |  |  |  |  |  | 46707 |  |
 | `$AB48` `TaskBonus4` | same | 21 | 70 | `TaskBonus4`, bonus.c | 16 |  |  |  | 31552 |  | 23538 |  |

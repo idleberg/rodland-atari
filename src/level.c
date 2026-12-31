@@ -612,6 +612,73 @@ void TaskLift(void)
     }
 }
 
+/* A bobber's fields, past an object's */
+#define BOB_LEFT 0x136 /* ticks until it turns around. In the last 11 of them it rests */
+#define BOB_SPAN 0x16C /* and how many that is for a whole way */
+
+/* $A7E0: what a bobber goes up and down over */
+void TaskBobberMount(void)
+{
+    charge(0xA7E0, 88);
+    set_flags(2);
+    wr16(CurrentTask + TASK_PRIO, 0xFE);
+    wr16(CurrentTask + OBJ_FRAME, 0x101C);
+    ObjectStepUntil();
+    charge(0xA7FC, 12);
+    ObjectExit();
+}
+
+/* $A75C: goes down and up again, farther if it's more to the right. A player who touches it dies.
+ */
+void TaskBobber(void)
+{
+    uint32_t object = CurrentTask;
+    bool expired;
+    do {
+        charge(0xA75C, 20);
+        Yield();
+        charge(0xA760, 24);
+    } while (!rd8(InGame));
+    charge(0xA766, -4 + 28);
+    ObjectSpawnChild(0xA7E0); /* TaskBobberMount */
+    charge(0xA76E, 172);
+    set_flags(2);
+    wr16(object + TASK_PRIO, 0xFF);
+    wr16(object + OBJ_FRAME, 0x1010);
+    wr16(object + OBJ_Y + 2, 0x8000); /* half a pixel */
+    wr32(object + OBJ_DY, 0x4000);
+    uint16_t span = (uint16_t)((rd16(object + OBJ_X) >> 5) + 80);
+    wr16(object + BOB_LEFT, span); /* it starts in the middle */
+    wr16(object + BOB_SPAN, (uint16_t)(span * 2));
+    do {
+        uint16_t left = rd16(object + BOB_LEFT);
+        charge(0xA7A8, 28);
+        if (left >= 12) {
+            charge(0xA7B0, -4 + 40);
+            wr32(object + OBJ_Y, rd32(object + OBJ_Y) + rd32(object + OBJ_DY));
+        }
+        charge(0xA7B8, 28);
+        wr16(object + BOB_LEFT, --left);
+        if (!left) {
+            charge(0xA7BE, -4 + 44);
+            wr16(object + BOB_LEFT, rd16(object + BOB_SPAN));
+            wr32(object + OBJ_DY, -rd32(object + OBJ_DY));
+        }
+        charge(0xA7C8, 28);
+        uint32_t player = PlayerTouching(12, 24);
+        charge(0xA7D0, 12);
+        if (player) {
+            charge(0xA7D2, -4 + 16);
+            wr8(player + P_DYING, 0xFF);
+        }
+        charge(0xA7D6, 20);
+        expired = ObjectStep();
+        charge(0xA7DA, 12);
+    } while (!expired);
+    charge(0xA7DC, -4 + 12);
+    ObjectExit();
+}
+
 /* $6840 */
 static void BobberSpawn(uint16_t cell)
 {

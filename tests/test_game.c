@@ -1441,8 +1441,8 @@ static void test_EnemyThink(void)
    state. There are players close to them. */
 static void test_the_throws(void)
 {
-    static const uint32_t routines[] = {0x995C, 0x9FB4, 0xA204, 0xA27C, 0};
-    for (int i = 0; i < 4; i++) {
+    static const uint32_t routines[] = {0x995C, 0x9FB4, 0xA046, 0xA09C, 0xA1A0, 0xA204, 0xA27C, 0};
+    for (int i = 0; i < 8; i++) {
         uint32_t state = 7, x = 0, y = 0;
         begin();
         set_screens();
@@ -1459,15 +1459,15 @@ static void test_the_throws(void)
                 set_word(PARENT + OBJ_X, x);
             }
             if (turn % 10 == 0) {
-                bool reach = rnd(2);
+                uint32_t what = ONE_OF(0x9FB4, 0xA046, 0xA09C, 0xA1A0, 0xA204);
                 y = rnd(0xD0);
                 set_a(5, PARENT);
-                set_a(0, reach ? 0xA204 : 0x9FB4);
+                set_a(0, what);
                 call(0x5DD2); /* ObjectSpawn */
                 set_a0_long(OBJ_X, x << 16);
                 set_a0_long(OBJ_Y, y << 16);
                 set_a0_word(0x144, rnd(2)); /* OBJ_FLAGS */
-                if (reach) {
+                if (what >= 0xA1A0) {
                     set_a0_long(0x16C, PARENT);
                     set_a0_long(OBJ_WATCH, PARENT + 0x134);
                     set_a0_word(OBJ_WATCHED, state);
@@ -1496,7 +1496,8 @@ static void test_the_throws(void)
    What they shoot hits something now and then. And any points, also those that have no frame. */
 static void test_a_bonus(void)
 {
-    static const uint32_t routines[] = {0x999A, 0xA800, 0xA87E, 0xA92A, 0xAE72, 0xB0E0, 0xB10E, 0};
+    static const uint32_t routines[] = {0x999A, 0xA800, 0xA87E, 0xA92A, 0xAA22,
+                                        0xAE72, 0xB0E0, 0xB10E, 0};
     for (int i = 0; i < 8; i++) {
         uint32_t x[2] = {60, 180}, floor = 0;
         begin();
@@ -1521,7 +1522,7 @@ static void test_a_bonus(void)
             }
             set_a(5, PARENT);
             if (turn % 10 == 0) {
-                set_a(0, ONE_OF(0xA800, 0xA87E, 0xA92A));
+                set_a(0, ONE_OF(0xA800, 0xA87E, 0xA92A, 0xAA22));
                 call(0x5DD2); /* ObjectSpawn */
                 set_a0_long(OBJ_X, (x[p] + rnd(24) - 12) << 16);
                 set_a0_long(OBJ_Y, (16 * floor + 10 - rnd(50)) << 16);
@@ -1548,6 +1549,45 @@ static void test_a_bonus(void)
             checkpoint_here();
         }
         compare_each("a bonus", routines);
+    }
+}
+
+static void run_tick(void)
+{
+    op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
+    set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+    call(0x5BB4); /* RunTaskListVbl, RunTaskListFrame */
+    call(0x5BBC);
+    store_a(0x18, RESULTS + 16); /* A3 and A4 */
+    checkpoint_here();
+}
+
+/* A bonus that shoots bolts, until it has none left, the level is over or the bonus is. */
+static void test_the_bolts(void)
+{
+    static const uint32_t routines[] = {0x5B7C, 0xAA22, 0xAE72, 0};
+    for (uint32_t i = 0; i < 3; i++) {
+        uint32_t end = 80 + rnd(300);
+        begin();
+        begin_tasks();
+        call(0xEF80); /* AudioInit */
+        spawn_recorder(0x5C84, TASKS, RESULTS);
+        set_byte(Player1, 0xFF);
+        set_a(0, 0xAA22);
+        call(0x5DD2); /* ObjectSpawn */
+        set_a0_long(OBJ_X, 100 << 16);
+        set_a0_long(OBJ_Y, 100 << 16);
+        set_word(FloorMap + 2 * 7, 0xFFFF);
+        set_long(Player1 + P_X, 100 << 16 | 96);
+        for (uint32_t turn = 0; turn < 640; turn++) {
+            if (turn > 60 && !rnd(4))
+                set_long(Player1 + P_X, rnd(256) << 16 | rnd(0xC0));
+            if (turn == end && i)
+                set_word(i == 1 ? LevelOver : ShotEpoch, 0xFFFF);
+            run_tick();
+        }
+        compare_each("the bolts", routines);
+        assert(rd16(TaskCount) == 1 && !rd8(Beams));
     }
 }
 
@@ -1638,6 +1678,46 @@ static void keep_in_reach(void)
     op((uint16_t)(0x6000 | ((loop - 2 - Code) & 0xFF))); /* bra loop */
 }
 
+/* A player at that X and Y, or at least its record. rod is where the end of its rod is, or 0. */
+static void set_player(uint32_t player, uint32_t at, uint32_t rod)
+{
+    set_byte(player, rnd(6) ? 0xFF : 0);
+    set_byte(player + P_HIT, rnd(3) ? 0xFF : 0);
+    set_byte(player + P_DYING, 0);
+    set_long(player + P_X, at);
+    set_long(player + P_HOLD, rod);
+}
+
+/* Two bobbers go up and down until the level's end, with players close to one of them. */
+static void test_a_bobber(void)
+{
+    static const uint32_t routines[] = {0x995C, 0xA75C, 0xA7E0, 0};
+    for (int i = 0; i < 4; i++) {
+        uint32_t x[2], y[2];
+        begin();
+        set_screens();
+        write_frames();
+        begin_tasks();
+        spawn_recorder(0x5C84, TASKS, RESULTS);
+        for (uint32_t n = 0; n < 2; n++) {
+            x[n] = 16 * rnd(16), y[n] = 16 * rnd(13) + 8;
+            set_a(0, 0xA75C);
+            call(0x5DD2); /* ObjectSpawn */
+            set_a0_long(OBJ_X, x[n] << 16);
+            set_a0_long(OBJ_Y, y[n] << 16);
+        }
+        for (uint32_t turn = 0; turn < 300; turn++) { /* each turns around twice in that */
+            uint32_t n = rnd(2);
+            set_byte(InGame, turn < 4 ? 0 : 0xFF);
+            if (turn == 298)
+                set_word(ObjectEpoch, turn);
+            set_player(rnd(2) ? Player1 : Player2, near(x[n], y[n]), 0);
+            run_tick();
+        }
+        compare_each("a bobber", routines);
+    }
+}
+
 /* The start of a round with a boss, whose bank has the frames of the first one. */
 static void begin_a_boss(uint32_t bank)
 {
@@ -1652,26 +1732,6 @@ static void begin_a_boss(uint32_t bank)
     spawn(0x5C84, -0x7FFF, 0x551E); /* SpawnTaskVbl: TaskRender, TaskCopperSwap */
     spawn(0x5C84, 0x7FFF, 0x5556);
     spawn_recorder(0x5C84, TASKS, RESULTS);
-}
-
-/* A player at that X and Y, or at least its record. rod is where the end of its rod is, or 0. */
-static void set_player(uint32_t player, uint32_t at, uint32_t rod)
-{
-    set_byte(player, rnd(6) ? 0xFF : 0);
-    set_byte(player + P_HIT, rnd(3) ? 0xFF : 0);
-    set_byte(player + P_DYING, 0);
-    set_long(player + P_X, at);
-    set_long(player + P_HOLD, rod);
-}
-
-static void run_tick(void)
-{
-    op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
-    set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
-    call(0x5BB4); /* RunTaskListVbl, RunTaskListFrame */
-    call(0x5BBC);
-    store_a(0x18, RESULTS + 16); /* A3 and A4 */
-    checkpoint_here();
 }
 
 /* A boss of the first stage, and minions of all banks, with players close to one of them. They're
@@ -1818,6 +1878,91 @@ static void test_the_second_boss(void)
             compare_each("the second boss", routines);
         else
             compare("the second boss", EVERYTHING);
+    }
+}
+
+/* The third stage's boss with its arms, eyes and mouth, the minions that come out of that, and
+   players who touch it or have a rod there. In every second round, it comes in from not far above
+   its place, and only gets a push now and then. In the others, it's put into any state at any
+   height all the time. Its task writes its Y back after each wait, so only a DY gets it there, and
+   all else is for the tick after that. */
+static void test_the_third_boss(void)
+{
+    static const uint32_t routines[] = {0x5508, 0x5B7C, 0x5B88, 0x6058, 0x606A, 0x7B02, 0x7EB4,
+                                        0x7EFC, 0x7FA0, 0x8026, 0x8104, 0x97FC, 0x995C, 0};
+    for (int i = 0; i < 20; i++) {
+        bool alone = i % 2, there = false;
+        uint32_t x = 0x80, y = 100, turns = alone ? 240 : 80; /* for each boss */
+        begin_a_boss(24);
+        for (uint32_t turn = 0; turn < 240; turn++) {
+            uint32_t tick = turn % turns, skip;
+            set_byte(InGame, tick < 4 ? 0 : 0xFF);
+            if (tick == 0) { /* the last one may still wait, to see whether it was the last enemy */
+                set_word(EnemiesLeft, rnd(2) ? 0 : 1 + rnd(4));
+                set_word(PARENT + OBJ_FRAME, 24 << 8);
+                set_a(5, PARENT);
+                set_a(0, 0x7B02);
+                call(0x5DD2); /* ObjectSpawn */
+            }
+            if (tick == 6) {                         /* it waits for 150 */
+                op_long(0x06B9, rnd(2) ? 150 : 140); /* addi.l #n,FrameCount */
+                op(FrameCount >> 16), op((uint16_t)FrameCount);
+            }
+            if (there || (tick > 6 && alone && !rnd(40))) {
+                skip = find_object(0x0C68, 0xFF, TASK_PRIO); /* only the boss has that */
+                if (!alone) {
+                    x = 0x20 + rnd(0xC0);
+                    set_a0_long(OBJ_X, x << 16 | rnd(0x10000));
+                    set_a0_long(OBJ_DX, rnd(4) ? rnd(0x30000) - 0x18000 : 0);
+                    set_a0_long(OBJ_DY, rnd(2) ? 0xFFFF0000 + rnd(0x10000) : rnd(0x20000));
+                    set_a0_word(0x134, ONE_OF(1, 1, 1, 2, 2, 7, 7, 9, 9, 11, 11, 14, 0));
+                    set_a0_long(0x170, ONE_OF(0, 0x800, (uint32_t)-0x800)); /* its pull */
+                } else if (there) {
+                    set_a0_long(OBJ_DY, 0);
+                    set_a0_word(0x134, 14);
+                }
+                there = false;
+                set_a0_word(0x136, ONE_OF(0, 1, 2, rnd(0x30)));
+                set_a0_word(0x140, 1 + rnd(3)); /* hits */
+                set_a0_word(0x16E, rnd(3) ? 0 : rnd(10));
+                wr16(skip, (uint16_t)(Code - skip));
+            } else if (alone ? tick == 20 : tick > 6 && !rnd(3)) {
+                if (!alone)
+                    y = ONE_OF(rnd(0x20), 0x20 + rnd(0x50), 0x6E, 0x90 + rnd(16), 0x1F0, 0xFFFF);
+                there = true;
+                skip = find_object(0x0C68, 0xFF, TASK_PRIO);
+                op_long(0x203C, y << 16 | rnd(0x10000)); /* move.l #y,D0 */
+                op(0x90A8), op(OBJ_Y);                   /* sub.l OBJ_Y(A0),D0 */
+                op(0x2140), op(OBJ_DY);                  /* move.l D0,OBJ_DY(A0) */
+                set_a0_word(0x134, 2);
+                wr16(skip, (uint16_t)(Code - skip));
+            }
+            if (tick > 8 && !rnd(8)) { /* the mouth, which is before the minions in the list */
+                skip = find_object(0x0C68, 24 << 8 | 2, OBJ_FRAME);
+                set_a0_word(0x136, ONE_OF(1, 2, 6, 0x10, 0x15));
+                wr16(skip, (uint16_t)(Code - skip));
+            }
+            if (!rnd(4)) /* with the first one, the next number has a 0 in its lower half */
+                set_long(RandomSeed, ONE_OF(1 + rnd(0x7FFF), rnd(0x10000) << 16 | rnd(0x10000)));
+            if (!rnd(10))
+                set_word(QuakeY, rnd(9) - 4); /* always 0 in the game */
+            if (!rnd(10))
+                set_word(EnemiesLeft, rnd(2));
+            if (!rnd(6))
+                set_word(FloorMap + 2 * rnd(14), ONE_OF(0, 0xFFFF, 0xFFFF, rnd(0x10000)));
+            set_player(rnd(2) ? Player1 : Player2, near(x, y), rnd(3) ? 0 : near(x, y));
+            keep_in_reach();
+            set_byte(FrameSkip, rnd(5) ? 0 : 0xFF);
+            if (tick == turns - 2) {
+                set_word(EnemiesLeft, 1 + rnd(2));
+                set_word(EnemyEpoch, turn);
+            }
+            run_tick();
+        }
+        if (i < 4)
+            compare_each("the third boss", routines);
+        else
+            compare("the third boss", EVERYTHING);
     }
 }
 
@@ -2728,10 +2873,13 @@ int main(void)
     test_EnemyThink();
     test_the_throws();
     test_a_bonus();
+    test_the_bolts();
     test_a_lift();
+    test_a_bobber();
     test_a_boss();
     test_the_first_boss();
     test_the_second_boss();
+    test_the_third_boss();
     test_the_music();
     test_a_voice();
     test_a_channel();
