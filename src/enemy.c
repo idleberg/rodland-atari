@@ -2669,7 +2669,7 @@ static bool BossHit(void)
     return true;
 }
 
-/* $8912, $8C88 and $810E: a player who touches it dies. */
+/* $8912, $8C88, $810E and $6EDA: a player who touches it dies. */
 static void BossTouch(uint32_t at, uint16_t dx, uint16_t dy)
 {
     charge(at, 28);
@@ -3332,10 +3332,11 @@ void TaskBossMinion(void)
 #define SPOUT_Y 0x16C     /* the boss's at the start. The spout is over once that changes */
 #define SPOUT_TICKS 0x16E /* until the next minion */
 
-/* Whether there's a rod where the boss is now. It takes a hit then. */
-static void boss_rod_check(uint32_t at, uint16_t dx, uint16_t dy)
+/* Whether there's a rod where the boss is now. It takes a hit then. With parts, BossPartHit tells
+   them. */
+static void boss_rod_check(uint32_t at, uint16_t dx, uint16_t dy, bool parts)
 {
-    uint32_t object = CurrentTask;
+    uint32_t object = CurrentTask, end = at + (parts ? 0x26 : 0x22);
     charge(at, 28);
     uint32_t player = PlayerHolding(dx, dy);
     charge(at + 0x8, 12);
@@ -3349,15 +3350,16 @@ static void boss_rod_check(uint32_t at, uint16_t dx, uint16_t dy)
             charge(at + 0x18, -4 + 16);
             wr16(object + E_HITS, (uint16_t)(hits - 1));
         }
-        charge(at + 0x1C, 32);
-        wr8(BossPartHit, 0xFF);
+        charge(at + 0x1C, parts ? 32 : 16);
+        if (parts)
+            wr8(BossPartHit, 0xFF);
         wr16(object + B_REST, 10);
     }
-    charge(at + 0x26, 16);
+    charge(end, 16);
 }
 
 /* $8572 */
-static void BossPartCheck(void) { boss_rod_check(0x8572, 0x20, 0x10); }
+static void BossPartCheck(void) { boss_rod_check(0x8572, 0x20, 0x10, true); }
 
 static void move_x(int16_t d) { wr16(CurrentTask + OBJ_X, (uint16_t)(obj_x() + d)); }
 
@@ -3387,27 +3389,30 @@ static void boss17_parts_check(void)
 }
 
 /* A rod hits it, if none has in the last ten ticks. True after the last hit. It leaves in state 9,
-   which takes so many ticks. */
-static bool boss_hit(uint32_t at, void (*check)(void), uint16_t ticks)
+   which takes so many ticks. parts is as in boss_rod_check. */
+static bool boss_hit(uint32_t at, void (*check)(void), uint16_t ticks, bool parts)
 {
     uint32_t object = CurrentTask;
     uint16_t rest = rd16(object + B_REST);
-    charge(at, 40);
-    wr8(BossPartHit, 0);
+    charge(at, parts ? 40 : 24);
+    if (parts) {
+        wr8(BossPartHit, 0);
+        at += 4;
+    }
     if (rest) {
-        charge(at + 0xA, -4 + 16);
+        charge(at + 0x6, -4 + 16);
         wr16(object + B_REST, (uint16_t)(rest - 1));
-        charge(at + 0xE, 20);
+        charge(at + 0xA, 20);
         return false;
     }
-    charge(at + 0x12, 20);
+    charge(at + 0xE, 20);
     check();
-    charge(at + 0x14, 24);
+    charge(at + 0x10, 24);
     if (rd16(object + E_HITS)) {
-        charge(at + 0xE, 20);
+        charge(at + 0xA, 20);
         return false;
     }
-    charge(at + 0x1A, -4 + 80);
+    charge(at + 0x16, -4 + 80);
     wr8(BossPartHit, 0);
     wr8(BossBeaten, 0xFF);
     set_state(9, ticks);
@@ -3415,7 +3420,7 @@ static bool boss_hit(uint32_t at, void (*check)(void), uint16_t ticks)
 }
 
 /* $8508 */
-static bool Boss17Hit(void) { return boss_hit(0x8508, boss17_parts_check, 300); }
+static bool Boss17Hit(void) { return boss_hit(0x8508, boss17_parts_check, 300, true); }
 
 /* $82CC: it's under the floor, and comes up somewhere else. It faces the middle, and in one of
    eight times, it's in the middle itself if it's in one of the two places there. */
@@ -3825,24 +3830,30 @@ static void boss18_blinks(uint32_t at, int cycles, int bit)
    rts. */
 static void Quake(void) { charge(0xC5B8, 16); }
 
-/* $80DC */
-static void Boss18RodCheck(void) { boss_rod_check(0x80DC, 0x30, 0x30); }
-
-/* $80AC */
-static bool Boss18Hit(void) { return boss_hit(0x80AC, Boss18RodCheck, 100); }
-
-/* How each state starts in which it can be hit: a player who touches it dies, and a rod hits it.
-   True after the last hit, and end is the rts for that. */
-static bool boss18_beaten(uint32_t at, uint32_t end)
+/* How a state of a boss starts in which it can be hit: a player who touches it dies (touch is
+   where that is), and was_hit sees whether a rod hits it. True after the last hit, and end is the
+   rts for that. */
+static bool boss_beaten(uint32_t at, uint32_t end, uint32_t touch, uint16_t reach_to, hit *was_hit)
 {
     charge(at, 20);
-    BossTouch(0x810E, 0x30, 0x30);
+    BossTouch(touch, reach_to, reach_to);
     charge(at + 0x4, 20);
-    bool is = Boss18Hit();
+    bool is = was_hit();
     charge(at + 0x8, 12);
     if (is)
         charge(end, 16);
     return is;
+}
+
+/* $80DC */
+static void Boss18RodCheck(void) { boss_rod_check(0x80DC, 0x30, 0x30, true); }
+
+/* $80AC */
+static bool Boss18Hit(void) { return boss_hit(0x80AC, Boss18RodCheck, 100, true); }
+
+static bool boss18_beaten(uint32_t at, uint32_t end)
+{
+    return boss_beaten(at, end, 0x810E, 0x30, Boss18Hit);
 }
 
 /* $7E1C: from side to side. Near one, it's pulled back to the other. */
@@ -4348,3 +4359,207 @@ static void boss18_eye(bool upper)
 /* $7FA0 and $8026 */
 void TaskBoss18EyeLow(void) { boss18_eye(false); }
 void TaskBoss18EyeHigh(void) { boss18_eye(true); }
+
+/* --- The last stage's boss --- */
+
+/* It has four forms, and lets out the next one each time that it's beaten. The first one jumps on
+   the floor, always to a player. */
+
+/* $6D40 */
+static void Boss19RodCheck(void) { boss_rod_check(0x6D40, 0x18, 0xC, false); }
+
+/* $6D14 */
+static bool Boss19Hit(void) { return boss_hit(0x6D14, Boss19RodCheck, 100, false); }
+
+static bool boss19_beaten(uint32_t at, uint32_t end)
+{
+    return boss_beaten(at, end, 0x6EDA, 0x18, Boss19Hit);
+}
+
+/* $6D64: it stays in the level. */
+static void Boss19Move(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x6D64, 112);
+    add_long(OBJ_Y, rd32(object + OBJ_DY));
+    add_long(OBJ_X, rd32(object + OBJ_DX));
+    int16_t x = obj_x();
+    if (x < 8) {
+        charge(0x6D7E, -4 + 16);
+        wr16(object + OBJ_X, 8);
+    }
+    charge(0x6D84, 20);
+    if (x > 0xF8) {
+        charge(0x6D8A, -4 + 16);
+        wr16(object + OBJ_X, 0xF8);
+    }
+    charge(0x6D90, 16);
+}
+
+/* $6C9C and $6D04: its frame, or the one for a while after a hit */
+static void boss19_frame(uint32_t at, uint8_t frame)
+{
+    if (rd16(CurrentTask + B_REST)) {
+        charge(at, -4 + 4);
+        frame = 2;
+    }
+    charge(at + 0x2, 12);
+    wr8(CurrentTask + OBJ_FRAME + 1, frame);
+    charge(at + 0x6, 16);
+}
+
+/* $6C18: state 14. It blinks where it comes in. */
+static void boss19_comes_in(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x6C18, 28);
+    if (time_up()) {
+        charge(0x6C34, 32);
+        wr16(object + E_STATE, 2);
+        return;
+    }
+    charge(0x6C1E, -4 + 24);
+    if (!rd8(FrameSkip)) {
+        charge(0x6C24, -4 + 20);
+        wr8(object + OBJ_FLAGS, rd8(object + OBJ_FLAGS) ^ 4);
+    }
+    frame_set(0x6C2A, 0, 0, 32);
+}
+
+/* $6C56: state 2. It falls, and jumps from the floor. */
+static void boss19_falls(void)
+{
+    uint32_t object = CurrentTask;
+    if (boss19_beaten(0x6C56, 0x6CA2))
+        return;
+    charge(0x6C60, -4 + 68);
+    add_long(OBJ_DY, 0x6000);
+    if ((int32_t)rd32(object + OBJ_DY) > 0x40000) {
+        charge(0x6C72, -4 + 24);
+        wr32(object + OBJ_DY, 0x40000);
+    }
+    charge(0x6C7A, 20);
+    Boss19Move();
+    charge(0x6C7E, 28);
+    if (obj_y() < 0xC0) {
+        uint8_t frame = 1;
+        charge(0x6C86, -4 + 20);
+        ObjectAnimStop();
+        charge(0x6C8A, 32);
+        if ((int16_t)rd16(object + OBJ_DY) < 2) {
+            charge(0x6C94, -4 + 4);
+            frame = 0;
+        }
+        charge(0x6C96, 24);
+        boss19_frame(0x6C9C, frame);
+        return;
+    }
+    charge(0x6CA4, 20);
+    uint32_t player = PlayerPick(), dx = 0x10000;
+    charge(0x6CA8, 60);
+    wr32(object + E_TARGET, player);
+    if ((int16_t)(rd16(player + P_X) - obj_x()) < 0) {
+        charge(0x6CBA, -4 + 12);
+        dx = -dx;
+    }
+    charge(0x6CBE, 36);
+    wr32(object + OBJ_DX, dx);
+    uint32_t random = RandomNext();
+    charge(0x6CC6, 92);
+    wr32(object + OBJ_DY, -(((random & 3) + 5) << 16));
+    set_state(1, 10);
+}
+
+/* $6CE4: state 1. It goes up. */
+static void boss19_jumps(void)
+{
+    if (boss19_beaten(0x6CE4, 0x6D0A))
+        return;
+    charge(0x6CEE, -4 + 20);
+    Boss19Move();
+    charge(0x6CF2, 28);
+    if (time_up()) {
+        charge(0x6D0C, 32);
+        wr16(CurrentTask + E_STATE, 2);
+        return;
+    }
+    charge(0x6CF8, -4 + 20);
+    ObjectAnimStop();
+    charge(0x6CFC, 28);
+    boss19_frame(0x6D04, 0);
+}
+
+/* $6C3C: state 9. It's beaten. While its next form comes in, its parts show it changing. */
+static void boss19_changes(void)
+{
+    charge(0x6C3C, 28);
+    ObjectSpawnChildRetry(0x6EEE); /* TaskBoss19B */
+    charge(0x6C44, 52);
+    wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) + 1));
+    wr16(BossPose, 9);
+    Boss19Parts();
+    charge(0x6C52, 12);
+    ObjectExpire();
+}
+
+/* $6BF2: a tick of it, by E_STATE */
+static void Boss19Think(void)
+{
+    static const uint8_t states[] = {14, 1, 2, 9};
+    if (!state_in(0x6BF2, states, sizeof states))
+        return;
+    switch (rd16(CurrentTask + E_STATE)) {
+    case 1:
+        boss19_jumps();
+        break;
+    case 2:
+        boss19_falls();
+        break;
+    case 9:
+        boss19_changes();
+        break;
+    default: /* 14 */
+        boss19_comes_in();
+    }
+}
+
+/* $6B5C */
+void TaskBoss19(void)
+{
+    uint32_t object = CurrentTask;
+    bool expired;
+    boss_waits(0x6B5C);
+    charge(0x6B6E, -4 + 100);
+    clear_flags(1);
+    set_flags(2);
+    wr16(object + TASK_PRIO, 0);
+    wr16(BossPose, 1);
+    WaitTicks(150);
+    charge(0x6B8C, 20);
+    uint32_t player = PlayerPick();
+    charge(0x6B90, 208);
+    wr32(object + E_TARGET, player);
+    wr16(object + B_REST, 0);
+    wr16(object + 0x16C, 0x80); /* only its next forms use that */
+    wr16(object + OBJ_X, 0x88);
+    wr16(object + OBJ_Y, 0x20);
+    wr16(object + E_HITS, 15);
+    wr8(BossPartHit, 0);
+    wr8(BossBeaten, 0);
+    set_state(14, 100);
+    wr32(object + OBJ_DX, 0);
+    wr32(object + OBJ_DY, 0);
+    do {
+        charge(0x6BCC, 20);
+        Boss19Think();
+        charge(0x6BD0, 60);
+        boss_at_set();
+        expired = ObjectStep();
+        charge(0x6BE0, 12);
+    } while (!expired);
+    charge(0x6BE2, -4 + 60);
+    wr8(BossBusy, 0);
+    wr8(BossHalfRate, 0);
+    wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) - 1));
+    ObjectExit();
+}

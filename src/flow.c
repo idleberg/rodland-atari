@@ -444,6 +444,41 @@ static void HiScoreLoad(void)
     FreeMem(buf, SECTOR_SIZE);
 }
 
+/* $DB84 */
+static void HiScoreWrite(uint32_t buf)
+{
+    charge(0xDB84, 60);
+    DiskIo(HISCORE_SECTOR, 1, DISK_MOTOR_OFF | 1, buf);
+    charge(0xDB98, 20);
+}
+
+/* $DB2A: the same 16 bytes of each entry, to the disk. If that fails, the original formats the
+   track and tries once more ($DB5E to $DB74), and then it goes on in any case. DiskIo never fails
+   here, so that isn't translated. */
+void HiScoreSave(void)
+{
+    if (ORIGINAL(0xDB2A))
+        return;
+    charge(0xDB2A, 32);
+    uint32_t buf = AllocMemWait(SECTOR_SIZE);
+    charge(0xDB34, 28);
+    wr32(HiScoreBuf, buf);
+    charge(0xDB3A, -4 + 40);
+    for (uint32_t entry = HiScoreList, to = buf;; to += 16) {
+        charge(0xDB54, 28);
+        entry = rd32(entry);
+        if (entry == HiScoreList)
+            break;
+        charge(0xDB46, 96);
+        memcpy(ram + to, ram + entry + HISCORE_NAME, 16);
+    }
+    charge(0xDB5A, 20);
+    HiScoreWrite(buf);
+    charge(0xDB5C, 12);
+    charge(0xDB76, 40);
+    FreeMem(buf, SECTOR_SIZE);
+}
+
 /* $DA6C: ten entries, from 100,000 down to 10,000, and then the disk's, unless Del was pressed: it
    makes these the disk's */
 void HiScoreInit(void)
@@ -642,6 +677,365 @@ void HiScoreShow(void)
     charge(0xDB28, 16);
 }
 
+/* --- The names --- */
+
+/* The letters that a name can have. The first one takes the last letter back, and the one at
+   LETTER_END ends the name. Both are a space in it. */
+#define NAME_LETTERS 0xDF34u
+#define LETTER_END 0x3A
+#define NAME_LENGTH 8
+
+/* How many ticks a direction is held until it counts again, and then every so many */
+#define REPEAT_FIRST 25
+#define REPEAT_NEXT 5
+
+/* What the original has in registers while a player types */
+typedef struct {
+    uint32_t player, entry, joy;
+    uint16_t at;     /* which letter of the name */
+    int16_t letter;  /* and what's there, in NAME_LETTERS */
+    uint16_t repeat; /* ticks until a direction that's held counts again */
+    uint16_t again;  /* its bit, once it does */
+} typing;
+
+/* $DCD4: its place is before the first one that hasn't more. */
+static void HiScoreSort(uint32_t entry)
+{
+    uint32_t next = rd32(entry), prev = rd32(entry + 4), at = HiScoreList;
+    charge(0xDCD4, 152);
+    wr32(prev, next);
+    wr32(next + 4, prev);
+    for (;;) {
+        charge(0xDCFE, 28);
+        at = rd32(at);
+        if (at == HiScoreList)
+            break;
+        charge(0xDCF6, 28);
+        if (rd32(entry + HISCORE_SCORE) >= rd32(at + HISCORE_SCORE))
+            break;
+        charge(0xDCFC, 4);
+    }
+    charge(0xDD04, 124);
+    prev = rd32(at + 4);
+    wr32(entry + 4, prev);
+    wr32(at + 4, entry);
+    wr32(entry, at);
+    wr32(prev, entry);
+}
+
+/* $DC84: a player with as much as the last entry or more gets that one, without a name yet. */
+static void HiScoreEnter(uint32_t player)
+{
+    charge(0xDC84, 44);
+    wr32(player + P_ENTRY, 0);
+    charge(0xDCBA, 68);
+    uint32_t entry = rd32(HiScoreList + 4), score = rd32(player + P_HISCORE);
+    bool in = score >= rd32(entry + HISCORE_SCORE);
+    charge(in ? 0xDCCC : 0xDCD0, in ? 24 : 20);
+    charge(0xDC8A, 12);
+    if (in) {
+        charge(0xDC8C, -4 + 148);
+        wr32(player + P_ENTRY, entry);
+        memset(ram + entry + HISCORE_NAME, ' ', NAME_LENGTH);
+        wr32(entry + HISCORE_SCORE, score);
+        wr16(entry + HISCORE_LEVEL, rd16(LevelIndex));
+        HiScoreSort(entry);
+        charge(0xDCB2, 36);
+        wr32(player + P_HISCORE, 0);
+    }
+    charge(0xDCB8, 16);
+}
+
+/* $DC64 */
+static void HiScoreRank(uint32_t player)
+{
+    uint16_t rank = 0;
+    charge(0xDC64, 28);
+    for (uint32_t entry = HiScoreList;; rank++) {
+        charge(0xDC76, 28);
+        entry = rd32(entry);
+        if (entry == HiScoreList) {
+            charge(0xDC7C, 4);
+            rank = 0xFFFF;
+            break;
+        }
+        charge(0xDC6E, 28);
+        if (entry == rd32(player + P_ENTRY))
+            break;
+        charge(0xDC74, 4);
+    }
+    charge(0xDC7E, 28);
+    wr16(player + P_RANK, rank);
+}
+
+/* $DF70: the next letter goes where this one is in the table. */
+static void EntryCursor(const typing *t)
+{
+    charge(0xDF70, 68);
+    wr16(PrintCol, (uint16_t)(t->at + 16));
+    wr16(PrintRow, (uint16_t)(2 * rd16(t->player + P_RANK) + 7));
+}
+
+/* $DEFA: the letter, in the table and in the name. Past the last one comes the first, and the other
+   way around. */
+static void EntryShow(typing *t)
+{
+    charge(0xDEFA, 16);
+    if (t->letter < 0) {
+        charge(0xDEFE, -4 + 4);
+        t->letter = LETTER_END;
+    }
+    charge(0xDF00, 20);
+    if (t->letter > LETTER_END) {
+        charge(0xDF06, -4 + 4);
+        t->letter = 0;
+    }
+    charge(0xDF08, 100);
+    EntryCursor(t);
+    uint8_t letter = rd8(NAME_LETTERS + (uint32_t)t->letter), in_name = letter;
+    bool end = t->letter == LETTER_END;
+    charge(0xDF0E, 20);
+    if (!end)
+        charge(0xDF14, -4 + 16);
+    if (end || !t->letter) {
+        charge(0xDF18, (end ? 0 : -4) + 28);
+        in_name = ' ';
+    } else {
+        charge(0xDF20, 24);
+    }
+    wr8(t->entry + HISCORE_NAME + t->at, in_name);
+    charge(0xDF26, 36);
+    PrintChar(letter);
+    charge(0xDF2E, 100);
+}
+
+/* $DFDE */
+static void EntryYield(void)
+{
+    charge(0xDFDE, 100);
+    Yield();
+    charge(0xDFE6, 100);
+}
+
+/* $DFCC: until fire is up. It only looks every fourth time. */
+static void EntryFireRelease(const typing *t)
+{
+    uint16_t in;
+    do {
+        for (uint32_t at = 0xDFCC; at < 0xDFD4; at += 2) {
+            charge(at, 20);
+            EntryYield();
+        }
+        charge(0xDFD4, 8); /* an interrupt writes that: the end of a charge */
+        in = rd16(t->joy);
+        charge(0xDFD6, 20);
+    } while (in & 0x80);
+    charge(0xDFDC, 16);
+}
+
+/* $DF86: until up, down or fire, or until AttractAbort is set. True if it's fire. */
+static bool EntryWait(typing *t, uint16_t *in)
+{
+    for (;;) {
+        charge(0xDF86, 8); /* interrupts write this and AttractAbort: ends of charges */
+        *in = rd16(t->joy) | t->again;
+        t->again = 0;
+        charge(0xDF88, 20);
+        bool over = rd8(AttractAbort);
+        charge(0xDF90, 12);
+        if (!over) {
+            charge(0xDF92, -4 + 20);
+            over = *in & 1;
+        }
+        if (!over) {
+            charge(0xDF98, 20);
+            over = *in & 4;
+        }
+        if (over)
+            break;
+        charge(0xDF9E, 20);
+        if (*in & 0x80) {
+            charge(0xDFAA, 4);
+            charge(0xDFAC, 16);
+            return true;
+        }
+        charge(0xDFA4, 20);
+        EntryYield();
+        charge(0xDFA8, 12);
+    }
+    charge(0xDFAC, 16);
+    return false;
+}
+
+/* $DFAE and $DFB2: until up or down is let go, or counts again */
+static void EntryRepeat(typing *t, bool up)
+{
+    uint16_t bit = up ? 1 : 4, in;
+    charge(up ? 0xDFAE : 0xDFB2, up ? 16 : 4);
+    do {
+        charge(0xDFB4, 16);
+        if (!--t->repeat) {
+            charge(0xDFC6, 12);
+            t->again |= bit;
+            t->repeat = REPEAT_NEXT;
+            charge(0xDFCA, 16);
+            return;
+        }
+        charge(0xDFB8, -4 + 20);
+        EntryYield();
+        charge(0xDFBC, 8); /* as in EntryFireRelease */
+        in = rd16(t->joy);
+        charge(0xDFBE, 16);
+    } while (in & bit);
+    charge(0xDFC2, 16);
+    t->repeat = REPEAT_FIRST;
+    charge(0xDFCA, 16);
+}
+
+/* $DEA2: one letter. Up and down change it, and fire takes it. AttractAbort takes the last one
+   back. It returns how far it goes on: 1 or -1. */
+static int16_t EntryChar(typing *t)
+{
+    uint16_t in;
+    charge(0xDEA2, 36);
+    EntryShow(t);
+    charge(0xDEA8, 20);
+    EntryFireRelease(t);
+    charge(0xDEAC, 8);
+    t->repeat = REPEAT_FIRST;
+    t->again = 0;
+    for (;;) {
+        charge(0xDEB0, 20);
+        bool fire = EntryWait(t, &in);
+        charge(0xDEB4, 12);
+        if (fire)
+            break;
+        charge(0xDEB6, -4 + 12);
+        bool abort = rd8(AttractAbort); /* an interrupt writes that: the end of a charge */
+        charge(0xDEBA, 12);
+        if (abort) {
+            charge(0xDED6, 4);
+            t->letter = 0;
+            break;
+        }
+        charge(0xDEBC, -4 + 20);
+        bool up = in & 1;
+        charge(up ? 0xDEC2 : 0xDECC, 24);
+        t->letter += up ? 1 : -1;
+        EntryShow(t);
+        charge(up ? 0xDEC6 : 0xDED0, 20);
+        EntryRepeat(t, up);
+        charge(up ? 0xDECA : 0xDED4, 12);
+    }
+    charge(0xDED8, 100);
+    EntryCursor(t);
+    charge(0xDEE0, 120);
+    PrintChar(rd8(t->entry + HISCORE_NAME + t->at));
+    charge(0xDEEC, 104);
+    if (!t->letter)
+        charge(0xDEF6, -4 + 4);
+    charge(0xDEF8, 16);
+    return t->letter ? 1 : -1;
+}
+
+/* $DE6E: a player's name, if there's an entry for it */
+static void name_entry(uint32_t player)
+{
+    charge(0xDE6E, 16);
+    wr8(AttractAbort, 0); /* a VBL can set it: a charge of its own */
+    charge(0xDE72, 24);
+    int before = 0;
+    if (!(rd16(player + P_RANK) & 0x8000)) {
+        typing t = {player, rd32(player + P_ENTRY), rd32(player + P_JOY), 0, 1, 0, 0};
+        charge(0xDE78, -4 + 24);
+        for (;;) {
+            charge(0xDE80, 20);
+            int16_t step = EntryChar(&t);
+            charge(0xDE82, 16);
+            t.at = (uint16_t)(t.at + step);
+            if (t.at & 0x8000) {
+                charge(0xDE86, -4 + 4);
+                t.at = 0;
+            }
+            charge(0xDE88, 20);
+            if (t.letter == LETTER_END)
+                break;
+            charge(0xDE8E, -4 + 12);
+            bool abort = rd8(AttractAbort);
+            charge(0xDE92, 12);
+            if (abort)
+                break;
+            charge(0xDE94, -4 + 20);
+            if (t.at >= NAME_LENGTH) {
+                before = -4;
+                break;
+            }
+        }
+    }
+    charge(0xDE9A, before + 28);
+    wr8(EntryRunning, (uint8_t)(rd8(EntryRunning) - 1));
+    TaskExit();
+}
+
+/* $DE64 and $DE6A */
+void TaskNameEntry1(void)
+{
+    charge(0xDE64, 20);
+    name_entry(Player1);
+}
+void TaskNameEntry2(void)
+{
+    charge(0xDE6A, 8);
+    name_entry(Player2);
+}
+
+/* $DBEE: if a player gets into the table, it's shown, and they type their names, both at once if
+   it's two. Then it's saved. */
+void GameOver(void)
+{
+    if (ORIGINAL(0xDBEE))
+        return;
+    charge(0xDBEE, 28);
+    HiScoreEnter(Player1);
+    charge(0xDBF6, 28);
+    HiScoreEnter(Player2);
+    charge(0xDBFE, 28);
+    HiScoreRank(Player1);
+    charge(0xDC04, 28);
+    HiScoreRank(Player2);
+    charge(0xDC0A, 36);
+    if (!(rd16(Player1 + P_RANK) & rd16(Player2 + P_RANK) & 0x8000)) {
+        bool running;
+        charge(0xDC14, -4 + 28);
+        PaletteSet(0x55B6);
+        charge(0xDC1C, 20);
+        ScreenFill();
+        charge(0xDC20, 32);
+        wr8(EntryRunning, 2);
+        wr16(SongRequest, 6); /* a VBL reads that: the end of a charge */
+        charge(0xDC2C, 20);
+        HiScoreTable();
+        charge(0xDC30, 40);
+        SpawnTaskVblRetry(0, 0x116, 0xDE64); /* TaskNameEntry1 */
+        charge(0xDC3E, 40);
+        SpawnTaskVblRetry(0, 0x116, 0xDE6A); /* TaskNameEntry2 */
+        do {
+            charge(0xDC4C, 20);
+            Yield();
+            charge(0xDC50, 12);
+            running = rd8(EntryRunning);
+            charge(0xDC54, 12);
+        } while (running);
+        charge(0xDC56, -4 + 16);
+        wr16(SongRequest, 0);
+        charge(0xDC5A, 20);
+        HiScoreSave();
+        charge(0xDC5E, 20);
+        WaitFireUp();
+    }
+    charge(0xDC62, 16);
+}
+
 /* A walker's, past an object's */
 #define WALK_DX 0x16C     /* 16.16 */
 #define WALK_TARGET 0x170 /* where it stops at the top */
@@ -742,6 +1136,41 @@ static void Walk(void)
     charge(0xE13E, 20);
     ObjectStepUntil();
     charge(0xE142, 12);
+    ObjectExit();
+}
+
+#define DROP_DY WALK_DX /* its own: 16.16 */
+
+/* $DFEC: what it drops falls to the floor, and stays there. */
+void TaskWalkDrop(void)
+{
+    uint32_t object = CurrentTask;
+    int before = 0;
+    charge(0xDFEC, 56);
+    wr16(object + OBJ_FRAME, 0x201);
+    wr32(object + DROP_DY, 0);
+    for (;;) {
+        charge(0xDFFC, 100);
+        uint32_t dy = rd32(object + DROP_DY) + 0x4000;
+        wr32(object + DROP_DY, dy);
+        wr32(object + OBJ_Y, rd32(object + OBJ_Y) + dy);
+        if (obj_y() >= 200)
+            break;
+        charge(0xE014, -4 + 20);
+        bool expired = ObjectStep();
+        charge(0xE018, 12);
+        if (expired) {
+            before = -4;
+            break;
+        }
+    }
+    charge(0xE01A, before + 36);
+    wr16(object + OBJ_Y, 200);
+    ObjectAnimStop();
+    charge(0xE024, 36);
+    wr8(object + OBJ_FRAME + 1, 12);
+    ObjectStepUntil();
+    charge(0xE02E, 12);
     ObjectExit();
 }
 

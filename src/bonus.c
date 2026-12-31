@@ -253,6 +253,21 @@ void TaskBonusBeam(void)
     ObjectExit();
 }
 
+/* $AA6A and $AB6E: until all four places are free, and then the record is, too */
+static void beam_ends(uint32_t at)
+{
+    uint32_t beam = rd32(CurrentTask + B_BEAM);
+    do {
+        charge(at, 20);
+        Yield();
+        charge(at + 0x4, 100);
+        cpu_set_a3(beam);
+    } while (rd32(beam + BEAM_AT) | rd32(beam + BEAM_AT + 4) | rd32(beam + BEAM_AT + 8) |
+             rd32(beam + BEAM_AT + 12));
+    charge(at + 0x1A, 12);
+    beam_free();
+}
+
 /* $AA22: 40 times, a bolt into each of the four places that's free. It ends once all of them have
    hit something or are over. */
 void TaskBonus6(void)
@@ -295,17 +310,35 @@ void TaskBonus6(void)
             }
         }
         charge(0xAA68, before + 8);
-        do {
-            charge(0xAA6A, 20);
-            Yield();
-            charge(0xAA6E, 100);
-            cpu_set_a3(beam);
-        } while (rd32(beam + BEAM_AT) | rd32(beam + BEAM_AT + 4) | rd32(beam + BEAM_AT + 8) |
-                 rd32(beam + BEAM_AT + 12));
-        charge(0xAA84, 12);
-        beam_free();
+        beam_ends(0xAA6A);
     }
     charge(0xAA86, 12);
+    ObjectExit();
+}
+
+/* $AB48: four balls at once, one for each place, a quarter turn apart */
+void TaskBonus4(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0xAB48, 36);
+    wr16(object + OBJ_FRAME, 0x130D);
+    BonusOut();
+    charge(0xAB52, 20);
+    bool expired = ObjectExpired();
+    charge(0xAB56, 12);
+    if (!expired) {
+        static const int16_t ways[4][2] = {{5, 3}, {-3, 5}, {-5, -3}, {3, -5}};
+        uint32_t beam = rd32(object + B_BEAM);
+        charge(0xAB5A, 52);
+        cpu_set_a3(beam);
+        for (uint32_t i = 0; i < 4; i++) {
+            if (i)
+                charge(0xAB66 + 2 * i, 20);
+            BonusBall4(beam + BEAM_AT + 4 * i, ways[i][0], ways[i][1]);
+        }
+        beam_ends(0xAB6E);
+    }
+    charge(0xAB8A, 12);
     ObjectExit();
 }
 

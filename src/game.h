@@ -100,6 +100,8 @@
 #define BossAt 0x13680u   /* its X and Y, for its parts */
 #define BossRise 0x13684u /* 4 to 0, one less each time: how high it comes up. 0 is the highest */
 #define QuakeY 0x13686u   /* how far the picture has moved: always 0, as Quake does nothing here */
+/* The last stage's: how its parts look while it changes. 0 ends them */
+#define BossPose 0x13688u
 /* Where the shot of bank 13 is, as X and Y, or 0. And then which way it goes, as a word */
 #define Shot 0x1368Au
 #define PrintCol 0x13690u   /* where the next letter goes. A text sets it with $80 on top... */
@@ -269,6 +271,8 @@
 #define P_CARRY 0x24 /* and the enemy on it */
 #define P_SCORE 0x28
 #define P_HISCORE 0x2C
+#define P_RANK 0x30  /* where its new high score is in the table: from 0, or -1 */
+#define P_ENTRY 0x32 /* and that entry, or 0 */
 #define P_HUD_ROW 0x36
 #define P_LIFE_COLOURS 0x38
 #define P_LIFE_CHAR 0x3C
@@ -512,6 +516,7 @@ void TaskBoss18Arm(void);
 void TaskBoss18Mouth(void);
 void TaskBoss18EyeLow(void);
 void TaskBoss18EyeHigh(void);
+void TaskBoss19(void);
 void TaskBossMinion(void);
 void BossHitFlash(void);
 void EnemyThink(void);
@@ -536,6 +541,7 @@ void BonusOut(void); /* returns once a player has it */
 void TaskBonusBlast(void);
 void TaskBonusBeam(void);
 void TaskBonusBall(void);
+void TaskBonus4(void);
 void TaskBonus6(void);
 /* flow.c */
 void TaskGameFlow(void);
@@ -548,12 +554,17 @@ bool AttractAbortCheck(void);           /* a player is there, or AttractAbort is
 bool FireEdge(void);                    /* fire is pressed, and wasn't before */
 void WaitFireUp(void);
 void HiScoreInit(void);
+void HiScoreSave(void); /* to the disk */
 void HiScoreShow(void);
 void HiScoreTable(void); /* waits until it's all there */
 void TaskHiScoreReveal(void);
+void GameOver(void);
+void TaskNameEntry1(void);
+void TaskNameEntry2(void);
 void TaskWalker0(void);
 void TaskWalker1(void);
 void TaskWalker2(void);
+void TaskWalkDrop(void);
 void TitlePictureLoad(void);
 void Attract(void);
 void AttractTitle(void);
@@ -711,9 +722,9 @@ void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uin
 bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at);
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
 void BankFreeAll(void);
-void HiScoreSave(void);
-void BonusBolt(uint32_t place);   /* one of a record in Beams, if it's free. It takes 3 ticks */
-void ExtraBonus(uint32_t player); /* for all the letters of EXTRA */
-void GameOver(void);
+void Boss19Parts(void);         /* it changes, by BossPose */
+void BonusBolt(uint32_t place); /* one of a record in Beams, if it's free. It takes 3 ticks */
+void BonusBall4(uint32_t place, int16_t dx, int16_t dy); /* there, and it goes that way */
+void ExtraBonus(uint32_t player);                        /* for all the letters of EXTRA */
 
 #endif

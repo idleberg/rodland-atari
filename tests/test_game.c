@@ -1497,7 +1497,7 @@ static void test_the_throws(void)
 static void test_a_bonus(void)
 {
     static const uint32_t routines[] = {0x999A, 0xA800, 0xA87E, 0xA92A, 0xAA22,
-                                        0xAE72, 0xB0E0, 0xB10E, 0};
+                                        0xAB48, 0xAE72, 0xB0E0, 0xB10E, 0};
     for (int i = 0; i < 8; i++) {
         uint32_t x[2] = {60, 180}, floor = 0;
         begin();
@@ -1522,7 +1522,7 @@ static void test_a_bonus(void)
             }
             set_a(5, PARENT);
             if (turn % 10 == 0) {
-                set_a(0, ONE_OF(0xA800, 0xA87E, 0xA92A, 0xAA22));
+                set_a(0, ONE_OF(0xA800, 0xA87E, 0xA92A, 0xAA22, 0xAB48));
                 call(0x5DD2); /* ObjectSpawn */
                 set_a0_long(OBJ_X, (x[p] + rnd(24) - 12) << 16);
                 set_a0_long(OBJ_Y, (16 * floor + 10 - rnd(50)) << 16);
@@ -1963,6 +1963,60 @@ static void test_the_third_boss(void)
             compare_each("the third boss", routines);
         else
             compare("the third boss", EVERYTHING);
+    }
+}
+
+/* The last stage's boss until it's beaten for the first time, when it lets out its next form, and
+   players who touch it or have a rod there. In every second round it jumps by itself, and only gets
+   a push now and then. In the others, it's put into any state at any place all the time. */
+static void test_the_last_boss(void)
+{
+    static const uint32_t routines[] = {0x5508, 0x5B88, 0x6058, 0x6B5C, 0x8104,
+                                        0x97FC, 0x995C, 0xBEEA, 0};
+    for (int i = 0; i < 20; i++) {
+        bool alone = i % 2;
+        uint32_t x = 0x88, y = 0x60, turns = alone ? 240 : 80; /* for each boss */
+        begin_a_boss(25);
+        for (uint32_t turn = 0; turn < 240; turn++) {
+            uint32_t tick = turn % turns;
+            set_byte(InGame, tick < 4 ? 0 : 0xFF);
+            if (tick == 0) {
+                set_word(EnemiesLeft, 1 + rnd(4));
+                set_word(PARENT + OBJ_FRAME, 25 << 8);
+                set_a(5, PARENT);
+                set_a(0, 0x6B5C);
+                call(0x5DD2); /* ObjectSpawn */
+            }
+            if (tick == 6) {                         /* it waits for 150 */
+                op_long(0x06B9, rnd(2) ? 150 : 140); /* addi.l #n,FrameCount */
+                op(FrameCount >> 16), op((uint16_t)FrameCount);
+            }
+            if (tick > 6 && !rnd(alone ? 40 : 4)) {
+                uint32_t skip = find_object(0x0C68, 0x80, 0x16C); /* only the boss has that */
+                if (!alone) {
+                    x = rnd(0x100);
+                    y = ONE_OF(0x20 + rnd(0xA0), 0xB8 + rnd(16));
+                    set_a0_long(OBJ_X, x << 16 | rnd(0x10000));
+                    set_a0_long(OBJ_Y, y << 16 | rnd(0x10000));
+                    set_a0_long(OBJ_DX, rnd(0x20001) - 0x10000);
+                    set_a0_long(OBJ_DY, rnd(0xC0000) - 0x80000);
+                    set_a0_word(0x134, ONE_OF(1, 1, 1, 2, 2, 2, 9, 14, 0));
+                }
+                set_a0_word(0x136, rnd(2) ? rnd(3) : rnd(0x30));
+                set_a0_word(0x140, 1 + rnd(3)); /* hits */
+                set_a0_word(0x16E, rnd(3) ? 0 : rnd(10));
+                wr16(skip, (uint16_t)(Code - skip));
+            }
+            set_player(rnd(2) ? Player1 : Player2, near(x, y), rnd(3) ? 0 : near(x, y));
+            set_byte(FrameSkip, rnd(5) ? 0 : 0xFF);
+            if (tick == turns - 2)
+                set_word(EnemyEpoch, turn);
+            run_tick();
+        }
+        if (i < 4)
+            compare_each("the last boss", routines);
+        else
+            compare("the last boss", EVERYTHING);
     }
 }
 
@@ -2487,7 +2541,7 @@ static void test_the_title_and_the_story(void)
 #define FRAMES_LEFT (TASK + 0x3200)
 static void test_the_high_scores(void)
 {
-    static const uint32_t routines[] = {0xDAD8, 0xDD1C, 0xE032, 0xE060, 0xE08A, 0};
+    static const uint32_t routines[] = {0xDAD8, 0xDD1C, 0xDFEC, 0xE032, 0xE060, 0xE08A, 0};
     for (uint32_t i = 0; i < 5; i++) {
         begin();
         set_screens();
@@ -2532,6 +2586,58 @@ static void test_the_high_scores(void)
         compare_each("the high scores", routines);
         assert(i > 1 || rd16(TaskCount) == 3); /* it got to its end */
     }
+}
+
+/* The end of a game: who gets into the table types a name, both at once if it's two, and then the
+   disk has it, where it's loaded from again. They go around the end of the letters once, and
+   sometimes player 1 takes the one that ends the name. Then they fire or hold a direction for a
+   while, and in the end AttractAbort is set until they're through. */
+static void test_the_names(void)
+{
+    static const uint32_t routines[] = {0xDB2A, 0xDBEE, 0xDE64, 0xDE6A, 0};
+    /* down, down, up, and then down and fire */
+    static const uint8_t first[] = {4, 0, 4, 0, 1, 0, 4, 0, 0x80, 0};
+    LoadEndHook = no_wait;
+    for (uint32_t i = 0; i < 8; i++) {
+        uint32_t left[2] = {0};
+        begin();
+        set_screens();
+        wr16(LevelIndex, (uint16_t)rnd(40));
+        wr32(Player1 + P_JOY, JoyPort1), wr32(Player2 + P_JOY, JoyPort0);
+        for (uint32_t p = 0; p < 2; p++) { /* first neither gets in, and then only one of them */
+            uint32_t score = ONE_OF(10000 * (1 + rnd(11)), 10000 + rnd(120000), 10000 + rnd(10000));
+            wr32((p ? Player2 : Player1) + P_HISCORE, i == 0 || i == p + 1 ? rnd(10000) : score);
+        }
+        wr8(HiScoreReset, 0xFF);
+        Code = TASK;
+        call(0xDA6C); /* HiScoreInit: ten entries, from 100,000 to 10,000, also on the disk */
+        call(0xDBEE); /* GameOver */
+        set_byte(HiScoreReset, 0);
+        call(0xDA6C);            /* and what the disk has now */
+        op_long(0x4EF9, 0x5BD0); /* jmp TaskExit */
+        begin_pictures();
+        for (uint32_t turn = 0; turn < 700; turn++) {
+            for (uint32_t p = 0; p < 2; p++) {
+                uint32_t joy = (p ? JoyPort0 : JoyPort1) + 1,
+                         from = 230 + 5 * (i % 2 && !p ? 10 : 6);
+                if (turn >= 230 && turn < from) { /* the table is there */
+                    if (turn % 5 == 0)
+                        set_byte(joy, first[(turn - 230) / 5]);
+                } else if (turn == 640) {
+                    set_byte(joy, 0);
+                } else if (turn >= from && turn < 640 && !left[p]--) {
+                    left[p] = rnd(rnd(5) ? 9 : 60);
+                    set_byte(joy, ONE_OF(0, 1, 4, 1, 4, 0x80, 0x80, 0x82));
+                }
+            }
+            if (turn > 640 || !rnd(300))
+                set_byte(AttractAbort, 0xFF);
+            some_frames();
+        }
+        compare_each("the names", routines);
+        assert(rd16(TaskCount) == 3); /* it got to its end */
+    }
+    LoadEndHook = NULL;
 }
 
 /* Demos and games, with two players. After some levels there's a picture of the story, or a boss.
@@ -2840,6 +2946,17 @@ static void test_TaskLoading(void)
     }
 }
 
+/* It ends while it still falls, which takes 40 frames from the top, or after that. */
+static void test_TaskWalkDrop(void)
+{
+    for (int i = 0; i < 40; i++) {
+        begin();
+        compare_task("TaskWalkDrop", 0xDFEC, 0, false, (change){0, 0, 0},
+                     (change){(uint16_t)(2 + rnd(80)), ObjectEpoch + 1, 0x55});
+        assert(rd16(TaskCount) == 0);
+    }
+}
+
 int main(void)
 {
     static uint8_t file[4 << 20];
@@ -2880,6 +2997,7 @@ int main(void)
     test_the_first_boss();
     test_the_second_boss();
     test_the_third_boss();
+    test_the_last_boss();
     test_the_music();
     test_a_voice();
     test_a_channel();
@@ -2892,6 +3010,7 @@ int main(void)
     test_the_levels();
     test_the_title_and_the_story();
     test_the_high_scores();
+    test_the_names();
     test_the_games();
     test_the_first_loads();
     test_from_the_entry_point();
@@ -2904,5 +3023,6 @@ int main(void)
     test_TaskHurry();
     test_TaskLevelEnd();
     test_TaskLoading();
+    test_TaskWalkDrop();
     return 0;
 }

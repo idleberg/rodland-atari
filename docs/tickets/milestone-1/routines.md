@@ -225,27 +225,27 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$DA98` `HiScoreNew` | same | 15 | 64 | `HiScoreNew`, flow.c | 04 | 276 | 276 | 276 | 276 | 276 | 276 |  |
 | `$DAD8` `HiScoreShow` | near | 22 | 82 | `HiScoreShow`, flow.c | 06 | 1520 | 855 | 855 | 855 |  | 929 |  |
 | `$DB2A` `HiScoreSave` | near | 28 | 90 | `HiScoreSave`, flow.c | 16 |  |  |  | 34190 |  | 100996 | 9 |
-| `$DB84` | same, 1 constant | 8 | 24 | `HiScoreWrite`, flow.c | 16 |  |  |  | 34190 |  | 100996 |  |
+| `$DB84` `HiScoreWrite` | same, 1 constant | 8 | 24 | `HiScoreWrite`, flow.c | 16 |  |  |  | 34190 |  | 100996 |  |
 | `$DB9C` `HiScoreLoad` | near | 24 | 82 | `HiScoreLoad`, flow.c | 04 | 276 | 276 | 276 | 276 | 276 | 276 |  |
-| `$DBEE` | same | 32 | 118 | `GameOver`, flow.c | 16 |  |  |  | 33528 | 6993 | 100219 |  |
-| `$DC64` | same | 13 | 32 | `HiScoreRank`, flow.c | 16 |  |  |  | 33528 | 6993 | 100219 |  |
-| `$DC84` | same | 14 | 54 | `HiScoreEnter`, flow.c | 16 |  |  |  | 33528 | 6993 | 100219 |  |
+| `$DBEE` `GameOver` | same | 32 | 118 | `GameOver`, flow.c | 16 |  |  |  | 33528 | 6993 | 100219 |  |
+| `$DC64` `HiScoreRank` | same | 13 | 32 | `HiScoreRank`, flow.c | 16 |  |  |  | 33528 | 6993 | 100219 |  |
+| `$DC84` `HiScoreEnter` | same | 14 | 54 | `HiScoreEnter`, flow.c | 16 |  |  |  | 33528 | 6993 | 100219 |  |
 | `$DCBA` | same | 9 | 26 | in `HiScoreEnter`, flow.c | 16 |  |  |  | 33528 | 6993 | 100219 |  |
-| `$DCD4` | same | 25 | 72 | `HiScoreSort`, flow.c | 16 |  |  |  | 33528 | 6993 | 100219 |  |
+| `$DCD4` `HiScoreSort` | same | 25 | 72 | `HiScoreSort`, flow.c | 16 |  |  |  | 33528 | 6993 | 100219 |  |
 | `$DD1C` `HiScoreTable` | same | 12 | 42 | `HiScoreTable`, flow.c | 06 | 1531 |  |  | 33532 | 6997 | 100223 |  |
 | `$DD46` `TaskHiScoreReveal` | same, 2 constants | 23 | 84 | `TaskHiScoreReveal`, flow.c | 06 | 1539 |  |  | 33540 |  | 100231 |  |
 | `$DD9A` `HiScoreText` | same | 20 | 76 | `HiScoreText`, flow.c | 06 | 1531 |  |  | 33532 | 6997 | 100223 |  |
 | `$DE04` `HiScoreLine` | same | 29 | 92 | `HiScoreLine`, flow.c | 06 | 1532 |  |  | 33533 |  | 100224 |  |
-| `$DE64` | same | 2 | 6 | `TaskNameEntry2`, flow.c | 16 |  |  |  | 33542 |  | 100433 |  |
-| `$DE6A` | same | 19 | 56 | in `TaskNameEntry2`, flow.c | 16 |  |  |  | 33542 |  | 100433 |  |
-| `$DEA2` | same | 31 | 88 | `EntryChar`, flow.c | 16 |  |  |  | 33542 |  | 100433 | 1 |
-| `$DEFA` | same | 19 | 58 | `EntryShow`, flow.c | 16 |  |  |  | 33542 |  | 100433 | 1 |
-| `$DF70` | near | 8 | 22 | `EntryCursor`, flow.c | 16 |  |  |  | 33542 |  | 100433 |  |
-| `$DF86` | same | 15 | 40 | `EntryWait`, flow.c | 16 |  |  |  | 33546 |  | 100437 |  |
-| `$DFAE` | same | 2 | 4 | `EntryRepeat`, flow.c | 16 |  |  |  | 33559 |  | 100454 |  |
+| `$DE64` `TaskNameEntry1` | same | 2 | 6 | `TaskNameEntry1`, flow.c | 16 |  |  |  | 33542 |  | 100433 |  |
+| `$DE6A` `TaskNameEntry2` | same | 19 | 56 | `TaskNameEntry2`, flow.c | 16 |  |  |  | 33542 |  | 100433 |  |
+| `$DEA2` `EntryChar` | same | 31 | 88 | `EntryChar`, flow.c | 16 |  |  |  | 33542 |  | 100433 | 1 |
+| `$DEFA` `EntryShow` | same | 19 | 58 | `EntryShow`, flow.c | 16 |  |  |  | 33542 |  | 100433 | 1 |
+| `$DF70` `EntryCursor` | near | 8 | 22 | `EntryCursor`, flow.c | 16 |  |  |  | 33542 |  | 100433 |  |
+| `$DF86` `EntryWait` | same | 15 | 40 | `EntryWait`, flow.c | 16 |  |  |  | 33546 |  | 100437 |  |
+| `$DFAE` `EntryRepeat` | same | 2 | 4 | `EntryRepeat`, flow.c | 16 |  |  |  | 33559 |  | 100454 |  |
 | `$DFB2` | same | 12 | 26 | in `EntryRepeat`, flow.c | 16 |  |  |  | 33549 |  | 100454 |  |
-| `$DFCC` | same | 8 | 18 | `EntryFireRelease`, flow.c | 16 |  |  |  | 33542 |  | 100433 |  |
-| `$DFDE` | same | 4 | 14 | in `EntryFireRelease`, flow.c | 16 |  |  |  | 33542 |  | 100433 |  |
+| `$DFCC` `EntryFireRelease` | same | 8 | 18 | `EntryFireRelease`, flow.c | 16 |  |  |  | 33542 |  | 100433 |  |
+| `$DFDE` `EntryYield` | same | 4 | 14 | in `EntryFireRelease`, flow.c | 16 |  |  |  | 33542 |  | 100433 |  |
 | `$DFEC` `TaskWalkDrop` | same, 2 constants | 15 | 70 | `TaskWalkDrop`, flow.c | 16 |  |  |  |  |  |  | all |
 | `$E032` `TaskWalker2` | same, 3 constants | 9 | 46 | `TaskWalker2`, flow.c | 06 | 1741 |  |  |  |  | 102522 |  |
 | `$E060` `TaskWalker0` | same, 2 constants | 8 | 42 | `TaskWalker0`, flow.c | 06 | 1741 |  |  |  |  | 102522 |  |
@@ -355,17 +355,17 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `$5E4A` `ObjectSpawnChild` | same | 1 | 2 | `EnemyShoot`, enemy.c | 11 | 3813 | 3121 | 2938 | 2886 | 2030 | 2815 |  |
 | `$6B5C` `TaskBoss19` | same | 33 | 150 | `TaskBoss19`, enemy.c | 16 |  |  |  | 32517 |  | 91358 |  |
-| `$6BF2` | same | 81 | 290 | `Boss19Think`, enemy.c | 16 |  |  |  | 32681 |  | 91522 | 1 |
-| `$6D14` | same | 13 | 44 | `Boss19Hit`, enemy.c | 16 |  |  |  | 32781 |  | 91622 |  |
-| `$6D40` | same | 11 | 36 | in `Boss19Hit`, enemy.c | 16 |  |  |  | 32781 |  | 91622 |  |
-| `$6D64` | same | 12 | 46 | `Boss19Move`, enemy.c | 16 |  |  |  | 32781 |  | 91622 |  |
+| `$6BF2` `Boss19Think` | same | 81 | 290 | `Boss19Think`, enemy.c | 16 |  |  |  | 32681 |  | 91522 | 1 |
+| `$6D14` `Boss19Hit` | same | 13 | 44 | `Boss19Hit`, enemy.c | 16 |  |  |  | 32781 |  | 91622 |  |
+| `$6D40` `Boss19RodCheck` | same | 11 | 36 | in `Boss19Hit`, enemy.c | 16 |  |  |  | 32781 |  | 91622 |  |
+| `$6D64` `Boss19Move` | same | 12 | 46 | `Boss19Move`, enemy.c | 16 |  |  |  | 32781 |  | 91622 |  |
 | `$6D92` `Boss19Beaten` | same | 4 | 16 | `Boss19Beaten`, enemy.c | 19 |  |  |  |  |  | 97978 |  |
 | `$6DA2` | same | 30 | 114 | `TaskBoss19Fall`, enemy.c | 19 |  |  |  |  |  | 97980 |  |
 | `$6E14` | same | 10 | 30 | `Boss19Flicker`, enemy.c | 19 |  |  |  |  |  | 97980 |  |
-| `$6E38` | same | 12 | 36 | `Boss19Parts`, enemy.c | 19 |  |  |  |  |  | 93162 |  |
+| `$6E38` `Boss19Parts` | same | 12 | 36 | `Boss19Parts`, enemy.c | 19 |  |  |  |  |  | 93162 |  |
 | `$6E9C` | same | 15 | 62 | `TaskBoss19Part`, enemy.c | 19 |  |  |  |  |  | 93162 |  |
 | `$6EDA` | same | 7 | 20 | in `TaskBoss19Part`, enemy.c | 16 |  |  |  | 32781 |  | 91622 |  |
-| `$6EEE` | same | 24 | 108 | `TaskBoss19B`, enemy.c | 19 |  |  |  |  |  | 93162 |  |
+| `$6EEE` `TaskBoss19B` | same | 24 | 108 | `TaskBoss19B`, enemy.c | 19 |  |  |  |  |  | 93162 |  |
 | `$6F5A` | same | 132 | 502 | `Boss19BThink`, enemy.c | 19 |  |  |  |  |  | 93162 | 6 |
 | `$715C` | same | 13 | 44 | `Boss19Hit`, enemy.c | 19 |  |  |  |  |  | 93363 |  |
 | `$7188` | same | 13 | 44 | in `Boss19Hit`, enemy.c | 19 |  |  |  |  |  | 93363 |  |
@@ -518,7 +518,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$AABC` | same | 14 | 42 | `BoltAim`, bonus.c | 17 |  |  |  |  |  | 46705 |  |
 | `$AAE6` | same | 26 | 98 | `TaskBonusBolt`, bonus.c | 17 |  |  |  |  |  | 46707 |  |
 | `$AB48` `TaskBonus4` | same | 21 | 70 | `TaskBonus4`, bonus.c | 16 |  |  |  | 31552 |  | 23538 |  |
-| `$AB8E` | same | 12 | 38 | in `TaskBonus4`, bonus.c | 17 |  |  |  |  |  | 23633 |  |
+| `$AB8E` `BonusBall4` | same | 12 | 38 | in `TaskBonus4`, bonus.c | 17 |  |  |  |  |  | 23633 |  |
 | `$ABB4` | same, 4 constants | 60 | 192 | `TaskBonusBall4`, bonus.c | 17 |  |  |  |  |  | 23633 |  |
 | `$AC74` | same | 14 | 38 | `BallWall`, bonus.c | 17 |  |  |  |  |  | 23633 |  |
 | `$ACA0` `TaskBonus5` | same | 31 | 108 | `TaskBonus5`, bonus.c | 17 |  |  |  |  |  | 24779 |  |

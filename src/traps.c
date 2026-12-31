@@ -315,6 +315,8 @@ const trap Traps[] = {
     {0x6A58, 0x6A74, TRAP_ROUTINE, NULL, level_floors},
     {0x6A74, 0x6AE6, TRAP_ROUTINE, LevelFlowers, NULL},
     {0x6AE6, 0x6B5C, TRAP_ROUTINE, LevelLadders, NULL},
+    {0x6EDA, 0x6EEE, TRAP_PART, NULL, NULL},
+    {0x6B5C, 0x6D92, TRAP_TASK, TaskBoss19, NULL},
     {0x7EF2, 0x7EFC, TRAP_PART, NULL, NULL},
     {0x7F98, 0x7FA0, TRAP_PART, NULL, NULL},
     {0x801E, 0x8026, TRAP_PART, NULL, NULL},
@@ -375,6 +377,7 @@ const trap Traps[] = {
     {0xA87E, 0xA922, TRAP_TASK, TaskBonusBeam, NULL},
     {0xA92A, 0xAA1A, TRAP_TASK, TaskBonusBall, NULL},
     {0xAA22, 0xAA8A, TRAP_TASK, TaskBonus6, NULL},
+    {0xAB48, 0xAB8E, TRAP_TASK, TaskBonus4, NULL},
     {0xAE72, 0xAF3E, TRAP_ROUTINE, BonusOut, NULL},
     {0xB0E0, 0xB10E, TRAP_ROUTINE, NULL, score_popup},
     {0xB10E, 0xB156, TRAP_TASK, TaskScorePopup, NULL},
@@ -470,10 +473,16 @@ const trap Traps[] = {
     {0xDB9C, 0xDBEE, TRAP_PART, NULL, NULL},
     {0xDA6C, 0xDAD8, TRAP_ROUTINE, HiScoreInit, NULL},
     {0xDAD8, 0xDB2A, TRAP_ROUTINE, HiScoreShow, NULL},
+    {0xDB2A, 0xDB9C, TRAP_ROUTINE, HiScoreSave, NULL},
+    {0xDBEE, 0xDD1C, TRAP_ROUTINE, GameOver, NULL},
+    {0xDF70, 0xDFEC, TRAP_PART, NULL, NULL},
+    {0xDE64, 0xDE6A, TRAP_TASK, TaskNameEntry1, NULL},
+    {0xDE6A, 0xDF34, TRAP_TASK, TaskNameEntry2, NULL},
     {0xDD9A, 0xDDE6, TRAP_PART, NULL, NULL},
     {0xDE04, 0xDE60, TRAP_PART, NULL, NULL},
     {0xDD1C, 0xDD46, TRAP_ROUTINE, HiScoreTable, NULL},
     {0xDD46, 0xDD9A, TRAP_TASK, TaskHiScoreReveal, NULL},
+    {0xDFEC, 0xE032, TRAP_TASK, TaskWalkDrop, NULL},
     {0xE032, 0xE060, TRAP_TASK, TaskWalker2, NULL},
     {0xE060, 0xE08A, TRAP_TASK, TaskWalker0, NULL},
     {0xE08A, 0xE146, TRAP_TASK, TaskWalker1, NULL},
@@ -558,12 +567,17 @@ bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at)
 }
 
 void BankFreeAll(void) { call_original(0xBF50); }
-void HiScoreSave(void) { call_original(0xDB2A); }
-void GameOver(void) { call_original(0xDBEE); }
+void Boss19Parts(void) { call_original(0x6E38); }
 void BonusBolt(uint32_t place)
 {
     set(A1, place);
     call_original(0xAA8A);
+}
+void BonusBall4(uint32_t place, int16_t dx, int16_t dy)
+{
+    set(A1, place);
+    set(D0, (uint16_t)dx), set(D1, (uint16_t)dy);
+    call_original(0xAB8E);
 }
 void ExtraBonus(uint32_t player)
 {
