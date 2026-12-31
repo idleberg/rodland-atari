@@ -44,6 +44,7 @@ static void alloc_mem_clear(uint32_t *r)
     r[A0] = r[D0] = AllocMemClear(r[D0]);
     r[SR] &= ~Z;
 }
+static void random_next(uint32_t *r) { r[D0] = RandomNext(); }
 static void mem_largest(uint32_t *r) { r[D1] = MemLargest(); }
 static void free_mem(uint32_t *r) { FreeMem(r[A0], r[D0]); }
 static void mem_add_region(uint32_t *r) { MemAddRegion(r[A0], r[D0]); }
@@ -134,6 +135,15 @@ static void attract_abort_check(uint32_t *r) { answer(r, AttractAbortCheck()); }
 static void fire_edge(uint32_t *r) { answer(r, FireEdge()); }
 static void level_banks_ref(uint32_t *r) { LevelBanksRef(r[A0]); }
 static void map_pack_request(uint32_t *r) { MapPackRequest((uint16_t)r[D0]); }
+static void level_floors(uint32_t *r)
+{
+    LevelFloors();
+    r[D0] = 0xFFFF; /* LevelFlowers divides that, with the level in its lower half */
+}
+static void tile_draw(uint32_t *r)
+{
+    TileDraw((uint16_t)r[D0], (uint16_t)r[D1], (int16_t)r[D2], (uint8_t)r[D7] != 0);
+}
 static void object_watch(uint32_t *r) { ObjectWatch(r[A0]); }
 static void object_expired(uint32_t *r) { answer(r, ObjectExpired()); }
 static void object_spawned(uint32_t *r, uint32_t object)
@@ -171,6 +181,7 @@ const trap Traps[] = {
     {0x52FE, 0x5488, TRAP_ROUTINE, LevelPlay, NULL},
     {0x54D6, 0x54D8, TRAP_PART, NULL, NULL},
     {0x54D8, 0x5508, TRAP_ROUTINE, NULL, wait_ticks_abortable},
+    {0x5508, 0x551E, TRAP_ROUTINE, NULL, random_next},
     {0x551E, 0x5556, TRAP_TASK, TaskRender, NULL},
     {0x5556, 0x5586, TRAP_TASK, TaskCopperSwap, NULL},
     {0x5586, 0x5592, TRAP_ROUTINE, WaitFireUp, NULL},
@@ -203,14 +214,26 @@ const trap Traps[] = {
     {0x5DE2, 0x5E1E, TRAP_ROUTINE, NULL, object_spawn_prio},
     {0x5E34, 0x5E4C, TRAP_ROUTINE, NULL, object_alloc_retry},
     {0x5E4C, 0x5ECA, TRAP_ROUTINE, NULL, object_alloc},
+    {0x5D78, 0x5D9E, TRAP_PART, NULL, NULL},
+    {0x5DBA, 0x5DD2, TRAP_PART, NULL, NULL},
+    {0x5ECA, 0x5ED6, TRAP_ROUTINE, ObjectExit, NULL},
     {0x5F0A, 0x5F10, TRAP_PART, NULL, NULL},
     {0x5F10, 0x606A, TRAP_ROUTINE, NULL, object_step},
     {0x606A, 0x607E, TRAP_ROUTINE, NULL, object_anim},
     {0x58A8, 0x58E8, TRAP_ROUTINE, LoadingScreen, NULL},
     {0x5914, 0x598C, TRAP_TASK, TaskLoading, NULL},
+    {0x6786, 0x67BE, TRAP_ROUTINE, LevelLifts, NULL},
+    {0x67BE, 0x67E2, TRAP_ROUTINE, LevelCellPairs, NULL},
+    {0x6832, 0x686C, TRAP_ROUTINE, LevelBobbers, NULL},
+    {0x686C, 0x6906, TRAP_ROUTINE, EnemiesSpawn, NULL},
     {0x6906, 0x693E, TRAP_ROUTINE, TileMasksBuild, NULL},
     {0x6A08, 0x6A0E, TRAP_ROUTINE, NULL, map_pack_request},
     {0x6A14, 0x6A24, TRAP_ROUTINE, MapPackFreeStale, NULL},
+    {0x693E, 0x69C8, TRAP_PART, NULL, NULL},
+    {0x6A24, 0x6A36, TRAP_ROUTINE, MapPackLoadPending, NULL},
+    {0x6A58, 0x6A74, TRAP_ROUTINE, NULL, level_floors},
+    {0x6A74, 0x6AE6, TRAP_ROUTINE, LevelFlowers, NULL},
+    {0x6AE6, 0x6B5C, TRAP_ROUTINE, LevelLadders, NULL},
     {0xA50C, 0xA552, TRAP_TASK, TaskHurry, NULL},
     {0xB978, 0xBCAE, TRAP_TASK, TaskHud, NULL},
     {0xBCAE, 0xBD4E, TRAP_ROUTINE, PlayersInit, NULL},
@@ -249,7 +272,11 @@ const trap Traps[] = {
     {0xC820, 0xC8C2, TRAP_INTERRUPT, VblHandler, NULL},
     {0xC8C2, 0xC8D4, TRAP_ROUTINE, InstallVblHandler, NULL},
     {0xC8D4, 0xC940, TRAP_ROUTINE, VblKeyCommands, NULL},
+    {0xC996, 0xCA04, TRAP_ROUTINE, MapDraw, NULL},
+    {0xCAE4, 0xCB30, TRAP_PART, NULL, NULL},
+    {0xCA3E, 0xCAC4, TRAP_ROUTINE, NULL, tile_draw},
     {0xCBA2, 0xCBD4, TRAP_ROUTINE, NULL, scroll_down_from},
+    {0xCBD4, 0xCBEC, TRAP_ROUTINE, PlayAreaRestore, NULL},
     {0xCBFC, 0xCC90, TRAP_ROUTINE, NULL, frame_interleave},
     {0xCC90, 0xCD08, TRAP_ROUTINE, NULL, sprite_draw},
     {0xD08C, 0xD4A6, TRAP_ROUTINE, NULL, sprite_draw_32},
@@ -304,7 +331,7 @@ const trap Traps[] = {
     {0xF4FE, 0xF518, TRAP_ROUTINE, DiskMotorOff, NULL},
     {0xFA22, 0xFB8C, TRAP_ROUTINE, NULL, unpack},
     {0xFB8E, 0xFBA2, TRAP_ROUTINE, NULL, pack_lookup},
-    {0x10170, 0x10188, TRAP_PART, NULL, NULL},
+    {0x10170, 0x101A6, TRAP_PART, NULL, NULL},
     {0x101C2, 0x1022C, TRAP_PART, NULL, NULL},
     {0xFD0A, 0xFF6A, TRAP_TASK, TaskMusic, NULL},
     {0xFF6A, 0xFFCC, TRAP_ROUTINE, NULL, voice_note_on},
@@ -348,16 +375,7 @@ void VblKeyEnd(uint32_t at, uint16_t key)
     call_original(at);
 }
 
-uint32_t MusicCmdLoopEnd(uint32_t voice, uint32_t at)
-{
-    set(A0, voice);
-    set(A3, at);
-    call_original(0x10188);
-    return cpu_reg(A3);
-}
-
 void FlowersAnimate(void) { call_original(0xCA04); }
-void PlayAreaRestore(void) { call_original(0xCBD4); }
 
 void MirrorPlaneWide(uint32_t frame, uint32_t from, uint32_t to)
 {
@@ -370,17 +388,8 @@ void MirrorPlaneWide(uint32_t frame, uint32_t from, uint32_t to)
 void BankFreeAll(void) { call_original(0xBF50); }
 void MapPackFree(void) { call_original(0x6A36); }
 void HiScoreSave(void) { call_original(0xDB2A); }
-void LevelFloors(void) { call_original(0x6A58); }
-void LevelFlowers(void) { call_original(0x6A74); }
-void LevelLadders(void) { call_original(0x6AE6); }
-void LevelCellPairs(void) { call_original(0x67BE); }
-void LevelLifts(void) { call_original(0x6786); }
-void LevelBobbers(void) { call_original(0x6832); }
-void EnemiesSpawn(void) { call_original(0x686C); }
-void MapPackLoadPending(void) { call_original(0x6A24); }
 void MapPackUnref(void) { call_original(0x6A0E); }
 void LevelBanksUnref(void) { call_original(0x52E2); }
-void MapDraw(void) { call_original(0xC996); }
 void LevelSlideIn(void) { call_original(0xCB30); }
 void LevelSong(void) { call_original(0x5488); }
 void HudPanelDraw(void) { call_original(0xD842); }
@@ -390,6 +399,13 @@ void LevelPictures(void) { call_original(0x5132); }
 void LevelAfter(void) { call_original(0x518A); }
 void GameOverScreen(void) { call_original(0x57C2); }
 void GameOver(void) { call_original(0xDBEE); }
+
+void CellPairEnd(uint16_t cell, uint32_t to)
+{
+    set(D0, cell);
+    set(A1, to);
+    call_original(0x67E2);
+}
 
 void DemoStreamStart(uint32_t player)
 {
@@ -438,4 +454,3 @@ void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uin
     set(D3, words);
     call_original(0xCE98);
 }
-void ObjectExit(void) { call_original(0x5ECA); }

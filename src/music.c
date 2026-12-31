@@ -263,6 +263,8 @@ void MusicCmdEnd(uint32_t voice)
     charge(0x101C0, 16);
 }
 
+#define LOOP 0x4C4D /* what each one on the voice's stack starts with */
+
 /* $10170: a loop from here on, so many times. It's on the voice's stack until MusicCmdLoopEnd. */
 static void MusicCmdLoop(uint32_t voice, uint8_t times, uint32_t at)
 {
@@ -276,9 +278,31 @@ static void MusicCmdLoop(uint32_t voice, uint8_t times, uint32_t at)
     charge(0x10176, -4 + 88);
     uint32_t loop = rd32(voice + V_STACK) - 8;
     wr32(voice + V_STACK, loop);
-    wr16(loop, 0x4C4D);
+    wr16(loop, LOOP);
     wr16(loop + 2, times);
     wr32(loop + 4, at);
+}
+
+/* $10188: once more from the loop's start, or on from here. It returns where. */
+static uint32_t MusicCmdLoopEnd(uint32_t voice, uint32_t at)
+{
+    charge(0x10188, 40);
+    uint32_t loop = rd32(voice + V_STACK);
+    if (rd16(loop) != LOOP) {
+        MusicCmdEnd(voice);
+        return at;
+    }
+    charge(0x10192, -4 + 24);
+    uint16_t left = (uint16_t)(rd16(loop + 2) - 1);
+    wr16(loop + 2, left);
+    if (left) {
+        charge(0x10196, -4 + 32);
+        return rd32(loop + 4);
+    }
+    charge(0x1019C, 56);
+    wr32(voice + V_STACK, loop + 8);
+    wr16(voice + V_STACK_LEFT, (uint16_t)(rd16(voice + V_STACK_LEFT) + 8));
+    return at;
 }
 
 /* One of MusicCmdTable's, with the track at `at` after it. It returns where that goes on. The

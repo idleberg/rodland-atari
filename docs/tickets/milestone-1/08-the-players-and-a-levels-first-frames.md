@@ -8,6 +8,7 @@ Status: ready-for-agent
 - The players' code is the Amiga's. `PlayerStep`, `PlayerTerrain` and `FlowerPick` are near.
 - **`PlayerTerrain` (`$B748`) gets what the last task left in `D7`** when `$B5B0` calls it, and only its time depends on that (ADR 0005).
 - `DemoStreamStart` plays a demo's inputs.
+- `$CAAE` is in C already, as a part of `TileDraw` (ticket 07).
 
 **N:** frame 2034 of `every-level`, 2262 of `two-player` and 2270 of `one-player`. `attract-loop` stays at 2235.
 

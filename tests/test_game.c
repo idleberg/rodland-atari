@@ -752,10 +752,11 @@ static void test_PictureBlit(void)
     }
 }
 
-/* Any number of lines, and then the shown picture moves down to let some in at the top. */
+/* Any number of lines, and then the shown picture moves down to let some in at the top. After that,
+   the picture that's drawn gets all of them back. */
 static void test_LinesCopy(void)
 {
-    static const uint32_t routines[] = {0xCBA2, 0xD6D6, 0};
+    static const uint32_t routines[] = {0xCBA2, 0xCBD4, 0xD6D6, 0};
     for (int i = 0; i < 30; i++) {
         begin();
         interrupts(0x2700);
@@ -770,6 +771,9 @@ static void test_LinesCopy(void)
         set_a(0, PICTURE + 0x10000 + 160 * rnd(200));
         call(0xCBA2); /* ScrollDownFrom */
         store_a(0x38, RESULTS + 12);
+        checkpoint_here();
+        call(0xCBD4); /* PlayAreaRestore */
+        store_a(0x38, RESULTS + 24);
         compare_each("LinesCopy", routines);
     }
 }
@@ -807,7 +811,7 @@ static void write_frames(void)
 static void test_the_objects(void)
 {
     static const uint32_t routines[] = {0x5B7C, 0x5BA2, 0x5DD2, 0x5DE2, 0x5E34, 0x5E4C,
-                                        0x5F10, 0x606A, 0xCC90, 0xD08C, 0};
+                                        0x5ECA, 0x5F10, 0x606A, 0xCC90, 0xD08C, 0};
     static const uint32_t spawns[] = {0x5DD2, 0x5DE2, 0x5E34, 0x5E4A, 0x5E4C};
     for (int i = 0; i < 20; i++) {
         uint32_t entries[4];
@@ -881,6 +885,54 @@ static void test_the_objects(void)
             checkpoint_here();
         }
         compare_each("the objects", routines);
+    }
+}
+
+/* From any seed, and from those that are 0 once their top bit is out. */
+static void test_RandomNext(void)
+{
+    begin();
+    for (uint32_t i = 0; i < 100; i++) {
+        if (i % 4 == 0)
+            set_long(RandomSeed, i < 8 ? i << 29 : rnd(0x10000) << 16 | rnd(0x10000));
+        call(0x5508);
+        store_d(1, RESULTS + 4 * i);
+    }
+    compare("RandomNext", 0x5508);
+}
+
+/* Objects with children, which have some too. Each ends after a few frames, before its parent or
+   after it. No run has any of these. */
+#define CHILDREN_LEFT (RESULTS + 0x100)
+static void test_ObjectExit(void)
+{
+    static const uint32_t routines[] = {0x5508, 0x5ECA, 0};
+    for (int i = 0; i < 20; i++) {
+        begin();
+        wr32(RandomSeed, rnd(0x1000000));
+        wr16(CHILDREN_LEFT, (uint16_t)rnd(40));
+        Code = TASKS;
+        for (int n = 0; n < 3; n++) {
+            op_long(0x5379, CHILDREN_LEFT); /* subq.w #1,CHILDREN_LEFT */
+            op(0x6B0C);                     /* bmi over the next two */
+            set_a(0, TASKS);
+            call(0x5E1E); /* ObjectSpawnLinked */
+        }
+        call(0x5508);            /* RandomNext */
+        op(0x0240), op(7);       /* andi.w #7,D0 */
+        call(0x5BFC);            /* WaitTicks */
+        op_long(0x4EF9, 0x5ECA); /* jmp ObjectExit */
+        begin_tasks();
+        set_a(5, PARENT);
+        set_a(0, TASKS);
+        call(0x5DD2); /* ObjectSpawn */
+        for (int turn = 0; turn < 60; turn++) {
+            op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
+            call(0x5BB4);                /* RunTaskListVbl */
+            checkpoint_here();
+        }
+        compare_each("ObjectExit", routines);
+        assert(rd16(TaskCount) == 0);
     }
 }
 
@@ -1056,6 +1108,10 @@ static uint32_t write_track(uint32_t at)
             wr8(at++, (uint8_t)(0x80 + what - 0x12)); /* $83 on */
             wr8(at++, (uint8_t)(rnd(3) ? rnd(rnd(2) ? 16 : 256) : 0));
         }
+    }
+    if (!rnd(3)) {
+        wr16(at, 0x8100); /* a loop's end without a loop: that ends it, too */
+        at += 2;
     }
     wr16(at, 0x8200);
     return start;
@@ -1322,30 +1378,37 @@ static void test_the_banks(void)
     LoadEndHook = NULL;
 }
 
-/* Maps are freed when others are wanted. */
+#define FIRST_MAPS 0x1C /* the packs with maps are this one and the next eight */
+
+/* Maps are freed when others are wanted, and those are loaded. */
 static void test_the_maps(void)
 {
-    static const uint32_t routines[] = {0x6A14, 0};
+    static const uint32_t routines[] = {0x6A14, 0x6A24, 0};
+    LoadEndHook = no_wait;
     for (int i = 0; i < 20; i++) {
-        uint32_t pack = 1 + rnd(PACK_COUNT - 1);
+        uint32_t pack = FIRST_MAPS + rnd(9);
         begin();
         wr16(IntsOffNest, 1); /* no VBL gets in */
         interrupts(0x2700);
         add_heap(BIG_HEAP, 0x40000);
         set_d(0, rd32(PackTable + 8 * pack + 4) + 0x110);
-        call(0x5A74);             /* AllocMemWait */
-        op_long(0x23C8, 0x1335C); /* move.l A0,MapPackPtr */
+        call(0x5A74);                /* AllocMemWait */
+        op_long(0x23C8, MapPackPtr); /* move.l A0,MapPackPtr */
         set_word(MapPackLoaded, rnd(4) ? pack : 0);
-        set_word(MapPackWanted, rnd(3) ? rnd(PACK_COUNT) : pack);
+        set_word(MapPackWanted, rnd(3) ? rnd(4) ? FIRST_MAPS + rnd(9) : 0 : pack);
         call(0x6A14); /* MapPackFreeStale */
+        checkpoint_here();
+        call(0x6A24); /* MapPackLoadPending */
         compare_each("the maps", routines);
     }
+    LoadEndHook = NULL;
 }
 
 /* The screens and a big heap for what shows pictures, and then the tasks that draw and the one at
    TASK, which is the program's own. */
 #define TASK 0x70000
 #define PICTURES_HEAP 0x28000
+#define RESULTS_OF_STEPS (TASK + 0x2000)
 static void begin_pictures(void)
 {
     Code = PROGRAM + 10;
@@ -1368,6 +1431,71 @@ static void some_frames(void)
     call(0x5BB4); /* RunTaskListVbl, RunTaskListMain */
     call(0x5BAC);
     checkpoint_here();
+}
+
+/* Tiles over any map, with and without a place in the queues. The one below 0 is the map alone. */
+static void test_TileDraw(void)
+{
+    for (int i = 0; i < 100; i++) {
+        begin();
+        set_screens();
+        wr32(LevelMap, PICTURE + rnd(0x1000));
+        wr32(MapTiles, PICTURE + 0x18000);
+        wr32(TileMasks, PICTURE + 2 * rnd(0x1000));
+        wr16(IntsOffNest, (uint16_t)rnd(2));
+        for (uint32_t n = 0; n < 8; n++) {
+            set_d(0, rnd(16));
+            set_d(1, 1 + rnd(12));
+            set_d(2, rnd(5) ? rnd(25) : 0xFFFF);
+            set_d(7, rnd(2) ? 0xFF : 0);
+            call(0xCA3E);
+            store_a(0x18, RESULTS + 8 * n); /* A3 and A4 */
+        }
+        compare("TileDraw", 0xCA3E);
+    }
+}
+
+/* Each level as LevelPlay sets it up, one step at a time, with its own map and any random seed. */
+static void test_the_levels(void)
+{
+    static const uint32_t routines[] = {0x5508, 0x6786, 0x67BE, 0x6832, 0x686C, 0x6A24,
+                                        0x6A58, 0x6A74, 0x6AE6, 0xC996, 0xCA3E, 0};
+    static const uint32_t steps[] = {0xC996, 0x6A58, 0x6A74, 0x6AE6,
+                                     0x67BE, 0x6786, 0x6832, 0x686C};
+    static const uint16_t firsts[] = {0, 2, 10, 20, 30, 40}; /* the first level of each pack */
+    LoadEndHook = no_wait;
+    for (uint32_t level = 0, pack = 0; level < 40; level++) {
+        begin();
+        set_screens();
+        if (level % 2) /* all of the map's drawing is done twice, or once */
+            wr32(BlitSource2, Screen);
+        pack += level == firsts[pack + 1];
+        wr16(LevelIndex, (uint16_t)level);
+        wr32(LevelRecord, 0x31D2 + 0x74 * level);
+        wr16(MapPackWanted, (uint16_t)(FIRST_MAPS + pack));
+        wr32(RandomSeed, rnd(0x1000000));
+        memset(ram + TASK, 0, 0x200);
+        Code = PROGRAM + 10;
+        wr16(IntsOffNest, 1); /* no VBL gets in */
+        interrupts(0x2700);
+        add_heap(BIG_HEAP, PICTURES_HEAP);
+        call(0x5C1E); /* TaskListsInit */
+        call(0x6906); /* TileMasksBuild */
+        set_a(5, TASK);
+        call(0x6A24);             /* MapPackLoadPending */
+        op_long(0x2079, MapMaps); /* movea.l MapMaps,A0 */
+        op(0x41E8);               /* lea map(A0),A0 */
+        op((uint16_t)(0xE0 * (level - firsts[pack])));
+        op_long(0x23C8, LevelMap); /* move.l A0,LevelMap */
+        for (uint32_t n = 0; n < sizeof steps / sizeof *steps; n++) {
+            checkpoint_here();
+            call(steps[n]);
+            store_a(0x18, RESULTS_OF_STEPS + 8 * n); /* A3 and A4 */
+        }
+        compare_each("the levels", routines);
+        assert(rd16(EnemiesLeft) > 0 && rd16(FlowerCount) == 16);
+    }
+    LoadEndHook = NULL;
 }
 
 /* The title, and all pictures of the story. Fire, a player or AttractAbort cuts them short, but not
@@ -1460,22 +1588,18 @@ static void test_the_high_scores(void)
     }
 }
 
-/* Demos and games, with two players. What comes between levels only counts, and what puts things
-   into them does nothing. So there are no enemies, and TaskLevelEnd ends each level by itself. */
+/* Demos and games, with two players. What comes between levels only counts. The enemies are there,
+   but they don't count, so TaskLevelEnd ends each level by itself. */
 static void test_the_games(void)
 {
-    static const uint32_t routines[] = {0x501A, 0x508A, 0x5166, 0x52CA, 0x52FE,
-                                        0x58A8, 0x6A08, 0xBD76, 0};
+    static const uint32_t routines[] = {0x501A, 0x508A, 0x5166, 0x52CA, 0x52FE, 0x58A8,
+                                        0x686C, 0x6A08, 0x6A24, 0xBD76, 0xCA3E, 0};
     static const uint32_t counts[] = {0x5132, 0x518A, 0x54A2, 0x57C2};
-    static const uint32_t setup[] = {0x6A58, 0x6A74, 0x6AE6, 0x67BE,
-                                     0x6786, 0x6832, 0x686C, 0xC996}; /* LevelFloors to MapDraw */
     LoadEndHook = no_wait;
     for (uint32_t i = 0; i < 5; i++) {
         begin();
         set_screens();
         write_player_object();
-        for (uint32_t n = 0; n < 8; n++)
-            wr16(setup[n], 0x4E75); /* rts */
         for (uint32_t n = 0; n < 4; n++) {
             Code = counts[n];
             op_long(0x52B9, TASK + 0x3000 + 4 * n); /* addq.l #1,TASK++4n */
@@ -1491,8 +1615,10 @@ static void test_the_games(void)
         wr16(DemoIndex, (uint16_t)rnd(4));
         begin_pictures();
         call(0xBCAE); /* PlayersInit */
+        call(0x6906); /* TileMasksBuild */
         set_byte(HudOn, 0xFF);
         for (int turn = 0; turn < 500; turn++) {
+            set_word(EnemiesLeft, 0);
             set_byte(JoyPort1 + 1, rnd(12) ? rnd(16) : 0x80);
             set_byte(JoyPort0 + 1, rnd(12) ? rnd(16) : 0x80);
             set_byte(GameWon, rnd(4) ? 0 : 0xFF);
@@ -1764,6 +1890,8 @@ int main(void)
     test_PictureBlit();
     test_LinesCopy();
     test_the_objects();
+    test_RandomNext();
+    test_ObjectExit();
     test_the_waits();
     test_the_HUD();
     test_the_player();
@@ -1774,6 +1902,8 @@ int main(void)
     test_the_packs();
     test_the_banks();
     test_the_maps();
+    test_TileDraw();
+    test_the_levels();
     test_the_title_and_the_story();
     test_the_high_scores();
     test_the_games();

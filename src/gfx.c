@@ -4,9 +4,6 @@
 
 #include "game.h"
 
-#define SCREEN_BYTES 160     /* a line. 16 pixels are 8 bytes, a word for each plane */
-#define LINE_OFFSETS 0xCD08u /* how many bytes a line is from the first, as a word for each */
-
 /* A sprite of two words' width falls on three on the screen. This is what of them is drawn, for
    each place of the sprite, and where the original does it. */
 typedef struct {
@@ -443,6 +440,20 @@ void ScrollDownFrom(uint16_t rows, uint32_t from)
                   (uint32_t)(int16_t)rd16(LINE_OFFSETS + 2u * rows);
     cpu_set_a3(shown), cpu_set_a4(to);
     LinesCopy(shown, to, (uint16_t)(200 - rows));
+}
+
+/* $CBD4: all but the HUD, for the picture that's drawn */
+void PlayAreaRestore(void)
+{
+    if (ORIGINAL(0xCBD4))
+        return;
+    charge(0xCBD4, 20);
+    BlitQueueWait();
+    charge(0xCBD8, 76);
+    uint32_t from = rd32(rd32(BlitSource) + SCREEN_AT),
+             to = rd32(rd32(CopperListOther) + SCREEN_AT);
+    cpu_set_a3(from), cpu_set_a4(to);
+    LinesCopy(from, to, 200);
 }
 
 #define ABOVE 0xA00 /* 16 lines */

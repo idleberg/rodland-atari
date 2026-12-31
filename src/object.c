@@ -314,6 +314,61 @@ static void WaitFrameOrExit(uint32_t at)
         TaskExit();
 }
 
+/* $5D78: takes it out of its parent's children */
+static void ObjectUnlinkParent(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x5D78, 28);
+    uint32_t parent = rd32(object + OBJ_PARENT);
+    if (parent) {
+        charge(0x5D7E, -4 + 24);
+        uint32_t link = parent + OBJ_CHILDREN;
+        for (;;) {
+            charge(0x5D8C, 24);
+            if (rd32(link) == object)
+                break;
+            charge(0x5D86, 20);
+            link = rd32(link) + OBJ_SIBLING;
+        }
+        charge(0x5D90, 72);
+        wr32(link, rd32(object + OBJ_SIBLING));
+        wr32(object + OBJ_PARENT, 0);
+        wr32(object + OBJ_SIBLING, 0);
+    }
+    charge(0x5D9C, 16);
+}
+
+/* $5DBA: its children go on without a parent */
+static void ObjectUnlinkChildren(void)
+{
+    uint32_t link = CurrentTask + OBJ_CHILDREN, child;
+    charge(0x5DBA, 20);
+    for (;;) {
+        charge(0x5DCC, 24);
+        child = rd32(link);
+        if (!child)
+            break;
+        charge(0x5DC0, 64);
+        wr32(link, 0);
+        wr32(child + OBJ_PARENT, 0);
+        link = child + OBJ_SIBLING;
+    }
+    charge(0x5DD0, -4 + 16);
+}
+
+/* $5ECA */
+void ObjectExit(void)
+{
+    if (ORIGINAL(0x5ECA))
+        return;
+    charge(0x5ECA, 20);
+    ObjectUnlinkChildren();
+    charge(0x5ECE, 20);
+    ObjectUnlinkParent();
+    charge(0x5ED2, 12);
+    TaskExit();
+}
+
 /* $A50C: after a minute that isn't paused, the enemies hurry, and half a minute later they're
    gone. */
 void TaskHurry(void)

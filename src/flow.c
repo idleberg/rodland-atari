@@ -996,7 +996,6 @@ void PictureScreen(uint16_t picture)
 }
 
 #define LEVELS 40
-#define MAP_SIZE 0xE0u /* 14 rows of 16 cells */
 
 /* $52CA: the two banks that a level's record has */
 void LevelBanksRef(uint32_t record)

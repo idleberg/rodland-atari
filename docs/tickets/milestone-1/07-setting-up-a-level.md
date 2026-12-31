@@ -1,6 +1,6 @@
 # 07: Setting up a level
 
-Status: ready-for-agent
+Status: done
 
 **What to build:** A level from its data to the picture: the map, floors, ladders, flowers, lifts, and the enemies. The routines are the rows with this ticket's number in `routines.md`.
 
@@ -13,4 +13,20 @@ Status: ready-for-agent
 
 **Blocked by:** 06 (The high scores and the first objects).
 
-- [ ] What every slice has to do (`spec.md`).
+- [x] What every slice has to do (`spec.md`).
+
+## Comments
+
+**2026-12-31:** All eight runs match with the reference's clock, and the C frontier is where `spec.md`'s table has it: frame 1970 in `every-level`, 2235 in `attract` and `attract-loop`, 2206 in `one-player`, 2198 in `two-player`, 1342 in `extra` and 2290 in `whole-game-p1`. In `two-players` it's 1707. After it, Musashi runs `ObjectStepUntil` (`$5F04`, ticket 10) in the two attract runs, and `TaskEnemy` (`$8D2A`, ticket 08) in the others. The ticks that a model miss changes are as before: 2 in `whole-game-p1`, 1 in `every-level`, and none in the others.
+
+With `--no-sync`, every run parts where it did before (ticket 03).
+
+With `--original`, each routine of this ticket that has a trap still matches on `attract` and `one-player`.
+
+**What no run reaches has a test** (`tests/test_game.c`): an object with a parent, siblings or children that ends, in `test_ObjectExit`, and a track with a loop's end but no loop, in `test_the_music`. `$69B8`, the way out of `MapPackLoad` for a load that fails, has none and isn't in C, because `DiskReadRetry` never comes back from one.
+
+**`test_the_levels` sets up all 40 levels**, one routine after the other, and compares each step. So lifts, bobbers and pairs of cells are all in it.
+
+**`test_the_games` runs the real setup of a level.** It sets `EnemiesLeft` to 0 on each turn, so `TaskLevelEnd` still ends each level by itself.
+
+**Still the original's:** `CellPairEnd` (`$67E2`, ticket 14), which `LevelCellPairs` calls, and the tasks `TaskLift` (12) and `TaskBobber` (15).

@@ -1,4 +1,5 @@
-/* The game's memory, from the Amiga port's src/core.c: a list of the free blocks, by address. */
+/* The game's memory and its random numbers, from the Amiga port's src/core.c. The memory is a list
+   of the free blocks, by address. */
 #include "game.h"
 
 #define MEM_NEXT 0x0
@@ -183,4 +184,23 @@ void MemInit(void)
     charge(0x59FE, 52);
     MemAddRegion(HEAP, RAM_SIZE - HEAP);
     charge(0x5A10, 16);
+}
+
+/* $5508: the next number. It's also the seed for the one after it. */
+uint32_t RandomNext(void)
+{
+    if (ORIGINAL(0x5508))
+        return cpu_reg(D0);
+    charge(0x5508, 36);
+    uint32_t seed = rd32(RandomSeed);
+    bool out = seed >> 31;
+    seed <<= 1;
+    if (out || !seed) {
+        charge(0x5510, -4 + 16);
+        seed ^= 0x1D872B41;
+    }
+    charge(0x5516, 36);
+    seed = seed << 16 | seed >> 16;
+    wr32(RandomSeed, seed);
+    return seed;
 }

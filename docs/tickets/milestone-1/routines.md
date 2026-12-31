@@ -70,7 +70,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$511A` `AttractAbortCheck` | same | 3 | 8 | `AttractAbortCheck`, sched.c | 05 | 714 | 714 | 714 | 714 |  | 714 | 1 |
 | `$5122` `AnyPlayerActive` | same | 5 | 16 | `AnyPlayerActive`, sched.c | 04 | 389 | 389 | 389 | 389 | 389 | 389 |  |
 | `$54D8` `WaitTicksAbortable` | same | 16 | 48 | `WaitTicksAbortable`, sched.c | 05 | 714 | 714 | 714 | 714 | 708 | 714 |  |
-| `$5508` `RandomNext` | same | 7 | 22 | `RandomNext`, sched.c | 07 | 3691 | 2205 | 2197 | 1969 | 1341 | 2289 |  |
+| `$5508` `RandomNext` | same | 7 | 22 | `RandomNext`, core.c | 07 | 3691 | 2205 | 2197 | 1969 | 1341 | 2289 |  |
 | `$5592` `FireEdge` | same | 10 | 36 | `FireEdge`, sched.c | 05 | 2397 | 855 | 855 | 855 | 389 | 929 |  |
 | `$5BAC` `RunTaskListMain` | same | 3 | 8 | `RunTaskList`, sched.c | done | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$5BB4` `RunTaskListVbl` | same | 3 | 8 | `RunTaskList`, sched.c | done | 1 | 1 | 1 | 1 | 1 | 1 |  |
@@ -286,14 +286,14 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$6758` `BossRecordSet` | same | 8 | 26 | `BossRecordSet`, level.c | 13 |  |  |  | 9557 |  | 17727 |  |
 | `$6772` `LevelRecordSet` | same | 6 | 20 | `LevelRecordSet`, level.c | 06 | 3157 | 1642 | 1642 | 1410 | 782 | 1721 |  |
 | `$6786` `LevelLifts` | same | 6 | 22 | `LevelLifts`, level.c | 07 | 3691 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
-| `$679C` | same | 11 | 34 | `LiftSpawn`, level.c | 07 | 3691 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
+| `$679C` `LiftSpawn` | same | 11 | 34 | `LiftSpawn`, level.c | 07 | 3691 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
 | `$67BE` `LevelCellPairs` | same | 6 | 22 | `LevelCellPairs`, level.c | 07 | 3691 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
-| `$67D4` | same | 7 | 14 | `LevelCellPair`, level.c | 07 | 3691 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
+| `$67D4` `LevelCellPair` | same | 7 | 14 | `LevelCellPair`, level.c | 07 | 3691 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
 | `$67E2` `CellPairEnd` | same | 16 | 36 | `CellPairEnd`, level.c | 14 |  |  |  | 15540 |  | 36112 |  |
 | `$6806` | same | 15 | 38 | in `CellPairEnd`, level.c | 14 |  |  |  | 15540 |  | 36112 |  |
 | `$682C` | same | 2 | 6 | in `CellPairEnd`, level.c | 14 |  |  |  | 15540 |  | 36112 |  |
 | `$6832` `LevelBobbers` | same | 4 | 14 | in `CellPairEnd`, level.c | 07 | 3692 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
-| `$6840` | same | 16 | 44 | `BobberSpawn`, level.c | 07 | 3692 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
+| `$6840` `BobberSpawn` | same | 16 | 44 | `BobberSpawn`, level.c | 07 | 3692 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
 | `$686C` `EnemiesSpawn` | same | 11 | 34 | `EnemiesSpawn`, level.c | 07 | 3692 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
 | `$688E` `EnemySpawn` | near | 37 | 120 | `EnemySpawn`, level.c | 07 | 3692 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
 | `$6906` `TileMasksBuild` | same | 16 | 56 | `TileMasksBuild`, level.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
@@ -310,9 +310,9 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$6AE6` `LevelLadders` | same | 32 | 80 | `LevelLadders`, level.c | 07 | 3691 | 2205 | 2197 | 1969 | 1341 | 2289 |  |
 | `$6B36` `LadderDraw` | same | 12 | 32 | `LadderDraw`, level.c | 07 | 3691 | 2205 | 2197 | 1969 | 1341 | 2289 |  |
 | `$6B56` | same | 2 | 6 | in `LadderDraw`, level.c | 07 | 3691 | 2205 | 2197 | 1969 | 1341 | 2289 |  |
-| `$A6AE` | same | 35 | 136 | `TaskLift`, level.c | 12 | 3692 |  |  | 5943 |  | 9219 |  |
+| `$A6AE` `TaskLift` | same | 35 | 136 | `TaskLift`, level.c | 12 | 3692 |  |  | 5943 |  | 9219 |  |
 | `$A736` | near | 13 | 38 | `LiftShot`, level.c | 12 | 3718 |  |  | 6000 |  | 9276 |  |
-| `$A75C` | same | 33 | 132 | `TaskBobber`, level.c | 15 |  |  |  | 22741 |  | 55100 |  |
+| `$A75C` `TaskBobber` | same | 33 | 132 | `TaskBobber`, level.c | 15 |  |  |  | 22741 |  | 55100 |  |
 | `$A7E0` | same | 6 | 32 | `TaskBobberMount`, level.c | 15 |  |  |  | 22797 |  | 55156 |  |
 | `$C996` `MapDraw` | same | 5 | 16 | `MapDraw`, level.c | 07 | 3688 | 2202 | 2194 | 1966 | 1338 | 2286 |  |
 | `$C9A6` `MapDrawList` | near | 22 | 60 | `MapDrawList`, level.c | 07 | 3688 | 2202 | 2194 | 1966 | 1338 | 2286 |  |

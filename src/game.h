@@ -16,6 +16,10 @@
  */
 
 #define Vars 0x12470u
+/* What's in the level, with a word for each row and its leftmost column in bit 15 */
+#define LadderMap 0x12472u
+#define FlowerMap 0x12490u
+#define FloorMap 0x124AEu
 #define JoyDirTable 0xC518u     /* the directions of a joystick's reply as the game has them */
 #define KeyMatrix 0x124CAu      /* a bit for each key that's down */
 #define DiskDriveInUse 0x124DAu /* its motor is on */
@@ -55,12 +59,20 @@
 #define MapFirstLevel 0x13356u /* the first one in the pack */
 #define MapPackLoaded 0x13358u /* the maps in memory, or 0 */
 #define MapPackWanted 0x1335Au
-#define MapMaps 0x13360u    /* where the pack has its maps... */
-#define MapPalette 0x13368u /* ...and its palette */
+#define MapPackPtr 0x1335Cu  /* their block */
+#define MapMaps 0x13360u     /* where the pack has its maps... */
+#define MapTiles 0x13364u    /* ...their tiles... */
+#define MapPalette 0x13368u  /* ...and its palette */
+#define CellPairs 0x1336Cu   /* four ends, each with its X and Y, or 0 */
+#define FlowerCells 0x1337Cu /* 16 places in any order, each a column and a row */
+#define FlowerKind 0x133BCu  /* the first of its three tiles */
+#define FlowerCount 0x133BEu
+#define EnemiesLeft 0x133C0u
 #define LevelMap 0x133C6u
 #define Trails 0x133CAu /* for each cell of the map, the way that the last enemy left it */
 #define Player1 0x1358Cu
 #define Player2 0x135DCu
+#define Lifts 0x13662u        /* two records of 6 bytes */
 #define HurryOn 0x13670u      /* enemies are in a hurry (TaskHurry) */
 #define HurryPaused 0x13671u  /* the time to that isn't counted */
 #define HiScoreReset 0x13672u /* Del was pressed: HiScoreInit saves the new list */
@@ -115,6 +127,7 @@
 #define RandomSeed 0x13714u
 #define LevelIndex 0x13718u
 #define DemoIndex 0x1371Cu /* the next demo */
+#define BonusPaths 0x31C4u /* and the enemies': a word for each, which is where it is from here */
 #define DemoLevels 0x5082u /* the level of each demo, as a word */
 #define MainStack 0x1371Eu /* MainLoop's own, $100 bytes */
 #define FramesPerPicture 0x1381Eu
@@ -168,7 +181,10 @@
 #define OBJ_ANIM_START 0x14C
 #define OBJ_ANIM_LEFT 0x150  /* ticks until then */
 #define OBJ_ANIM_TICKS 0x154 /* for each frame. 0: none any more */
+#define OBJ_PATH 0x158       /* an enemy's: where it goes... */
 #define OBJ_RECORD 0x15C     /* a player's: that player */
+#define OBJ_HOME_X 0x164     /* ...and where it starts */
+#define OBJ_HOME_Y 0x166
 #define OBJ_ON_LIFT 0x169
 
 /* What's at Screen, CopperListA and CopperListB: a picture, and what of it goes to the next one. */
@@ -176,7 +192,10 @@
 #define SCREEN_QUEUE_END 0x4
 #define SCREEN_BLOCK 0x8
 #define SCREEN_SIZE 0xC
-#define SCREEN_QUEUE 0x10 /* 6 bytes for a blit, and a word of 0 at the end */
+#define SCREEN_QUEUE 0x10    /* 6 bytes for a blit, and a word of 0 at the end */
+#define SCREEN_BYTES 160     /* a line. 16 pixels are 8 bytes, a word for each plane */
+#define LINE_OFFSETS 0xCD08u /* how many bytes a line is from the first, as a word for each */
+#define MAP_SIZE 0xE0        /* bytes: 14 rows of 16 cells */
 
 /* A frame in a bank: this header, and then the picture. The pack has it in four planes, one after
    the other. */
@@ -325,6 +344,7 @@ uint32_t AllocMemWait(uint32_t size); /* never 0 */
 uint32_t AllocMemClear(uint32_t size);
 void FreeMem(uint32_t block, uint32_t size);
 uint32_t MemLargest(void);
+uint32_t RandomNext(void);
 
 /* --- frame.c --- */
 
@@ -397,6 +417,7 @@ void ObjectWatch(uint32_t word);
 bool ObjectExpired(void); /* the word that it watches has changed */
 void ObjectAnim(uint32_t anim, uint16_t ticks);
 bool ObjectStep(void); /* a frame. True once it has expired */
+void ObjectExit(void); /* doesn't return */
 /* flow.c */
 void TaskGameFlow(void);
 void TitleScreen(void);
@@ -437,6 +458,19 @@ void MapPackRequest(uint16_t pack);
 uint16_t LevelMapPack(uint16_t level, uint16_t *first);
 uint32_t LevelRecordSet(void); /* of LevelIndex */
 void LoadingScreen(void);
+void MapPackLoadPending(void);
+void MapDraw(void);
+/* A tile of what's in the level, over the one that the map has there, into Screen. Below 0 it's the
+   map's alone. With queue it goes on to the other two. */
+void TileDraw(uint16_t col, uint16_t row, int16_t tile, bool queue);
+/* What LevelRecord has for the level */
+void LevelFloors(void);
+void LevelFlowers(void);
+void LevelLadders(void);
+void LevelCellPairs(void);
+void LevelLifts(void);
+void LevelBobbers(void);
+void EnemiesSpawn(void);
 /* music.c */
 void AudioInit(void);
 void ChannelStop(uint32_t channel);
@@ -471,6 +505,7 @@ void PlanesCopy(uint16_t words, uint16_t rows, uint16_t plane, uint16_t skip, ui
                 uint32_t to);
 /* The first 256 pixels of so many lines, up to 200. */
 void LinesCopy(uint32_t from, uint32_t to, uint16_t rows);
+void PlayAreaRestore(void); /* these, from BlitSource to CopperListOther */
 /* Moves the picture down by some rows, which come from from. */
 void ScrollDownFrom(uint16_t rows, uint32_t from);
 void TextErase(void);
@@ -509,32 +544,22 @@ bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at);
 void VblKeyEnd(uint32_t at, uint16_t key);        /* one of VblKeyCommands' */
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
 void ObjectExpire(void);
-void ObjectStepUntil(void);                            /* steps until it has expired */
-void ObjectExit(void);                                 /* doesn't return */
-uint32_t MusicCmdLoopEnd(uint32_t voice, uint32_t at); /* where the track goes on */
+void ObjectStepUntil(void); /* steps until it has expired */
 /* SpriteDraw's end for one word, and for three or more */
 void SpriteDraw16(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
                   uint32_t data, uint32_t at);
 void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uint32_t list,
                     uint32_t mask, uint32_t data, uint32_t at);
 void FlowersAnimate(void);
-void PlayAreaRestore(void); /* from Screen */
 void BankFreeAll(void);
 void MapPackFree(void);
 void MirrorPlaneWide(uint32_t frame, uint32_t from, uint32_t to); /* every fourth word */
 void HiScoreSave(void);
-/* LevelPlay's: what LevelRecord has for the level, its map, and the way to the next one */
-void LevelFloors(void);
-void LevelFlowers(void);
-void LevelLadders(void);
-void LevelCellPairs(void);
-void LevelLifts(void);
-void LevelBobbers(void);
-void EnemiesSpawn(void);
-void MapPackLoadPending(void);
+/* Draws one end of a pair at a column and a row, and writes its X and Y. */
+void CellPairEnd(uint16_t cell, uint32_t to);
+/* LevelPlay's: what a level leaves, and the way to the next one */
 void MapPackUnref(void);
 void LevelBanksUnref(void);
-void MapDraw(void);
 void LevelSlideIn(void);
 void LevelSong(void); /* sets SongLevel */
 void HudPanelDraw(void);
