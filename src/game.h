@@ -467,28 +467,36 @@ void TaskPlayerObject(void);
 void TaskLadder(void);
 void TaskLadderDown(void);
 void TaskRodTip(void);
+void TaskCarried(void);
+void TaskScorePopup(void);
+void ScorePopup(uint16_t points); /* the player gets them, too */
 uint8_t PlayerInput(void);
 bool PlayerStep(void);             /* a frame. True once its object has expired */
 uint8_t PlayerTerrain(uint8_t in); /* what the level leaves of an input */
 /* enemy.c */
 void TaskEnemy(void);
+void TaskCaughtGlow(void);
+void TaskSmashPieces(void);
 void EnemyThink(void);
-bool EnemyFall(void);  /* a pixel down, if there's nothing under it */
-bool EnemyTouch(void); /* whether it has just touched a player */
+bool EnemyFall(void); /* a pixel down, if there's nothing under it */
 /* Whether there's a ladder, a floor or one of them that far from the object, 6 pixels to both sides
  */
 bool LadderNear(int16_t x, int16_t y);
 bool FloorNear(int16_t x, int16_t y);
 bool FloorLadderNear(int16_t x, int16_t y);
 /* The first player that has something closer than dx and dy to the object, or 0: the end of a rod
-   that's out, and the player itself, if enemies can touch it. */
+   that's out, the player itself, if enemies can touch it, and the player itself in any case. */
 uint32_t PlayerHolding(uint16_t dx, uint16_t dy);
 uint32_t PlayerTouching(uint16_t dx, uint16_t dy);
+uint32_t PlayerNear(uint16_t dx, uint16_t dy);
 void EnemyChargeTimer(void);
 void EnemyWaitTimer(void);
 void EnemyAppear(void);
 uint32_t PlayerPick(void);
 uint32_t PlayerOther(uint32_t player); /* or the same one, if there's no other */
+/* bonus.c */
+void BonusOut(void); /* returns once a player has it */
+void TaskBonusBlast(void);
 /* flow.c */
 void TaskGameFlow(void);
 void TitleScreen(void);
@@ -557,6 +565,10 @@ uint32_t SfxCheck(void);
 uint32_t SfxWaitFrame(void);
 void SfxEnd(uint32_t channel); /* and the task with it */
 void TaskSfxRod(void);
+void TaskSfxFall(void);
+void TaskSfxBonusOut(void);
+void TaskSfxSmash(void);
+void TaskSfxLastSmash(void);
 void TaskSfxLadder(void);
 void TaskMusic(void);
 void VoiceNoteOn(uint32_t voice);
@@ -632,14 +644,9 @@ void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uin
  */
 #define DISK_MOTOR_OFF 0x8000u
 bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at);
-void VblKeyEnd(uint32_t at, uint16_t key);        /* one of VblKeyCommands' */
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
-void PlayerDie(void);
-void PlayerLevelOver(void);
-void EnemyThinkOn(uint32_t at);   /* EnemyThink's end for a state from 4 to 8 */
-void EnemyFaceRandom(void);       /* left or right */
-void EnemyBoss(uint32_t at);      /* goes on there, and doesn't return */
-void ScorePopup(uint16_t points); /* the player gets them, too */
+void EnemyFaceRandom(void);                       /* left or right */
+void EnemyBoss(uint32_t at);                      /* goes on there, and doesn't return */
 void BankFreeAll(void);
 void MapPackFree(void);
 void HiScoreSave(void);

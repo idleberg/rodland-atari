@@ -287,7 +287,7 @@ static bool EnemyLifts(void)
     return true;
 }
 
-/* The end of the next three, from at on: whether the X and Y at place are closer than dx and dy to
+/* The end of the next four, from at on: whether the X and Y at place are closer than dx and dy to
    the object. */
 static bool within(uint32_t at, uint32_t place, uint16_t dx, uint16_t dy)
 {
@@ -347,7 +347,17 @@ static bool touching(uint32_t player, uint16_t dx, uint16_t dy)
     return false;
 }
 
-/* The start of the three, at at: the first player that is what it asks for, or 0. A4 has the last
+/* $99AE */
+static bool is_near(uint32_t player, uint16_t dx, uint16_t dy)
+{
+    charge(0x99AE, 20);
+    if (rd8(player))
+        return within(0x99B2, player + P_X, dx, dy);
+    charge(0x99D2, 20);
+    return false;
+}
+
+/* The start of the four, at at: the first player that is what it asks for, or 0. A4 has the last
    one that it asked for. end is the rts for the first. */
 static uint32_t first_player(uint32_t at, uint32_t end, bool (*is)(uint32_t, uint16_t, uint16_t),
                              uint16_t dx, uint16_t dy)
@@ -385,6 +395,14 @@ uint32_t PlayerTouching(uint16_t dx, uint16_t dy)
     if (ORIGINAL(0x995C, D0, dx, D1, dy))
         return cpu_reg(SR) & Z ? 0 : cpu_reg(A4);
     return first_player(0x995C, 0x9994, touching, dx, dy);
+}
+
+/* $999A */
+uint32_t PlayerNear(uint16_t dx, uint16_t dy)
+{
+    if (ORIGINAL(0x999A, D0, dx, D1, dy))
+        return cpu_reg(SR) & Z ? 0 : cpu_reg(A4);
+    return first_player(0x999A, 0x99D0, is_near, dx, dy);
 }
 
 /* $9892: the place of a beam that's at the object, or 0. It has four. */
@@ -539,10 +557,8 @@ static bool EnemyHitSwung(void)
 }
 
 /* $9928: a player who touches it dies, and it's glad. But not on a rod, or right after a smash. */
-bool EnemyTouch(void)
+static bool EnemyTouch(void)
 {
-    if (ORIGINAL(0x9928))
-        return !(cpu_reg(SR) & Z);
     uint32_t object = CurrentTask;
     charge(0x9928, 28);
     uint32_t player = PlayerTouching(14, 12);
@@ -570,14 +586,15 @@ bool EnemyTouch(void)
     return true;
 }
 
-/* What an enemy asks for, one after the other from at on, until one of them has hit it. */
+/* What an enemy asks for, one after the other from at on, until one of them has hit it. Each takes
+   size bytes, 6 or 8, which is with a longer branch. */
 typedef bool hit(void);
 static hit *const Hits[] = {EnemyHitBeam, EnemyHitHeld, EnemyTouch, EnemyHitSwung};
 static hit *const HitsStunned[] = {EnemyHitBeam, EnemyHitHeld, EnemyHitSwung};
-static bool any_hit(uint32_t at, hit *const *hits, int n)
+static bool any_hit(uint32_t at, uint32_t size, hit *const *hits, int n)
 {
-    for (int i = 0; i < n; i++, at += 6) {
-        charge(at, i ? -4 + 20 : 20);
+    for (int i = 0; i < n; i++, at += size) {
+        charge(at, i && size == 6 ? -4 + 20 : 20);
         bool is = hits[i]();
         charge(at + 4, 12);
         if (is)
@@ -620,15 +637,16 @@ static void EnemyLook(void)
     }
 }
 
-/* A row of cmpi.b and beq.b with a bank each, whose second one is at next: whether the enemy's is
-   one of them. The caller charges the first, which loads it, too. */
-static bool bank_in(uint32_t next, const uint8_t *banks, int n)
+/* A row of cmpi.b and beq with a bank each, whose second one is at next: whether the enemy's is one
+   of them. Each takes size bytes, as in any_hit. The caller charges the first, which loads it, too.
+ */
+static bool bank_in(uint32_t next, uint32_t size, const uint8_t *banks, int n)
 {
     uint8_t bank = rd8(CurrentTask + OBJ_FRAME);
-    for (int i = 0; bank != banks[i]; next += 6) {
+    for (int i = 0; bank != banks[i]; next += size) {
         if (++i == n)
             return false;
-        charge(next, -4 + 20);
+        charge(next, size == 6 ? -4 + 20 : 20);
     }
     return true;
 }
@@ -763,7 +781,7 @@ static bool EnemyWaitTick(void)
         return false;
     }
     charge(0x9A28, 32);
-    if (!bank_in(0x9A32, banks, sizeof banks)) {
+    if (!bank_in(0x9A32, 6, banks, sizeof banks)) {
         charge(0x9A52, 20);
         if (bank != 8) {
             charge(0x9A58, -4 + 12);
@@ -879,7 +897,7 @@ static bool EnemyChargeTick(void)
         }
         if (is) {
             charge(0x9C24, before + 32);
-            is = bank_in(0x9C2E, banks, sizeof banks);
+            is = bank_in(0x9C2E, 6, banks, sizeof banks);
             before = -4;
         } else {
             before = 0;
@@ -1010,7 +1028,7 @@ static void EnemyChooseDir(uint8_t last)
         }
     }
     charge(0x9D40, 32);
-    if (bank_in(0x9D4A, climbers, sizeof climbers)) {
+    if (bank_in(0x9D4A, 6, climbers, sizeof climbers)) {
         charge(0x9D56, (bank == 12 ? -4 : 0) + 60); /* the last one is a bne */
         uint32_t player = rd32(object + E_TARGET);
         cpu_set_a4(player);
@@ -1070,7 +1088,7 @@ static bool EnemyLevelWith(void)
         return false;
     }
     charge(0x9E92, -4 + 36);
-    if (!bank_in(0x9E9E, banks, sizeof banks)) {
+    if (!bank_in(0x9E9E, 6, banks, sizeof banks)) {
         charge(0x9EB6, -4 + 28);
         if (x <= obj_x())
             return EnemyTry(0);
@@ -1256,7 +1274,7 @@ static void EnemyWalk(void)
     uint32_t object = CurrentTask;
     charge(0x8E5A, 20);
     EnemyLook();
-    if (any_hit(0x8E5E, Hits, 4)) {
+    if (any_hit(0x8E5E, 6, Hits, 4)) {
         charge(0x8ECE, 16);
         return;
     }
@@ -1324,7 +1342,7 @@ static void enemy_climb(bool down)
     uint32_t object = CurrentTask, at = down ? 0x8FAE : 0x8F34;
     charge(at, 20);
     EnemyLook();
-    if (any_hit(at + 0x4, Hits, 4)) {
+    if (any_hit(at + 0x4, 6, Hits, 4)) {
         charge(at + 0x66, 16);
         return;
     }
@@ -1389,7 +1407,7 @@ static void EnemyDropped(void)
 {
     charge(0x9028, 20);
     EnemyLook();
-    if (any_hit(0x902C, HitsStunned, 3)) {
+    if (any_hit(0x902C, 6, HitsStunned, 3)) {
         charge(0x9080, 16);
         return;
     }
@@ -1413,7 +1431,7 @@ static void EnemyKnockedBack(void)
     uint32_t object = CurrentTask;
     charge(0x9082, 20);
     EnemyLook();
-    if (any_hit(0x9086, HitsStunned, 2)) {
+    if (any_hit(0x9086, 6, HitsStunned, 2)) {
         charge(0x90DA, 16);
         return;
     }
@@ -1439,6 +1457,571 @@ static void EnemyKnockedBack(void)
         wr16(object + OBJ_X, (uint16_t)(obj_x() + d));
     }
     charge(0x90CC, 16);
+}
+
+/* --- On the rod --- */
+
+/* $99D6: what glows around an enemy on the rod, until it's off that */
+void TaskCaughtGlow(void)
+{
+    uint32_t object = CurrentTask;
+    int before = 0;
+    charge(0x99D6, 32);
+    ObjectAnim(0x9A10, 2);
+    charge(0x99E0, 52);
+    set_flags(2);
+    wr8(object + OBJ_FRAME, 0x12);
+    wr16(object + TASK_PRIO, 0xFF);
+    for (;;) {
+        charge(0x99F2, 44);
+        uint32_t player = rd32(object + OBJ_RECORD);
+        cpu_set_a4(player);
+        uint32_t at = rd32(player + P_CARRY);
+        if (!at)
+            break;
+        charge(0x99FC, -4 + 48);
+        wr16(object + OBJ_Y, (uint16_t)at);
+        wr16(object + OBJ_X, (uint16_t)(at >> 16));
+        bool expired = ObjectStep();
+        charge(0x9A0A, 12);
+        if (expired) {
+            before = -4;
+            break;
+        }
+    }
+    charge(0x9A0C, before + 12);
+    ObjectExit();
+}
+
+/* $A630 */
+void TaskSmashPieces(void)
+{
+    charge(0xA630, 24);
+    PlaySfx(5);
+    charge(0xA636, 32);
+    ObjectAnim(0xA64E, 5);
+    charge(0xA640, 36);
+    wr8(CurrentTask + OBJ_FRAME, 0x12);
+    ObjectStepUntil();
+    charge(0xA64A, 12);
+    ObjectExit();
+}
+
+/* $9138: it's off the rod */
+static void let_go(uint32_t player)
+{
+    charge(0x9138, 72);
+    wr32(player + P_CARRY, 0);
+    set_state(3, 44);
+}
+
+/* $9176: the last smash. It leaves its pieces and its bonus, or a letter of EXTRA while the time to
+   the hurry isn't counted. */
+static void enemy_dies(uint32_t player)
+{
+    charge(0x9176, 52);
+    wr32(player + P_CARRY, 0);
+    ObjectSpawnChild(0xA630); /* TaskSmashPieces */
+    charge(0x9182, 40);
+    uint32_t bonus = rd32(CurrentTask + OBJ_PATH);
+    if (rd8(HurryPaused)) {
+        charge(0x918C, -4 + 8);
+        bonus = 0xAF3E; /* a letter, in BonusTaken */
+    }
+    charge(0x9190, 20);
+    ObjectSpawnChild(bonus);
+    charge(0x9194, 24);
+    ScorePopup(100);
+    charge(0x919A, 24);
+    PlaySfx(5);
+    charge(0x91A0, 12);
+    ObjectExpire();
+}
+
+/* $90DC: state 4. It's where the rod has it, and turned to the player. The rod loses it at the
+   edges of the level, and in a smash that has nothing below it. Any other smash counts. */
+static void EnemyCaught(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x90DC, 20);
+    EnemyLook();
+    charge(0x90E0, 20);
+    ObjectAnimStop();
+    charge(0x90E4, 60);
+    wr8(object + OBJ_FRAME + 1, 11);
+    uint32_t player = rd32(object + OBJ_RECORD);
+    cpu_set_a4(player);
+    if (!rd32(player + P_CARRY)) {
+        let_go(player);
+        return;
+    }
+    charge(0x90F4, -4 + 68);
+    int16_t x = (int16_t)rd16(player + P_CARRY), from = (int16_t)rd16(player + P_X);
+    wr16(object + OBJ_Y, rd16(player + P_CARRY + 2));
+    wr16(object + OBJ_X, (uint16_t)x);
+    if (x != from) {
+        charge(0x9108, -4 + 12);
+        if (x > from) {
+            charge(0x910A, -4 + 32);
+            clear_flags(1);
+        } else {
+            charge(0x9112, 20);
+            set_flags(1);
+        }
+    }
+    int16_t edge = 1;
+    charge(0x9118, 20);
+    bool out = x <= edge;
+    if (!out) {
+        charge(0x911E, -4 + 24);
+        edge = 255;
+        out = x >= edge;
+    }
+    if (out) {
+        charge(0x912E, 32);
+        wr16(object + OBJ_X, (uint16_t)edge);
+        wr16(object + OBJ_Y, (uint16_t)(obj_y() - 32));
+        let_go(player);
+        return;
+    }
+    charge(0x9126, -4 + 24);
+    if (!rd8(player + P_SMASH)) {
+        charge(0x912C, -4 + 16);
+        return;
+    }
+    charge(0x914A, 44);
+    wr8(player + P_SMASH, 0);
+    bool below = FloorLadderNear(0, 20);
+    charge(0x9156, 12);
+    if (!below) {
+        let_go(player);
+        return;
+    }
+    charge(0x9158, -4 + 28);
+    uint16_t hits = (uint16_t)(rd16(object + E_HITS) - 1);
+    wr16(object + E_HITS, hits);
+    if (!hits) {
+        enemy_dies(player);
+        return;
+    }
+    charge(0x915E, -4 + 56);
+    set_state(5, 7);
+    ScorePopup(50);
+    charge(0x9170, 16);
+    PlaySfx(1);
+}
+
+/* $91A4: state 5, after a smash that wasn't the last. For 7 ticks, it doesn't go with the rod. */
+static void EnemySmashed(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x91A4, 20);
+    EnemyTouch();
+    charge(0x91A8, 20);
+    EnemyLook();
+    charge(0x91AC, 20);
+    ObjectAnimStop();
+    charge(0x91B0, 44);
+    wr8(object + OBJ_FRAME + 1, 12);
+    uint16_t left = (uint16_t)(rd16(object + E_TIMER) - 1);
+    wr16(object + E_TIMER, left);
+    if (left) {
+        charge(0x91BC, -4 + 16);
+        return;
+    }
+    charge(0x91BE, 32);
+    wr16(object + E_STATE, 4);
+}
+
+/* --- What it does to a player --- */
+
+/* One tick less in this state. True if there were none left. */
+static bool time_up(void)
+{
+    uint16_t left = rd16(CurrentTask + E_TIMER);
+    wr16(CurrentTask + E_TIMER, (uint16_t)(left - 1));
+    return !left;
+}
+
+/* $91C6: state 6. A player has died of it, and it's glad. */
+static void EnemyGloat(void)
+{
+    charge(0x91C6, 20);
+    EnemyLook();
+    if (!any_hit(0x91CA, 6, HitsStunned, 3)) {
+        charge(0x91DC, -4 + 20);
+        EnemyLifts();
+        charge(0x91E0, 20);
+        EnemyFall();
+        charge(0x91E4, 28);
+        if (time_up()) {
+            charge(0x91FC, 48);
+            set_state(0, 4);
+            return;
+        }
+        animate(0x91EA, -4, 0x920A, 7);
+    }
+    charge(0x91FA, 16);
+}
+
+/* $93D0 and $9590, how most of the next two's parts end: its animation. The part's last block is at
+   at. */
+static void act(uint32_t at, int cycles, uint32_t end, uint32_t anim, uint16_t ticks)
+{
+    charge(at, cycles);
+    charge(end, 28);
+    if (rd32(CurrentTask + OBJ_ANIM_START) != anim) {
+        charge(end + 0x6, 20);
+        ObjectAnim(anim, ticks);
+    }
+    charge(end + 0xA, 16);
+}
+
+/* Something that an attack lets out, on the enemy's side. cycles are those of the block after it,
+   which has more to do for some of them. */
+static uint32_t let_out(uint32_t at, int before, uint32_t entry, int cycles)
+{
+    charge(at, before + 28);
+    uint32_t child = ObjectSpawnChild(entry);
+    charge(at + 0x8, 12);
+    charge(at + 0xA, -4 + cycles);
+    wr8(child + OBJ_FLAGS, rd8(CurrentTask + OBJ_FLAGS));
+    return child;
+}
+
+#define REACH_ENEMY 0x16C /* a field past an object's: the enemy that it belongs to */
+
+/* The same for the two that reach for a player. It's over with the enemy's state. */
+static void reach_out(uint32_t at, uint32_t entry)
+{
+    uint32_t object = CurrentTask, child = let_out(at, -4, entry, 76);
+    wr32(child + REACH_ENEMY, object);
+    wr32(child + OBJ_WATCH, object + E_STATE);
+    wr16(child + OBJ_WATCHED, rd16(object + E_STATE));
+}
+
+/* $92E0: bank 8 dives. First it only flaps, and near the end it's pulled back. */
+static void dive(uint16_t left)
+{
+    uint32_t object = CurrentTask, dx = 0x8000;
+    charge(0x92E0, 20);
+    if (left >= 82) {
+        charge(0x932E, 20);
+        act(0x9328, 16, 0x93D0, 0x9428, 2);
+        return;
+    }
+    charge(0x92E6, -4 + 20);
+    if (left == 16) {
+        charge(0x92EC, -4 + 24);
+        wr32(object + E_PULL, -rd32(object + E_PULL));
+    }
+    charge(0x92F0, 60);
+    int32_t dy = (int32_t)(rd32(object + E_PULL) + rd32(object + OBJ_DY)), most = 0x10000;
+    bool fast = dy > most;
+    if (!fast) {
+        charge(0x9300, 24);
+        most = -most;
+        fast = dy < most;
+    }
+    if (fast) {
+        charge(0x9306, 4);
+        dy = most;
+    }
+    charge(0x9308, 72);
+    wr32(object + OBJ_DY, (uint32_t)dy);
+    wr32(object + OBJ_Y, rd32(object + OBJ_Y) + (uint32_t)dy);
+    if (!(rd8(object + OBJ_FLAGS) & 1)) {
+        charge(0x931A, -4 + 4);
+        dx = -dx;
+    }
+    charge(0x931C, 48);
+    wr32(object + OBJ_X, rd32(object + OBJ_X) + dx);
+    act(0x9328, 16, 0x93D0, 0x9425, 2);
+}
+
+/* $9256: a tick of its bank's attack, with so many left. False if it has none. */
+static bool attack(uint16_t left)
+{
+    /* a bank, and where the original asks for the next one, or gives up */
+    static const struct {
+        uint8_t bank;
+        uint16_t at;
+        int cycles;
+    } banks[] = {{3, 0x9264, -4 + 20}, {2, 0x926A, -4 + 20}, {10, 0x9272, 20}, {14, 0x927A, 20},
+                 {7, 0x9282, 20},      {8, 0x9288, -4 + 20}, {13, 0x9290, 12}};
+    uint32_t object = CurrentTask, child;
+    uint8_t bank = rd8(object + OBJ_FRAME);
+    int before = 0;
+    charge(0x9256, 44);
+    for (size_t i = 0; bank != banks[i].bank;) {
+        charge(banks[i].at, banks[i].cycles);
+        if (++i == sizeof banks / sizeof *banks)
+            return false;
+    }
+    switch (bank) {
+    case 2: /* another enemy. If it's smashed, it leaves a ball. */
+        charge(0x9294, 20);
+        if (left == 0x20) {
+            child = let_out(0x929A, -4, 0xA154, 60); /* TaskEnemyLetOut */
+            wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) + 1));
+            wr32(child + OBJ_PATH, 0xA92A); /* TaskBonusBall */
+        }
+        act(0x92B6, 24, 0x93D0, 0x93EE, 6);
+        break;
+    case 3: /* it throws something */
+        charge(0x92C0, 20);
+        if (left == 0xA)
+            let_out(0x92C6, -4, 0x9FB4, 20); /* TaskThrow */
+        act(0x92D6, 24, 0x93D0, 0x93FE, 10);
+        break;
+    case 7:
+        charge(0x9352, 20);
+        if (left == 0x34)
+            reach_out(0x9358, 0xA204); /* TaskReach7 */
+        act(0x9378, 24, 0x93D0, 0x940D, 8);
+        break;
+    case 8:
+        dive(left);
+        break;
+    case 10: /* it shoots up, three times */
+        charge(0x93AE, 16);
+        if (left) {
+            charge(0x93B2, -4 + 16);
+            if (left != 8) {
+                charge(0x93B6, -4 + 16);
+                before = -4;
+            }
+        }
+        if (!left || left == 8 || left == 16)
+            let_out(0x93BA, before, 0xA046, 20); /* TaskShotUp */
+        act(0x93CA, 12, 0x93D0, 0x9403, 4);
+        break;
+    case 13:
+        charge(0x9334, 20);
+        if (left == 0x66)
+            let_out(0x933A, -4, 0xA09C, 20); /* TaskBoomerang */
+        act(0x934A, 24, 0x93D0, 0x941E, 8);
+        break;
+    default: /* 14 */
+        charge(0x9380, 20);
+        if (left == 0x54)
+            reach_out(0x9386, 0xA1A0); /* TaskReachE */
+        act(0x93A6, 24, 0x93D0, 0x9418, 4);
+    }
+    return true;
+}
+
+/* $920E: state 7. It attacks until its time is up, or it's in a hurry, on a lift or falls. */
+static void EnemyAttack(void)
+{
+    uint32_t object = CurrentTask;
+    bool over = rd16(HurryOn); /* and HurryPaused */
+    charge(0x920E, 24);
+    if (!over) {
+        if (any_hit(0x9216, 8, Hits, 4)) {
+            charge(0x93EC, 16);
+            return;
+        }
+        charge(0x9236, 20);
+        over = EnemyLifts();
+        charge(0x923A, 12);
+    }
+    if (!over) {
+        charge(0x923E, 28);
+        if (rd8(object + OBJ_FRAME) != 8) {
+            charge(0x9246, -4 + 20);
+            over = EnemyFall();
+            charge(0x924A, 12);
+        }
+    }
+    if (!over) {
+        charge(0x924E, 28);
+        over = time_up();
+    }
+    if (!over && attack(rd16(object + E_TIMER)))
+        return;
+    charge(0x93DC, 20);
+    EnemyWaitTimer();
+    charge(0x93E0, 32);
+    set_state(0, 4);
+    charge(0x93EC, 16);
+}
+
+/* $9F9A: back into the level */
+static void EnemyClampX(void)
+{
+    int16_t x = obj_x(), edge = 8;
+    charge(0x9F9A, 32);
+    if (x > edge) {
+        charge(0x9FA4, -4 + 24);
+        edge = 0xF8;
+        if (x < edge) {
+            charge(0x9FAC, -4 + 16);
+            return;
+        }
+    }
+    charge(0x9FAE, 28);
+    wr16(CurrentTask + OBJ_X, (uint16_t)edge);
+}
+
+/* $94B2: bank 11 crouches, shakes from side to side, and jumps. It returns its frame, as the next
+   one does. */
+static uint8_t charge_jump(uint16_t left)
+{
+    uint32_t object = CurrentTask;
+    charge(0x94B2, 20);
+    EnemyClampX();
+    charge(0x94B6, 32);
+    if (left >= 0x20) {
+        charge(0x94C0, -4 + 24);
+        if (left & 0x10)
+            return 5;
+        charge(0x94C8, 16);
+        return 6;
+    }
+    charge(0x94CC, 44);
+    wr8(object + OBJ_X + 1, rd8(object + OBJ_X + 1) ^ 1);
+    if (left > 0x10)
+        return 7;
+    charge(0x94DA, -4 + 12);
+    if (left == 0x10) {
+        charge(0x94DC, -4 + 16);
+        wr16(object + OBJ_Y, (uint16_t)(obj_y() - 8));
+    }
+    charge(0x94E0, 76);
+    wr8(object + OBJ_X + 1, rd8(object + OBJ_X + 1) ^ 1);
+    uint32_t dx = (uint32_t)left << 13;
+    if (rd8(object + OBJ_FLAGS) & 1) {
+        charge(0x94F6, -4 + 8);
+        dx = -dx;
+    }
+    charge(0x94F8, 36);
+    wr32(object + OBJ_X, rd32(object + OBJ_X) + dx);
+    return 8;
+}
+
+/* $94FE and $9520: banks 6 and 9. At the end, the frame changes with that bit of the ticks. */
+static uint8_t charge_shake(uint32_t at, uint16_t left, uint16_t bit, int last)
+{
+    charge(at, 32);
+    if (left >= 50) {
+        charge(at + 0xA, -4 + 24);
+        if (left > 70)
+            return 5;
+        charge(at + 0x12, -4 + 16);
+        return 6;
+    }
+    charge(at + 0x16, 24);
+    if (left & bit)
+        return 7;
+    charge(at + 0x1E, last);
+    return 8;
+}
+
+/* $959C: from now on, it's faster. The last one gets as fast as they can be. */
+static void EnemyChargeEnd(void)
+{
+    uint32_t object = CurrentTask;
+    int before = 0;
+    charge(0x959C, 104);
+    set_state(0, 4);
+    uint16_t speed = (uint16_t)(rd16(object + E_SPEED) + ((int16_t)rd16(LevelIndex) >> 3) + 3);
+    wr16(object + E_SPEED, speed);
+    bool fastest = speed > 24;
+    if (!fastest) {
+        charge(0x95BC, -4 + 28);
+        fastest = rd16(EnemiesLeft) == 1;
+        before = -4;
+    }
+    if (fastest) {
+        charge(0x95C4, before + 16);
+        wr16(object + E_SPEED, 24);
+    }
+    charge(0x95CA, 12);
+    EnemyChargeTimer();
+}
+
+/* $942C: state 8. It stops until it's ready to be faster, each bank in its own way. */
+static void EnemyCharge(void)
+{
+    static const uint8_t banks[] = {4, 14, 3, 10, 12, 13};
+    uint32_t object = CurrentTask;
+    bool over = rd16(HurryOn);
+    charge(0x942C, 24);
+    if (!over) {
+        if (any_hit(0x9434, 8, Hits, 4)) {
+            charge(0x959A, 16);
+            return;
+        }
+        charge(0x9454, 20);
+        EnemyLifts();
+        charge(0x9458, 20);
+        EnemyFall();
+        charge(0x945C, 28);
+        over = time_up();
+    }
+    if (over) {
+        EnemyChargeEnd();
+        return;
+    }
+    uint16_t left = rd16(object + E_TIMER);
+    uint8_t bank = rd8(object + OBJ_FRAME), frame;
+    charge(0x9464, 32);
+    if (bank_in(0x9470, 8, banks, sizeof banks)) {
+        switch (bank) {
+        case 3:
+            act(0x9582, 24, 0x9590, 0x95E2, 4);
+            break;
+        case 4:
+            act(0x9572, 24, 0x9590, 0x95CE, 7);
+            break;
+        case 10:
+            act(0x958A, 12, 0x9590, 0x95E9, 6);
+            break;
+        case 12:
+            act(0x9546, 24, 0x9590, 0x95EE, 20);
+            break;
+        case 14:
+            act(0x957A, 24, 0x9590, 0x95D7, 8);
+            break;
+        default: /* 13 gets its shot back, which pushes it */
+            charge(0x954E, 28);
+            if ((int16_t)(80 - left) < 0) {
+                uint32_t dx = (uint32_t)(left - 80) << 13;
+                charge(0x9556, -4 + 52);
+                if (!(rd8(object + OBJ_FLAGS) & 1)) {
+                    charge(0x9564, -4 + 8);
+                    dx = -dx;
+                }
+                charge(0x9566, 24);
+                wr32(object + OBJ_X, rd32(object + OBJ_X) + dx);
+            }
+            act(0x956A, 24, 0x9590, 0x95F3, 5);
+        }
+        return;
+    }
+    charge(0x9498, 20);
+    ObjectAnimStop();
+    charge(0x949C, 20);
+    if (bank == 11) {
+        frame = charge_jump(left);
+    } else {
+        charge(0x94A2, -4 + 20);
+        if (bank == 6) {
+            frame = charge_shake(0x94FE, left, 4, 16);
+        } else {
+            charge(0x94A8, -4 + 20);
+            if (bank != 9) {
+                charge(0x94AE, -4 + 12);
+                EnemyChargeEnd();
+                return;
+            }
+            frame = charge_shake(0x9520, left, 8, 4);
+        }
+    }
+    charge(0x9540, 24);
+    wr8(object + OBJ_FRAME + 1, frame);
+    charge(0x959A, 16);
 }
 
 /* $8E04: a tick of it, by E_STATE */
@@ -1468,19 +2051,19 @@ void EnemyThink(void)
         EnemyDropped();
         break;
     case 4:
-        EnemyThinkOn(0x90DC); /* EnemyCaught */
+        EnemyCaught();
         break;
     case 5:
-        EnemyThinkOn(0x91A4); /* EnemySmashed */
+        EnemySmashed();
         break;
     case 6:
-        EnemyThinkOn(0x91C6);
+        EnemyGloat();
         break;
     case 7:
-        EnemyThinkOn(0x920E);
+        EnemyAttack();
         break;
     case 8:
-        EnemyThinkOn(0x942C);
+        EnemyCharge();
         break;
     default:
         EnemyKnockedBack();

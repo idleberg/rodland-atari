@@ -265,6 +265,106 @@ void TaskSfxRod(void)
     SfxEnd(channel);
 }
 
+/* $F2A4: a player falls. 12 notes down, a frame each. */
+void TaskSfxFall(void)
+{
+    charge(0xF2A4, 20);
+    uint32_t channel = SfxCheck();
+    charge(0xF2A8, 24);
+    ChannelVolumeSet(channel, 12);
+    charge(0xF2AE, 12);
+    for (uint16_t n = 12; n; n--) {
+        charge(0xF2B2, 48);
+        ChannelNoteSet(channel, (uint16_t)(n * 8 + 0x300));
+        charge(0xF2BE, 20);
+        channel = SfxWaitFrame();
+        charge(0xF2C2, 24);
+    }
+    charge(0xF2C6, -4 + 20);
+    SfxEnd(channel);
+}
+
+/* $F2CC: a bonus jumps out. Six times two notes, each time higher. */
+void TaskSfxBonusOut(void)
+{
+    charge(0xF2CC, 20);
+    uint32_t channel = SfxCheck();
+    charge(0xF2D0, 24);
+    ChannelVolumeSet(channel, 14);
+    charge(0xF2D6, 12);
+    for (uint16_t n = 0; n < 6; n++) {
+        uint16_t note = (uint16_t)(n * 0x80 + 0x240);
+        charge(0xF2DA, 68);
+        ChannelNoteSet(channel, note);
+        charge(0xF2EA, 20);
+        channel = SfxWaitFrame();
+        charge(0xF2EE, 36);
+        ChannelNoteSet(channel, (uint16_t)(note - 0x70));
+        charge(0xF2F8, 20);
+        channel = SfxWaitFrame();
+        charge(0xF2FC, 24);
+    }
+    charge(0xF300, -4 + 20);
+    SfxEnd(channel);
+}
+
+/* $F31A and $F356: the notes of a table, a frame each. The first one has them with SFX_NOTE. */
+static uint32_t SfxSmashRun(uint32_t at, uint32_t channel, uint8_t volume)
+{
+    uint32_t table = 0xF372, wait = at + 0x12;
+    uint16_t by = 0;
+    int cycles = 32;
+    if (at == 0xF31A) {
+        table = 0xF33A, wait = at + 0x16;
+        by = rd16(CurrentTask + SFX_NOTE);
+        cycles = 44;
+    }
+    charge(at, 20);
+    ChannelVolumeSet(channel, volume);
+    charge(at + 0x4, 8);
+    for (;; table += 2) {
+        uint16_t note = rd16(table);
+        charge(at + 0x8, 20);
+        if (note & 0x8000)
+            break;
+        charge(at + 0xC, -4 + cycles);
+        ChannelNoteSet(channel, (uint16_t)(note + by));
+        charge(wait, 20);
+        channel = SfxWaitFrame();
+        charge(wait + 0x4, 24);
+    }
+    charge(wait + 0x8, 16);
+    return channel;
+}
+
+/* $F306: a smash. The same notes three times, less and less loud. */
+void TaskSfxSmash(void)
+{
+    charge(0xF306, 20);
+    uint32_t channel = SfxCheck();
+    charge(0xF30A, 24);
+    channel = SfxSmashRun(0xF31A, channel, 15);
+    charge(0xF30E, 24);
+    channel = SfxSmashRun(0xF31A, channel, 13);
+    charge(0xF312, 24);
+    channel = SfxSmashRun(0xF31A, channel, 8);
+    charge(0xF316, 12);
+    SfxEnd(channel);
+}
+
+/* $F346: the last one */
+void TaskSfxLastSmash(void)
+{
+    charge(0xF346, 20);
+    uint32_t channel = SfxCheck();
+    charge(0xF34A, 24);
+    channel = SfxSmashRun(0xF356, channel, 15);
+    charge(0xF34E, 24);
+    channel = SfxSmashRun(0xF356, channel, 13);
+    charge(0xF352, 12);
+    SfxEnd(channel);
+}
+
 /* $F4A8: a ladder. Noise that gets higher. */
 void TaskSfxLadder(void)
 {

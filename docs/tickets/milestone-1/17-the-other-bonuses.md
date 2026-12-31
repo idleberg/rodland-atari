@@ -6,6 +6,7 @@ Status: ready-for-agent
 
 - `whole-game-p1` has every instruction of it, first in frame 7949.
 - The new code is two sound effects.
+- `BlastStep` (`$A86A`) and what's at `$A860` are in C already (ticket 11).
 
 **N:** frame 93161 of `whole-game-p1`.
 

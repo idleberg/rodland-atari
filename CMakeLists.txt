@@ -130,7 +130,7 @@ FetchContent_MakeAvailable(minicoro)
 
 # The hybrid dev build (ADR 0005), with the translated game, and the parity runner. Never shipped.
 add_library(hybrid STATIC src/hybrid.c src/timing.c src/traps.c src/sched.c src/core.c
-  src/frame.c src/bank.c src/flow.c src/level.c src/object.c src/player.c src/enemy.c src/hud.c src/gfx.c src/music.c)
+  src/frame.c src/bank.c src/flow.c src/level.c src/object.c src/player.c src/enemy.c src/bonus.c src/hud.c src/gfx.c src/music.c)
 target_include_directories(hybrid PUBLIC src)
 target_include_directories(hybrid SYSTEM PRIVATE ${minicoro_SOURCE_DIR})
 target_link_libraries(hybrid PUBLIC disk musashi video)

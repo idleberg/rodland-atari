@@ -337,6 +337,67 @@ static void PlayerLadderBuild(uint8_t in)
     charge(0xB720, 16);
 }
 
+/* --- Points --- */
+
+#define PopupPoints 0xB156u /* those that have a frame, from $11 on, and 0 */
+#define POPUP_POINTS 0x16C
+
+/* $B10E: points, where the player has got them. They're gone at once if they have no frame. */
+void TaskScorePopup(void)
+{
+    uint32_t object = CurrentTask, at = PopupPoints;
+    charge(0xB10E, 28);
+    ObjectWatch(ObjectEpoch);
+    charge(0xB116, 24);
+    uint16_t points = rd16(object + POPUP_POINTS), value;
+    uint8_t frame = 0x10;
+    int before = 0;
+    do {
+        frame++;
+        value = rd16(at);
+        at += 2;
+        charge(0xB120, 24);
+        if (!value)
+            break;
+        charge(0xB126, -4 + 16);
+    } while (value != points);
+    if (value) {
+        charge(0xB12A, -4 + 76);
+        wr8(object + OBJ_FRAME + 1, frame);
+        set_flags(2);
+        wr16(object + TASK_PRIO, 0);
+        wr8(object + OBJ_FRAME, 0x10);
+        for (int n = 24; n; n--) {
+            charge(0xB142, 20);
+            ObjectStep();
+            charge(0xB146, 20);
+            ObjectStep();
+            charge(0xB14A, 40);
+            wr16(object + OBJ_Y, (uint16_t)(obj_y() - 1));
+        }
+        before = -4;
+    }
+    charge(0xB152, before + 12);
+    ObjectExit();
+}
+
+/* $B0E0: the player of the running object gets points. */
+void ScorePopup(uint16_t points)
+{
+    if (ORIGINAL(0xB0E0, D0, points))
+        return;
+    charge(0xB0E0, 36);
+    uint32_t popup = ObjectSpawnChildRetry(0xB10E); /* TaskScorePopup */
+    charge(0xB0EA, 28);
+    charge(0xB0F0, -4 + 100);
+    wr16(popup + OBJ_X, (uint16_t)obj_x());
+    wr16(popup + OBJ_Y, (uint16_t)obj_y());
+    wr16(popup + POPUP_POINTS, points);
+    uint32_t score = record() + P_SCORE;
+    wr32(score, rd32(score) + (uint32_t)(int16_t)points);
+    charge(0xB10C, 16);
+}
+
 /* --- The rod --- */
 
 /* $B2F8: so many frames, or until it has expired */
@@ -368,6 +429,52 @@ void TaskRodTip(void)
     wr8(CurrentTask + OBJ_FRAME, 0x12);
     ObjectStepUntil();
     charge(0xA626, 12);
+    ObjectExit();
+}
+
+/* $A59E: what's around an enemy on the rod, in front of the player until the enemy moves on */
+void TaskCarried(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0xA59E, 32);
+    ObjectAnim(0xA608, 2);
+    charge(0xA5A8, 88);
+    set_flags(2);
+    wr8(object + OBJ_FRAME, 0x12);
+    uint32_t player = record();
+    uint16_t x = rd16(player + P_CARRY);
+    if ((int16_t)(x - obj_x()) < 0) {
+        charge(0xA5C2, -4 + 52);
+        clear_flags(1);
+        wr16(object + OBJ_X, (uint16_t)(obj_x() - 32));
+    } else {
+        charge(0xA5D0, 40);
+        set_flags(1);
+        wr16(object + OBJ_X, (uint16_t)(obj_x() + 32));
+    }
+    charge(0xA5DC, 32);
+    wr16(object + OBJ_Y, (uint16_t)(obj_y() + 7));
+    for (;;) {
+        charge(0xA5E4, 20);
+        bool expired = ObjectStep();
+        charge(0xA5E8, 12);
+        if (expired)
+            break;
+        charge(0xA5EA, -4 + 68);
+        player = record();
+        wr16(object + OBJ_Y, (uint16_t)(rd16(player + P_Y) + 7));
+        uint16_t now = rd16(player + P_CARRY);
+        int before = 0;
+        if (now) {
+            charge(0xA5FE, -4 + 20);
+            if (now == x)
+                continue;
+            before = -4;
+        }
+        charge(0xA602, before + 8);
+        break;
+    }
+    charge(0xA604, 12);
     ObjectExit();
 }
 
@@ -532,6 +639,79 @@ static void PlayerRod(void)
     wr32(player + P_HOLD, 0);
     wr32(player + P_CARRY, 0);
     charge(0xB5E4, 16);
+}
+
+/* --- The ends of a life --- */
+
+#define DieBounce 0xB464u /* how far it goes down in each tick, up to a $64 */
+
+/* $B430: 2 pixels on, up to the side of the level */
+static void PlayerFlyStep(void)
+{
+    bool right = rd8(CurrentTask + OBJ_FLAGS) & 1;
+    charge(0xB430, 28);
+    if (right)
+        charge(0xB44A, 44);
+    else
+        charge(0xB438, -4 + 44);
+    int16_t x = (int16_t)(obj_x() + (right ? 2 : -2));
+    wr16(CurrentTask + OBJ_X, (uint16_t)x);
+    if (right ? x >= 0x108 : x <= -8) {
+        ObjectExpire();
+        return;
+    }
+    charge(right ? 0xB458 : 0xB446, 12);
+    ObjectStep();
+}
+
+/* $B3DE: an enemy has touched it. After a while, it flies out of the level. */
+static void PlayerDie(void)
+{
+    uint32_t player = record(), at = DieBounce;
+    charge(0xB3DE, 100);
+    wr8(player + P_HIT, 0);
+    wr16(player + P_LADDERS, (uint16_t)(rd16(player + P_LADDERS) + 1));
+    set_flags(2);
+    ObjectAnim(0xB45C, 8);
+    charge(0xB3FA, 24);
+    ObjectSteps(32);
+    charge(0xB400, 32);
+    ObjectAnim(0xB461, 3);
+    charge(0xB40A, 8);
+    bool expired;
+    do {
+        uint8_t dy = rd8(at++);
+        charge(0xB40E, 28);
+        if (dy == 0x64) {
+            charge(0xB416, -4 + 16);
+            at = DieBounce;
+            dy = rd8(at++);
+        }
+        charge(0xB41C, 52);
+        wr16(CurrentTask + OBJ_Y, (uint16_t)(obj_y() + (int8_t)dy));
+        PlayerFlyStep();
+        charge(0xB426, 20);
+        expired = ObjectExpired();
+        charge(0xB42A, 24);
+    } while (!expired);
+    charge(0xB42E, -4 + 16);
+}
+
+/* $B486: the level is over. It vanishes, and its life is back for the next one. */
+static void PlayerLevelOver(void)
+{
+    charge(0xB486, 52);
+    clear_flags(4);
+    ObjectAnim(0xB4B4, 6);
+    charge(0xB496, 24);
+    ObjectSteps(24);
+    charge(0xB49C, 36);
+    wr8(CurrentTask + OBJ_FRAME, 0x12);
+    ObjectStepUntil();
+    charge(0xB4A6, 64);
+    uint32_t player = record();
+    wr16(player + P_LIVES, (uint16_t)(rd16(player + P_LIVES) + 1));
+    wr8(player + P_OUT, 0xFF);
 }
 
 /* $B36C: fire, up at an end of a pair, and the ends of a life */

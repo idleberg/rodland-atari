@@ -185,7 +185,44 @@ void ReadJoysticks(void)
 
 /* --- The VBL --- */
 
-/* $C8D4. The ends for the keys that quit, skip and go on are still the original's. */
+/* $C940: ends the game, or the demo */
+static void QuitGame(void)
+{
+    charge(0xC940, 112);
+    wr8(AttractAbort, 0xFF);
+    wr16(Player1 + P_LIVES, 0);
+    wr16(Player2 + P_LIVES, 0);
+    wr16(PlayerEpoch, (uint16_t)(rd16(PlayerEpoch) + 1));
+    wr16(EnemyEpoch, (uint16_t)(rd16(EnemyEpoch) + 1));
+    wr8(GameQuit, 0xFF);
+}
+
+/* $C97E: a key in a pause */
+static void paused_key(uint16_t key)
+{
+    charge(0xC97E, 20);
+    if (key == 0x19) { /* P */
+        charge(0xC964, 44);
+        wr8(Paused, 0);
+        if (rd8(CheatHelps) != 5) {
+            charge(0xC970, -4 + 16);
+            return;
+        }
+        charge(0xC972, 32);
+        wr8(CheatOn, 0xFF);
+        return;
+    }
+    charge(0xC984, -4 + 20);
+    if (key != 0x62) { /* Help */
+        charge(0xC98A, -4 + 16);
+        return;
+    }
+    charge(0xC98C, 48);
+    wr8(CheatHelps, (uint8_t)(rd8(CheatHelps) + 1));
+    wr8(CheatOn, 0);
+}
+
+/* $C8D4 */
 void VblKeyCommands(void)
 {
     int before = 0;
@@ -197,7 +234,7 @@ void VblKeyCommands(void)
         if (!(rd8(Player1 + P_RECORDING) | rd8(Player2 + P_RECORDING))) {
             charge(0xC8E4, -4 + 36);
             if ((rd8(JoyPort1 + 1) | rd8(JoyPort0 + 1)) & 0x80) {
-                VblKeyEnd(0xC940, 0);
+                QuitGame();
                 return;
             }
             before = -4;
@@ -211,7 +248,7 @@ void VblKeyCommands(void)
         charge(0xC8FC, -4 + 40);
         wr16(LastKeyCode, 0);
         if (rd8(Paused)) {
-            VblKeyEnd(0xC97E, key);
+            paused_key(key);
             return;
         }
         charge(0xC908, 20);
@@ -223,7 +260,8 @@ void VblKeyCommands(void)
         }
         charge(0xC90E, -4 + 20);
         if (key == 0x53) { /* Del */
-            VblKeyEnd(0xC978, key);
+            charge(0xC978, 32);
+            wr8(HiScoreReset, 0xFF);
             return;
         }
         charge(0xC914, -4 + 20);
@@ -234,14 +272,16 @@ void VblKeyCommands(void)
         }
         charge(0xC91A, -4 + 20);
         if (key == 0x01) { /* Esc */
-            VblKeyEnd(0xC940, key);
+            QuitGame();
             return;
         }
         charge(0xC920, -4 + 24);
         if (rd8(CheatOn)) {
             charge(0xC926, -4 + 20);
             if (key == 0x39) { /* Space */
-                VblKeyEnd(0xC95A, key);
+                charge(0xC95A, 48);
+                wr16(EnemyEpoch, (uint16_t)(rd16(EnemyEpoch) + 1));
+                wr8(GameQuit, 0xFF);
                 return;
             }
             before = -4;

@@ -197,7 +197,7 @@ static void player_terrain(uint32_t *r)
 {
     r[D7] = (r[D7] & ~0xFFu) | PlayerTerrain((uint8_t)r[D7]);
 }
-/* These have their result in A4, and the original looks at Z after the last two. */
+/* These have their result in A4, and the original looks at Z after the last three. */
 static void player_pick(void) { PlayerPick(); }
 static void player_other(uint32_t *r) { PlayerOther(r[A4]); }
 static void player_holding(uint32_t *r)
@@ -208,8 +208,11 @@ static void player_touching(uint32_t *r)
 {
     answer(r, PlayerTouching((uint16_t)r[D0], (uint16_t)r[D1]) != 0);
 }
+static void player_near(uint32_t *r)
+{
+    answer(r, PlayerNear((uint16_t)r[D0], (uint16_t)r[D1]) != 0);
+}
 static void enemy_fall(uint32_t *r) { answer(r, EnemyFall()); }
-static void enemy_touch(uint32_t *r) { answer(r, EnemyTouch()); }
 static void ladder_near(uint32_t *r) { answer(r, LadderNear((int16_t)r[D0], (int16_t)r[D1])); }
 static void floor_near(uint32_t *r)
 {
@@ -220,6 +223,7 @@ static void floor_ladder_near(uint32_t *r)
 {
     answer(r, FloorLadderNear((int16_t)r[D0], (int16_t)r[D1]));
 }
+static void score_popup(uint32_t *r) { ScorePopup((uint16_t)r[D0]); }
 static void wait_ticks_abortable(uint32_t *r) { WaitTicksAbortable((int16_t)r[D0]); }
 
 const trap Traps[] = {
@@ -300,10 +304,10 @@ const trap Traps[] = {
     {0x8D2A, 0x8E04, TRAP_TASK, TaskEnemy, NULL},
     {0x9670, 0x9692, TRAP_PART, NULL, NULL},
     {0x96DE, 0x97FC, TRAP_PART, NULL, NULL},
-    {0x983E, 0x9928, TRAP_PART, NULL, NULL},
+    {0x983E, 0x995C, TRAP_PART, NULL, NULL},
     {0x9A1A, 0x9F46, TRAP_PART, NULL, NULL},
-    {0x9F74, 0x9F9A, TRAP_PART, NULL, NULL},
-    {0x8E04, 0x90DC, TRAP_ROUTINE, EnemyThink, NULL},
+    {0x9F74, 0x9FB4, TRAP_PART, NULL, NULL},
+    {0x8E04, 0x9608, TRAP_ROUTINE, EnemyThink, NULL},
     {0x9608, 0x9620, TRAP_ROUTINE, EnemyChargeTimer, NULL},
     {0x9620, 0x963E, TRAP_ROUTINE, EnemyWaitTimer, NULL},
     {0x963E, 0x9670, TRAP_ROUTINE, NULL, enemy_fall},
@@ -311,16 +315,24 @@ const trap Traps[] = {
     {0x969A, 0x96A2, TRAP_ROUTINE, NULL, floor_near},
     {0x96A2, 0x96DE, TRAP_ROUTINE, NULL, floor_ladder_near},
     {0x97FC, 0x983E, TRAP_ROUTINE, NULL, player_holding},
-    {0x9928, 0x995C, TRAP_ROUTINE, NULL, enemy_touch},
     {0x995C, 0x999A, TRAP_ROUTINE, NULL, player_touching},
+    {0x999A, 0x99D6, TRAP_ROUTINE, NULL, player_near},
+    {0x99D6, 0x9A10, TRAP_TASK, TaskCaughtGlow, NULL},
     {0xA50C, 0xA552, TRAP_TASK, TaskHurry, NULL},
     {0xA552, 0xA594, TRAP_TASK, TaskLevelEnd, NULL},
     {0xA594, 0xA59E, TRAP_ROUTINE, NULL, player_input},
+    {0xA59E, 0xA608, TRAP_TASK, TaskCarried, NULL},
     {0xA60C, 0xA62A, TRAP_TASK, TaskRodTip, NULL},
+    {0xA630, 0xA64E, TRAP_TASK, TaskSmashPieces, NULL},
+    {0xA800, 0xA87E, TRAP_TASK, TaskBonusBlast, NULL},
+    {0xAE72, 0xAF3E, TRAP_ROUTINE, BonusOut, NULL},
+    {0xB0E0, 0xB10E, TRAP_ROUTINE, NULL, score_popup},
+    {0xB10E, 0xB156, TRAP_TASK, TaskScorePopup, NULL},
     {0xB180, 0xB186, TRAP_TASK, TaskLadderDown, NULL},
     {0xB186, 0xB22A, TRAP_TASK, TaskLadder, NULL},
     {0xB22A, 0xB276, TRAP_ROUTINE, EnemyAppear, NULL},
-    {0xB36C, 0xB3DE, TRAP_PART, NULL, NULL},
+    {0xB36C, 0xB45C, TRAP_PART, NULL, NULL},
+    {0xB486, 0xB4B4, TRAP_PART, NULL, NULL},
     {0xB4BC, 0xB4DC, TRAP_PART, NULL, NULL},
     {0xB4E0, 0xB690, TRAP_PART, NULL, NULL},
     {0xB6B8, 0xB748, TRAP_PART, NULL, NULL},
@@ -370,7 +382,7 @@ const trap Traps[] = {
     {0xC7FC, 0xC818, TRAP_ROUTINE, BlitQueueWait, NULL},
     {0xC820, 0xC8C2, TRAP_INTERRUPT, VblHandler, NULL},
     {0xC8C2, 0xC8D4, TRAP_ROUTINE, InstallVblHandler, NULL},
-    {0xC8D4, 0xC940, TRAP_ROUTINE, VblKeyCommands, NULL},
+    {0xC8D4, 0xC996, TRAP_ROUTINE, VblKeyCommands, NULL},
     {0xC996, 0xCA04, TRAP_ROUTINE, MapDraw, NULL},
     {0xCA04, 0xCA3E, TRAP_ROUTINE, FlowersAnimate, NULL},
     {0xCAE4, 0xCB30, TRAP_PART, NULL, NULL},
@@ -441,6 +453,10 @@ const trap Traps[] = {
     {0xF236, 0xF24C, TRAP_ROUTINE, NULL, channel_tone_off},
     {0xF24C, 0xF262, TRAP_ROUTINE, NULL, channel_noise_on},
     {0xF278, 0xF2A4, TRAP_TASK, TaskSfxRod, NULL},
+    {0xF2A4, 0xF2CC, TRAP_TASK, TaskSfxFall, NULL},
+    {0xF2CC, 0xF306, TRAP_TASK, TaskSfxBonusOut, NULL},
+    {0xF306, 0xF346, TRAP_TASK, TaskSfxSmash, NULL},
+    {0xF346, 0xF380, TRAP_TASK, TaskSfxLastSmash, NULL},
     {0xF4A8, 0xF4DA, TRAP_TASK, TaskSfxLadder, NULL},
     {0xF4DA, 0xF4EA, TRAP_ROUTINE, DiskInit, NULL},
     {0xF4EA, 0xF4FE, TRAP_ROUTINE, NULL, disk_read_retry},
@@ -485,12 +501,6 @@ bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at)
     return cpu_reg(D0) != 0;
 }
 
-void VblKeyEnd(uint32_t at, uint16_t key)
-{
-    set(D0, key);
-    call_original(at);
-}
-
 void BankFreeAll(void) { call_original(0xBF50); }
 void MapPackFree(void) { call_original(0x6A36); }
 void HiScoreSave(void) { call_original(0xDB2A); }
@@ -510,31 +520,9 @@ void CellPairEnd(uint16_t cell, uint32_t to)
     call_original(0x67E2);
 }
 
-void PlayerDie(void) { call_original(0xB3DE); }
-void PlayerLevelOver(void) { call_original(0xB486); }
-
-/* The original branches there. So if it has called EnemyThink itself, as an enemy does that bank 2
-   has let out, the return address is on the stack already. TaskEnemy in C has nothing there. */
-void EnemyThinkOn(uint32_t at)
-{
-    uint32_t sp = cpu_sp();
-    if (sp == CurrentTask + TASK_PRIO) {
-        call_original(at);
-        return;
-    }
-    leave_garbage();
-    jump_original(at, sp + 4);
-    cpu_set_sp(sp);
-}
 void EnemyFaceRandom(void) { call_original(0x9F5E); }
 void EnemyBoss(uint32_t at)
 {
     leave_garbage();
     go_on(at);
-}
-
-void ScorePopup(uint16_t points)
-{
-    set(D0, points);
-    call_original(0xB0E0);
 }

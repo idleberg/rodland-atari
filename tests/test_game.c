@@ -381,7 +381,7 @@ static void test_the_interrupts(void)
     static const uint32_t routines[] = {0xC45A, 0xC528, 0xC55A, 0xC56A, 0xC820, 0xC8C2,
                                         0xC8D4, 0xEDA8, 0xEDB6, 0xEDBC, 0xEDF6, 0};
     LastFrame = 20;
-    for (int i = 0; i < 20; i++) {
+    for (int i = 0; i < 60; i++) {
         uint32_t tasks[2];
         begin();
         write_splits();
@@ -418,12 +418,13 @@ static void test_the_interrupts(void)
         for (int turn = 0; turn < 30; turn++) {
             for (uint32_t a = KeyMatrix; a < KeyMatrix + 16; a += 2)
                 set_word(a, rnd(0x10000));
-            set_word(LastKeyCode, rnd(3) ? ONE_OF(0, 1, 0x19, 0x32, 0x39, 0x53, 0x62) : rnd(256));
-            set_byte(Paused, rnd(3) ? 0 : 0xFF);
+            set_word(LastKeyCode,
+                     rnd(3) ? ONE_OF(0, 1, 0x19, 0x19, 0x32, 0x39, 0x53, 0x62) : rnd(256));
+            set_byte(Paused, rnd(2) ? 0 : 0xFF);
             set_byte(HudOn, rnd(3) ? 0xFF : 0);
             set_byte(DemoMode, rnd(2) ? 0xFF : 0);
             set_byte(CheatOn, rnd(2) ? 0xFF : 0);
-            set_byte(CheatHelps, rnd(7));
+            set_byte(CheatHelps, rnd(2) ? 5 : rnd(7));
             set_byte(Player1 + P_RECORDING, rnd(3) ? 0 : 0xFF);
             set_byte(Player2 + P_RECORDING, rnd(3) ? 0 : 0xFF);
             set_a(6, Vars), set_a(0, SPLITS);
@@ -440,7 +441,10 @@ static void test_the_interrupts(void)
         }
         for (uint32_t r = 0; r < 14; r++)
             wr32(RESULTS + 0x100 + 4 * r, 0x11111111 * r); /* A6 isn't Vars in Unpack either */
-        compare_each("the interrupts", routines);
+        if (i < 20)
+            compare_each("the interrupts", routines);
+        else
+            compare("the interrupts", EVERYTHING);
     }
     LastFrame = 2;
     memset(Bytes, 0, sizeof Bytes);
@@ -962,6 +966,7 @@ static void spawn_recorder(uint32_t in, uint32_t at, uint32_t kept)
     op_long(0x23CB, kept);
     op_long(0x23CC, kept + 4);
     op(0x7E00);   /* moveq #0,D7: PlayerRod looks at what's left there */
+    op(0x7600);   /* moveq #0,D3: PlayerTerrain does, after PlayerDie */
     call(0x5BC4); /* Yield */
     op_long(0x4EF9, at);
     Code = program;
@@ -1103,9 +1108,9 @@ static void test_the_player(void)
    ends, and what's the original's goes on in between. */
 static void test_the_player_object(void)
 {
-    static const uint32_t routines[] = {0x5B8E, 0xA594, 0xA60C, 0xB180, 0xB186,
-                                        0xB27A, 0xB30A, 0xB748, 0xCA3E, 0};
-    for (uint32_t i = 0; i < 8; i++) {
+    static const uint32_t routines[] = {0x5B8E, 0xA594, 0xA59E, 0xA60C, 0xB0E0, 0xB10E, 0xB180,
+                                        0xB186, 0xB27A, 0xB30A, 0xB748, 0xCA3E, 0};
+    for (uint32_t i = 0; i < 24; i++) {
         uint32_t player = i & 1 ? Player2 : Player1, input = 0;
         enum { ANY, ROD, LADDERS } life = ANY;
         begin();
@@ -1142,9 +1147,16 @@ static void test_the_player_object(void)
             }
             if (turn % 100 == 98) /* the end of a life, if it isn't over yet */
                 set_word(PlayerEpoch, turn);
-            /* late enough for PlayerDie not to get out of the level (at_column) */
-            if (turn % 100 == 70 && rnd(2))
-                set_byte(ONE_OF(LevelOver, player + P_DYING), 0xFF);
+            if (turn % 100 >= 85 && life == ROD) { /* or while something is on the rod */
+                op_long(0x4AB9, player + P_CARRY); /* tst.l P_CARRY */
+                op(0x6700), skip = Code, op(0);
+                set_word(PlayerEpoch, turn);
+                wr16(skip, (uint16_t)(Code - skip));
+            }
+            /* some die early enough to get out of the level, and some with an enemy on the rod */
+            if ((turn % 100 == 70 && rnd(2)) || (turn % 100 == 3 && !rnd(4)))
+                set_byte(turn % 100 == 3 || life == ROD || rnd(2) ? player + P_DYING : LevelOver,
+                         0xFF);
             if (turn % 100 == 0)
                 set_byte(LevelOver, 0);
             /* nothing below row 12: a flower's tile would be too low */
@@ -1157,7 +1169,8 @@ static void test_the_player_object(void)
                 op(0x6700), skip = Code, op(0);
                 op_long(0x2079, RESULTS + 8); /* movea.l RESULTS+8,A0 */
                 op_long(0x217C, x << 16 | rnd(0x10000)), op(OBJ_X);
-                op_long(0x217C, y << 16 | rnd(0x10000)), op(OBJ_Y);
+                /* a lift can take it above the level */
+                op_long(0x217C, (rnd(20) ? y : 0xFFF0) << 16 | rnd(0x10000)), op(OBJ_Y);
                 op_long(0x217C, rnd(3) ? 0x10000 : rnd(0x20000)), op(OBJ_DX);
                 wr16(skip, (uint16_t)(Code - skip));
                 uint32_t lift = Lifts + 6 * rnd(2), end = rnd(4);
@@ -1204,7 +1217,10 @@ static void test_the_player_object(void)
             store_a(0x18, RESULTS + 16); /* A3 and A4 */
             checkpoint_here();
         }
-        compare_each("the player's object", routines);
+        if (i < 8)
+            compare_each("the player's object", routines);
+        else
+            compare("the player's object", EVERYTHING);
     }
 }
 
@@ -1213,8 +1229,8 @@ static void test_the_player_object(void)
 static void test_an_enemy(void)
 {
     static const uint32_t routines[] = {0x5508, 0x6058, 0x8D2A, 0x8E04, 0x9608, 0x9620,
-                                        0x963E, 0x9692, 0x969A, 0x96A2, 0x97FC, 0x9928,
-                                        0x995C, 0xB22A, 0xBEEA, 0xBF00, 0};
+                                        0x963E, 0x9692, 0x969A, 0x96A2, 0x97FC, 0x995C,
+                                        0x99D6, 0xB22A, 0xBEEA, 0xBF00, 0};
     for (int i = 0; i < 8; i++) {
         begin();
         set_screens();
@@ -1292,13 +1308,16 @@ static uint32_t near(uint32_t x, uint32_t y)
 }
 
 /* A new enemy in each tick, in any state and at any place, with all that it asks for close to it:
-   the ends of rods, enemies on them, players, lifts, beams and a shot. For states 4 to 8 it's the
-   original, which calls what's in C from there. */
+   the ends of rods, enemies on them, players, lifts, beams and a shot. In state 4 a rod often has
+   it, and in 7 and 8 its bank mostly has something to do, in a tick in which that changes. */
 static void test_EnemyThink(void)
 {
-    static const uint32_t routines[] = {0x6058, 0x8E04, 0x963E, 0x9692, 0x969A,
-                                        0x96A2, 0x97FC, 0x9928, 0x995C, 0};
-    for (int i = 0; i < 80; i++) {
+    static const uint32_t routines[] = {0x6058, 0x8E04, 0x963E, 0x9692, 0x969A, 0x96A2,
+                                        0x97FC, 0x995C, 0xA630, 0xB0E0, 0};
+    /* in state 7, one tick before the bank lets something out */
+    static const uint8_t changes[16] = {
+        [2] = 0x21, [3] = 0xB, [7] = 0x35, [13] = 0x67, [14] = 0x55};
+    for (int i = 0; i < 160; i++) {
         begin();
         set_screens();
         write_frames();
@@ -1315,14 +1334,31 @@ static void test_EnemyThink(void)
         Code = program;
         for (uint32_t turn = 1; turn < 90; turn++) {
             /* mostly in the middle of a cell */
-            uint32_t x = rnd(4) ? 16 * rnd(16) + 8 + rnd(2) : 8 + rnd(0xF1),
+            uint32_t x = rnd(4) ? 16 * rnd(16) + 8 + rnd(2) : ONE_OF(8, 0xF8, 8 + rnd(0xF1)),
                      y = rnd(4) ? 16 * rnd(13) : rnd(0xC1), row = y >> 4,
-                     bank = rnd(2) ? 1 + rnd(15) : ONE_OF(2, 3, 9, 11, 12, 13),
+                     state = rnd(2)   ? 0
+                             : rnd(4) ? ONE_OF(4, 4, 5, 6, 7, 7, 7, 8, 8, 8)
+                                      : rnd(12),
+                     bank = state == 7   ? ONE_OF(2, 3, 7, 8, 8, 8, 10, 13, 14, 1 + rnd(15))
+                            : state == 8 ? ONE_OF(3, 4, 6, 9, 10, 11, 11, 12, 13, 14, 1 + rnd(15))
+                            : rnd(2)     ? 1 + rnd(15)
+                                         : ONE_OF(2, 3, 9, 11, 12, 13),
+                     ticks = state == 5                 ? 1 + rnd(2)
+                             : state == 8 && bank == 13 ? 0x50 + rnd(0x20)
+                             : state == 8 ? ONE_OF(0x11, 0x12, 1 + rnd(16), 1 + rnd(50), 0x53)
+                             : state != 7 ? 0
+                             : bank == 8  ? ONE_OF(0x11, 0x53, 1 + rnd(0x60))
+                             : bank == 10 ? ONE_OF(1, 9, 0x11)
+                                          : changes[bank],
                      hurry = rnd(6) ? 0 : ONE_OF(0xFF00, 0xFF, 0xFFFF), /* and HurryPaused */
                 looks = !hurry         ? bank
                         : hurry & 0xFF ? 20
                                        : 15;
             bool quiet = rnd(2); /* no rod and no beam, so it gets to go somewhere */
+            if (!rnd(3))
+                ticks = rnd(100);
+            else if (!rnd(4))
+                ticks = 0;
             set_word(EnemyEpoch, turn);
             set_a(5, PARENT);
             set_a(0, enemy);
@@ -1334,8 +1370,8 @@ static void test_EnemyThink(void)
             set_a0_long(OBJ_Y, y << 16 | rnd(0x10000));
             set_a0_word(OBJ_DX, rnd(2) ? 1 : 0xFFFF);
             /* its speed and state, its timers, and which way it goes, with none that's blocked */
-            set_a0_long(0x132, ONE_OF(10, 18, 24) << 16 | (rnd(3) ? 0 : 1 + rnd(11)));
-            set_a0_long(0x136, (rnd(3) ? 0 : rnd(100)) << 16 | (1 + rnd(2)));
+            set_a0_long(0x132, ONE_OF(10, 18, 24) << 16 | state);
+            set_a0_long(0x136, ticks << 16 | (1 + rnd(2)));
             set_a0_long(0x13A, (rnd(4) ? 0 : 1) << 16 | rnd(4) << 8 | 0xFF);
             set_a0_word(0x140, 1 + rnd(3));
             set_a0_word(0x144, rnd(2)); /* OBJ_FLAGS */
@@ -1343,8 +1379,10 @@ static void test_EnemyThink(void)
             set_a0_long(0x160, rnd(2) ? Player1 : Player2);
             set_a0_word(OBJ_FRAME, (rnd(4) ? looks : ONE_OF(bank, 15, 20)) << 8);
             set_a0_word(0x16A, bank << 8);
+            set_a0_long(0x16C, ONE_OF(0x4000, 0xFFFFC000)); /* how it dives, and how fast */
+            set_a0_long(OBJ_DY, rnd(0x20001) - 0x10000);
             if (!rnd(4)) { /* it goes on with an animation that it has already */
-                set_a0_long(OBJ_ANIM_START, ONE_OF(0x8F2C, 0x8F2F));
+                set_a0_long(OBJ_ANIM_START, ONE_OF(0x8F2C, 0x8F2F, 0x920A, 0x93FE, 0x95E2));
                 set_a0_long(OBJ_ANIM, 0x8F2F);
                 set_a0_word(OBJ_ANIM_LEFT, 2);
             }
@@ -1363,7 +1401,7 @@ static void test_EnemyThink(void)
                 set_byte(p + P_HIT, rnd(2) ? 0xFF : 0);
                 set_long(p + P_X, near(x, y));
                 set_long(p + P_HOLD, quiet || rnd(5) ? 0 : near(x, y));
-                set_long(p + P_CARRY, quiet || rnd(3) ? 0 : near(x, y));
+                set_long(p + P_CARRY, (state == 4 ? !rnd(6) : quiet || rnd(3)) ? 0 : near(x, y));
             }
             uint32_t lift = Lifts + 6 * rnd(2), beam = Beams + 0x1A * rnd(2);
             set_byte(lift, rnd(4) ? 0xFF : 0);
@@ -1377,7 +1415,65 @@ static void test_EnemyThink(void)
             call(0x5BB4); /* RunTaskListVbl */
             checkpoint_here();
         }
-        compare_each("EnemyThink", routines);
+        if (i < 80)
+            compare_each("EnemyThink", routines);
+        else
+            compare("EnemyThink", EVERYTHING);
+    }
+}
+
+/* Bonuses fall to a floor, and players take them there or don't, with room in Beams or without.
+   One in three is the original's (TaskBonusBeam), which calls BonusOut, too. And any points,
+   also those that have no frame. */
+static void test_a_bonus(void)
+{
+    static const uint32_t routines[] = {0x999A, 0xA800, 0xAE72, 0xB0E0, 0xB10E, 0};
+    for (int i = 0; i < 8; i++) {
+        uint32_t x[2] = {60, 180}, floor = 0;
+        begin();
+        set_screens();
+        write_frames();
+        begin_tasks();
+        call(0xEF80); /* AudioInit */
+        spawn_recorder(0x5C84, TASKS, RESULTS);
+        for (uint32_t turn = 0; turn < 400; turn++) {
+            uint32_t p = rnd(2);
+            if (turn % 100 == 0) {
+                floor = 4 + rnd(9);
+                for (uint32_t row = 0; row < 14; row++)
+                    set_word(FloorMap + 2 * row, row == floor ? 0xFFFF : rnd(3) ? 0 : rnd(0x10000));
+            }
+            if (!rnd(6)) {
+                x[p] = 20 + rnd(0xD8);
+                set_long((p ? Player2 : Player1) + P_X, x[p] << 16 | (16 * floor - 20 + rnd(9)));
+                set_byte(p ? Player2 : Player1, rnd(4) ? 0xFF : 0);
+            }
+            set_a(5, PARENT);
+            if (turn % 20 == 0) {
+                set_a(0, rnd(3) ? 0xA800 : 0xA87E);
+                call(0x5DD2); /* ObjectSpawn */
+                set_a0_long(OBJ_X, (x[p] + rnd(24) - 12) << 16);
+                set_a0_long(OBJ_Y, (16 * floor + 10 - rnd(50)) << 16);
+            }
+            if (!rnd(4)) {
+                set_long(PARENT + OBJ_X, rnd(256) << 16);
+                set_long(PARENT + OBJ_Y, rnd(200) << 16);
+                set_long(PARENT + OBJ_RECORD, rnd(2) ? Player1 : Player2);
+                set_d(0, rnd(3) ? ONE_OF(50, 100, 200, 400, 800, 500, 1000) : rnd(0x10000));
+                call(0xB0E0); /* ScorePopup */
+            }
+            if (!rnd(20))
+                set_byte(Beams + 0x1A * rnd(2), rnd(3) ? 0 : 0xFF);
+            if (!rnd(60))
+                set_word(ONE_OF(ShotEpoch, ObjectEpoch), turn);
+            op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
+            set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+            call(0x5BB4); /* RunTaskListVbl, RunTaskListFrame */
+            call(0x5BBC);
+            store_a(0x18, RESULTS + 16); /* A3 and A4 */
+            checkpoint_here();
+        }
+        compare_each("a bonus", routines);
     }
 }
 
@@ -1434,7 +1530,7 @@ static uint32_t write_track(uint32_t at)
 static void test_the_music(void)
 {
     static const uint32_t routines[] = {0xEFF2, 0xF078, 0xF210, 0xFD0A, 0xFF6A, 0xFFCC, 0x101A6, 0};
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 24; i++) {
         begin();
         for (uint32_t t = 0; i % 2 && t < 40; t++)
             wr32(SongTable + 4 * t, write_track(PICTURE + 0x200 * t));
@@ -1462,7 +1558,10 @@ static void test_the_music(void)
             call(0x5BB4); /* RunTaskListVbl */
             checkpoint_here();
         }
-        compare_each("the music", routines);
+        if (i < 8)
+            compare_each("the music", routines);
+        else
+            compare("the music", EVERYTHING);
     }
 }
 
@@ -1538,12 +1637,13 @@ static void test_a_channel(void)
     }
 }
 
-/* Any sound at any time, though most are the two that are in C. Each goes on until it's over, or
-   its channel is somebody else's. A sound also lets a VBL in, if nothing else keeps it out. */
+/* Any sound at any time, though most are those that are in C. Each goes on until it's over, or its
+   channel is somebody else's. A sound also lets a VBL in, if nothing else keeps it out. */
 static void test_the_sounds(void)
 {
-    static const uint32_t routines[] = {0x5CA8, 0xEEF4, 0xEF64, 0xEF68, 0xEF78, 0xEFDE, 0xEFF2,
-                                        0xF078, 0xF210, 0xF236, 0xF24C, 0xF278, 0xF4A8, 0};
+    static const uint32_t routines[] = {0x5CA8, 0xEEF4, 0xEF64, 0xEF68, 0xEF78, 0xEFDE,
+                                        0xEFF2, 0xF078, 0xF210, 0xF236, 0xF24C, 0xF278,
+                                        0xF2A4, 0xF2CC, 0xF306, 0xF346, 0xF4A8, 0};
     LastFrame = 20;
     for (int i = 0; i < 4; i++) {
         begin();
@@ -1553,7 +1653,7 @@ static void test_the_sounds(void)
             set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
             if (!rnd(5)) {
                 set_word(IntsOffNest, rnd(2));
-                set_d(1, rnd(3) ? ONE_OF(0, 4) : rnd(15));
+                set_d(1, rnd(4) ? ONE_OF(0, 1, 3, 4, 5, 6) : rnd(15));
                 call(0xEEF4); /* PlaySfx */
                 interrupts(0x2700);
                 store_a(0x18, RESULTS); /* A3 and A4 */
@@ -2273,6 +2373,7 @@ int main(void)
     test_the_player_object();
     test_an_enemy();
     test_EnemyThink();
+    test_a_bonus();
     test_a_boss();
     test_the_music();
     test_a_voice();
