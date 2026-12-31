@@ -2740,18 +2740,40 @@ static void BossThink(void)
     }
 }
 
+/* How the task of a boss starts, from at: it waits for the level. */
+static void boss_waits(uint32_t at)
+{
+    charge(at, 28);
+    ObjectWatch(EnemyEpoch);
+    do {
+        charge(at + 0x8, 20);
+        Yield();
+        charge(at + 0xC, 24);
+    } while (!rd8(InGame));
+}
+
+/* And how it goes on, up to its end. */
+static void boss_runs(uint32_t at, void (*think)(void))
+{
+    bool expired;
+    do {
+        charge(at, 20);
+        think();
+        charge(at + 0x4, 20);
+        expired = ObjectStep();
+        charge(at + 0x8, 12);
+    } while (!expired);
+    charge(at + 0xA, -4 + 44);
+    wr8(BossBusy, 0);
+    wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) - 1));
+    ObjectExit();
+}
+
 /* $859A */
 void TaskBoss16(void)
 {
     uint32_t object = CurrentTask;
-    bool expired;
-    charge(0x859A, 28);
-    ObjectWatch(EnemyEpoch);
-    do {
-        charge(0x85A2, 20);
-        Yield();
-        charge(0x85A6, 24);
-    } while (!rd8(InGame));
+    boss_waits(0x859A);
     charge(0x85AC, -4 + 76);
     set_flags(2);
     wr16(object + TASK_PRIO, 0);
@@ -2765,17 +2787,7 @@ void TaskBoss16(void)
     wr16(object + E_HITS, 9);
     wr16(object + B_REST, 0);
     wr16(object + E_STATE, 14);
-    do {
-        charge(0x85E8, 20);
-        BossThink();
-        charge(0x85EC, 20);
-        expired = ObjectStep();
-        charge(0x85F0, 12);
-    } while (!expired);
-    charge(0x85F2, -4 + 44);
-    wr8(BossBusy, 0);
-    wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) - 1));
-    ObjectExit();
+    boss_runs(0x85E8, BossThink);
 }
 
 /* A minion is of the bank that lets it out: 22 to 24, or 27, which is the last boss's. */
@@ -3194,5 +3206,474 @@ void TaskBossMinion(void)
     } while (!expired);
     charge(0x8994, -4 + 28);
     wr16(BossMinions, (uint16_t)(rd16(BossMinions) - 1));
+    ObjectExit();
+}
+
+/* --- The second stage's boss --- */
+
+/* It comes up out of the floor in one of four places, with a part beside it, or one on each side in
+   the middle. While it stays there, a spout above it lets minions out. A rod only hits its parts.
+ */
+#define B_LAST_X 0x16C    /* where it came up last */
+#define PART_ANIM 0x16C   /* a part's when it's hit */
+#define PART_BEATEN 0x170 /* and its frame once the boss is beaten */
+#define SPOUT_Y 0x16C     /* the boss's at the start. The spout is over once that changes */
+#define SPOUT_TICKS 0x16E /* until the next minion */
+
+/* $8572: whether there's a rod where the boss is now. It takes a hit then. */
+static void BossPartCheck(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x8572, 28);
+    uint32_t player = PlayerHolding(0x20, 0x10);
+    charge(0x857A, 12);
+    if (player) {
+        charge(0x857C, -4 + 36);
+        wr32(object + OBJ_RECORD, player);
+        BossHitFlash();
+        charge(0x8584, 24);
+        uint16_t hits = rd16(object + E_HITS);
+        if (hits) {
+            charge(0x858A, -4 + 16);
+            wr16(object + E_HITS, (uint16_t)(hits - 1));
+        }
+        charge(0x858E, 32);
+        wr8(BossPartHit, 0xFF);
+        wr16(object + B_REST, 10);
+    }
+    charge(0x8598, 16);
+}
+
+static void move_x(int16_t d) { wr16(CurrentTask + OBJ_X, (uint16_t)(obj_x() + d)); }
+
+/* $8538: the same where its parts are. It's moved there for that, and back. */
+static void boss17_parts_check(void)
+{
+    charge(0x8538, 24);
+    if (rd8(BossMiddle)) {
+        charge(0x853E, -4 + 40);
+        move_x(0x29);
+        BossPartCheck();
+        charge(0x8546, 40);
+        move_x(-0x52);
+        BossPartCheck();
+        charge(0x854E, 36);
+        move_x(0x29);
+        return;
+    }
+    int16_t x = obj_x();
+    charge(0x8556, 48);
+    int16_t d = turned(0x8564, false, 0x30);
+    charge(0x8566, 36);
+    move_x(d);
+    BossPartCheck();
+    charge(0x856C, 32);
+    wr16(CurrentTask + OBJ_X, (uint16_t)x);
+}
+
+/* $8508: a rod hits it, if none has in the last ten ticks. True after the last hit. */
+static bool Boss17Hit(void)
+{
+    uint32_t object = CurrentTask;
+    uint16_t rest = rd16(object + B_REST);
+    charge(0x8508, 40);
+    wr8(BossPartHit, 0);
+    if (rest) {
+        charge(0x8512, -4 + 16);
+        wr16(object + B_REST, (uint16_t)(rest - 1));
+        charge(0x8516, 20);
+        return false;
+    }
+    charge(0x851A, 20);
+    boss17_parts_check();
+    charge(0x851C, 24);
+    if (rd16(object + E_HITS)) {
+        charge(0x8516, 20);
+        return false;
+    }
+    charge(0x8522, -4 + 80);
+    wr8(BossPartHit, 0);
+    wr8(BossBeaten, 0xFF);
+    set_state(9, 300);
+    return true;
+}
+
+/* $82CC: it's under the floor, and comes up somewhere else. It faces the middle, and in one of
+   eight times, it's in the middle itself if it's in one of the two places there. */
+static void boss17_comes_up(void)
+{
+    uint32_t object = CurrentTask;
+    uint16_t x;
+    do {
+        charge(0x82CC, 20);
+        uint32_t random = RandomNext();
+        charge(0x82D0, 40);
+        x = (uint16_t)((random & 0xC0) + 0x20);
+    } while (x == rd16(object + B_LAST_X));
+    charge(0x82DE, -4 + 64);
+    wr16(object + OBJ_X, x);
+    wr16(object + B_LAST_X, x);
+    clear_flags(1);
+    if (x < 0x80) {
+        charge(0x82F2, -4 + 20);
+        set_flags(1);
+    }
+    charge(0x82F8, 44);
+    wr16(object + OBJ_Y, 0x118);
+    uint16_t rise = (uint16_t)(rd16(BossRise) - 1);
+    if (rise & 0x8000) {
+        charge(0x8306, -4 + 4);
+        rise = 4;
+    }
+    charge(0x8308, 100);
+    wr16(BossRise, rise);
+    wr16(object + E_TIMER, (uint16_t)(0x90 - 16 * rise));
+    wr8(BossMiddle, 0);
+    if (x > 0x40) {
+        charge(0x8326, -4 + 20);
+        if (x < 0xC0) {
+            charge(0x832C, -4 + 28);
+            if (!(rd16(RandomSeed) & 7)) {
+                charge(0x8334, -4 + 36);
+                wr8(BossMiddle, 0xFF);
+                clear_flags(1);
+            }
+        }
+    }
+    charge(0x833E, 32);
+    wr16(object + E_STATE, 1);
+}
+
+/* $82A8: now and then, it goes down. If it's down already, it comes up again. */
+static bool Boss17Move(void)
+{
+    charge(0x82A8, 32);
+    if (obj_y() >= 0xE0) {
+        boss17_comes_up();
+        return true;
+    }
+    charge(0x82B2, -4 + 20);
+    uint32_t random = RandomNext();
+    charge(0x82B6, 20);
+    if (random & 0x7F) {
+        charge(0x8346, 20);
+        return false;
+    }
+    charge(0x82BE, 48);
+    set_state(2, 0x90);
+    return true;
+}
+
+/* $834A */
+static void BossPartsOut(void)
+{
+    charge(0x834A, 24);
+    if (!rd8(BossMiddle)) {
+        charge(0x8350, -4 + 28);
+        uint32_t part = ObjectSpawnChildRetry(0x8380); /* TaskBossPart */
+        charge(0x8358, 40);
+        wr8(part + OBJ_FLAGS, rd8(CurrentTask + OBJ_FLAGS));
+        return;
+    }
+    charge(0x8362, 28);
+    ObjectSpawnChildRetry(0x8380); /* its flags are 0, so it's the one to the left */
+    charge(0x836A, 48);
+    uint32_t part = ObjectSpawnChildRetry(0x8380);
+    charge(0x8378, 36);
+    wr8(part + OBJ_FLAGS, 1);
+}
+
+/* $8454 */
+static void BossSpoutOut(void)
+{
+    charge(0x8454, 24);
+    if (rd8(BossMiddle)) {
+        charge(0x8474, 28);
+        ObjectSpawnChildRetry(0x847E); /* TaskBossSpout */
+        charge(0x847C, 16);
+        return;
+    }
+    charge(0x845A, -4 + 28);
+    uint32_t spout = ObjectSpawnChildRetry(0x847E);
+    charge(0x8462, 32);
+    int16_t d = turned(0x846C, false, 0x18);
+    charge(0x846E, 32);
+    wr16(spout + OBJ_X, (uint16_t)(rd16(spout + OBJ_X) + d));
+}
+
+/* A tick of the next three, in which it's drawn as it moves. True if there was none left. */
+static bool boss17_time_up(uint32_t at)
+{
+    ObjectReappear();
+    frame_set(at, 0, rd8(BossMiddle) & 1, 56);
+    return time_up();
+}
+
+static void boss_at_set(void)
+{
+    wr16(BossAt, (uint16_t)obj_x());
+    wr16(BossAt + 2, (uint16_t)obj_y());
+}
+
+/* $8268: state 1. It comes up, and then its parts and the spout come out. */
+static void boss17_rises(void)
+{
+    charge(0x8268, 20);
+    if (boss17_time_up(0x826C)) {
+        charge(0x8292, 20);
+        BossPartsOut();
+        charge(0x8296, 20);
+        BossSpoutOut();
+        charge(0x829A, 48);
+        set_state(11, 50);
+        return;
+    }
+    charge(0x8280, -4 + 72);
+    wr16(CurrentTask + OBJ_Y, (uint16_t)(obj_y() - 1));
+    boss_at_set();
+}
+
+/* $81E4: state 2. It goes down. */
+static void boss17_sinks(void)
+{
+    charge(0x81E4, 36);
+    wr8(BossPartHit, 0);
+    if (boss17_time_up(0x81EC)) {
+        charge(0x8212, 48);
+        set_state(11, 50);
+        return;
+    }
+    charge(0x8200, -4 + 72);
+    wr16(CurrentTask + OBJ_Y, (uint16_t)(obj_y() + 1));
+    boss_at_set();
+}
+
+/* $8220: state 9. It's beaten, and shakes on its way down. */
+static void boss17_leaves(void)
+{
+    uint32_t object = CurrentTask;
+    int16_t d = 3;
+    charge(0x8220, 36);
+    wr8(BossPartHit, 0);
+    if (boss17_time_up(0x8228)) {
+        charge(0x8262, 20);
+        ObjectExpire();
+        charge(0x8266, 16);
+        return;
+    }
+    charge(0x823C, -4 + 32);
+    if (rd16(object + E_TIMER) & 2) {
+        charge(0x8246, -4 + 4);
+        d = -3;
+    }
+    charge(0x8248, 104);
+    move_x(d);
+    wr32(object + OBJ_Y, rd32(object + OBJ_Y) + 0x8000);
+    boss_at_set();
+}
+
+/* $81BE: state 11. It stands there, in the background. After a while it can be hit, or goes. */
+static void boss17_stands(void)
+{
+    uint16_t left = (uint16_t)(rd16(CurrentTask + E_TIMER) - 1);
+    int before = 0;
+    charge(0x81BE, 28);
+    wr16(CurrentTask + E_TIMER, left);
+    if (left & 0x8000) {
+        charge(0x81C4, -4 + 20);
+        bool is = Boss17Hit();
+        charge(0x81C8, 12);
+        if (!is) {
+            charge(0x81CA, -4 + 20);
+            is = Boss17Move();
+            charge(0x81CE, 12);
+        }
+        if (is) {
+            charge(0x81E2, 16);
+            return;
+        }
+        before = -4;
+    }
+    frame_set(0x81D0, before, rd8(BossMiddle) & 1, 48);
+    ObjectVanish();
+    charge(0x81E2, 16);
+}
+
+/* $8198: a tick of it, by E_STATE */
+static void Boss17Think(void)
+{
+    static const uint8_t states[] = {11, 1, 2, 9};
+    if (!state_in(0x8198, states, sizeof states))
+        return;
+    switch (rd16(CurrentTask + E_STATE)) {
+    case 1:
+        boss17_rises();
+        break;
+    case 2:
+        boss17_sinks();
+        break;
+    case 9:
+        boss17_leaves();
+        break;
+    default: /* 11 */
+        boss17_stands();
+    }
+}
+
+/* $8122 */
+void TaskBoss17(void)
+{
+    uint32_t object = CurrentTask;
+    boss_waits(0x8122);
+    charge(0x8134, -4 + 64);
+    set_flags(2);
+    wr16(object + TASK_PRIO, 0xFFFE);
+    WaitTicks(150);
+    charge(0x8148, 180);
+    wr16(object + OBJ_X, 0xE0);
+    wr16(object + B_LAST_X, 0xE0);
+    wr16(object + B_REST, 0);
+    wr16(object + OBJ_Y, 0x118);
+    wr16(object + E_HITS, 20);
+    wr16(BossRise, 4);
+    wr8(BossMiddle, 0);
+    wr8(BossPartHit, 0);
+    wr8(BossBeaten, 0);
+    set_state(1, 80);
+    boss_runs(0x8182, Boss17Think);
+}
+
+/* $8416: a tick beside the boss, on the side that it faces */
+static bool BossPartStep(void)
+{
+    uint16_t x = rd16(BossAt), y = rd16(BossAt + 2);
+    bool right = rd8(CurrentTask + OBJ_FLAGS) & 1;
+    charge(0x8416, 48);
+    if (rd8(BossMiddle)) {
+        charge(0x8436, 40);
+        x += 0x29;
+        y += 3;
+        if (!right) {
+            charge(0x8444, -4 + 8);
+            x -= 0x52;
+        }
+    } else {
+        charge(0x8422, -4 + 40);
+        x += 0x30;
+        y += 8;
+        if (!right) {
+            charge(0x8430, -4 + 20);
+            x -= 0x60;
+        }
+    }
+    charge(0x8448, 36);
+    wr16(CurrentTask + OBJ_X, x);
+    wr16(CurrentTask + OBJ_Y, y);
+    return ObjectStep();
+}
+
+/* $8380: a part of it, until that's under the floor */
+void TaskBossPart(void)
+{
+    uint32_t object = CurrentTask, anim = 0x83FC;
+    uint8_t frame = 2;
+    charge(0x8380, 72);
+    set_flags(2);
+    wr16(object + TASK_PRIO, 0xFFFF);
+    if (rd8(BossMiddle)) {
+        charge(0x8398, -4 + 12);
+        anim = 0x83E2;
+        frame = 8;
+    }
+    charge(0x839E, 44);
+    wr8(object + OBJ_FRAME + 1, frame);
+    wr32(object + PART_ANIM, anim);
+    wr8(object + PART_BEATEN, frame + 2);
+    for (;;) {
+        charge(0x83AC, 24);
+        if (rd8(BossBeaten)) {
+            frame_set(0x83B2, -4, rd8(object + PART_BEATEN), 32);
+        } else {
+            charge(0x83BE, 24);
+            if (rd8(BossPartHit)) {
+                charge(0x83C4, -4 + 40);
+                ObjectAnim(rd32(object + PART_ANIM), 4);
+            }
+        }
+        charge(0x83CE, 20);
+        bool expired = BossPartStep();
+        charge(0x83D2, 12);
+        if (expired) {
+            charge(0x83DE, 12);
+            break;
+        }
+        charge(0x83D4, -4 + 32);
+        if ((int16_t)rd16(BossAt + 2) > 0xE0) {
+            charge(0x83DE, -4 + 12);
+            break;
+        }
+    }
+    ObjectExit();
+}
+
+/* $84EA: a tick above the boss. It turns around all the time. */
+static bool boss_spout_step(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x84EA, 28);
+    if (!(rd16(FrameCount + 2) & 4)) {
+        charge(0x84F2, -4 + 20);
+        wr8(object + OBJ_FLAGS, rd8(object + OBJ_FLAGS) ^ 1);
+    }
+    charge(0x84F8, 52);
+    wr16(object + OBJ_Y, (uint16_t)(rd16(BossAt + 2) - 0x57));
+    return ObjectStep();
+}
+
+/* $847E: it lets a minion out every 15 ticks while there are fewer than eight. */
+void TaskBossSpout(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x847E, 88);
+    set_flags(2);
+    wr16(object + TASK_PRIO, 0xFFFF);
+    wr16(object + SPOUT_Y, rd16(BossAt + 2));
+    ObjectAnim(0x84E4, 5);
+    charge(0x849A, 16);
+    wr16(object + SPOUT_TICKS, 15);
+    for (;;) {
+        charge(0x84A0, 28);
+        if ((int16_t)rd16(BossMinions) < 8) {
+            uint16_t ticks = (uint16_t)(rd16(object + SPOUT_TICKS) - 1);
+            charge(0x84A8, -4 + 28);
+            wr16(object + SPOUT_TICKS, ticks);
+            if (!ticks) {
+                charge(0x84AE, -4 + 44);
+                wr16(object + SPOUT_TICKS, 15);
+                uint32_t minion = ObjectSpawnChild(0x8926); /* TaskBossMinion */
+                charge(0x84BC, 12);
+                charge(0x84BE, -4 + 20);
+                uint32_t random = RandomNext();
+                charge(0x84C2, 20);
+                wr8(minion + OBJ_FLAGS, random & 1);
+            }
+        }
+        charge(0x84CA, 20);
+        bool over = boss_spout_step();
+        charge(0x84CE, 12);
+        if (!over) {
+            charge(0x84D0, -4 + 24);
+            over = rd8(BossBeaten);
+        }
+        if (over) {
+            charge(0x84E0, 12);
+            break;
+        }
+        charge(0x84D6, -4 + 36);
+        if (rd16(BossAt + 2) != rd16(object + SPOUT_Y)) {
+            charge(0x84E0, -4 + 12);
+            break;
+        }
+    }
     ObjectExit();
 }

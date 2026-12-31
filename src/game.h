@@ -89,6 +89,12 @@
 #define Paused 0x13677u
 #define BossBusy 0x13678u  /* one of the first stage's bosses moves, or lets a minion out */
 #define BossSlots 0x1367Cu /* where they are: a bit for each of the six places */
+/* The second stage's boss: */
+#define BossMiddle 0x1367Du  /* it came up in the middle, with a part on each side */
+#define BossPartHit 0x1367Eu /* a rod has hit one, until the boss looks again */
+#define BossBeaten 0x1367Fu
+#define BossAt 0x13680u   /* its X and Y, for its parts */
+#define BossRise 0x13684u /* 4 to 0, one less each time: how high it comes up. 0 is the highest */
 /* Where the shot of bank 13 is, as X and Y, or 0. And then which way it goes, as a word */
 #define Shot 0x1368Au
 #define PrintCol 0x13690u   /* where the next letter goes. A text sets it with $80 on top... */
@@ -490,6 +496,9 @@ void TaskReach7(void);
 void TaskReachMiddle(void);
 void TaskEnemyLetOut(void);
 void TaskBoss16(void);
+void TaskBoss17(void);
+void TaskBossPart(void);
+void TaskBossSpout(void);
 void TaskBossMinion(void);
 void BossHitFlash(void);
 void EnemyThink(void);
@@ -602,6 +611,8 @@ void TaskSfxSmash(void);
 void TaskSfxLastSmash(void);
 void TaskSfxBonusTaken(void);
 void TaskSfxLiftShot(void);
+void TaskSfxBlast(void);
+void TaskSfxBounce(void);
 void TaskSfxLadder(void);
 void TaskMusic(void);
 void VoiceNoteOn(uint32_t voice);
@@ -685,8 +696,6 @@ bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at);
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
 void BankFreeAll(void);
 void HiScoreSave(void);
-/* Draws one end of a pair at a column and a row, and writes its X and Y. */
-void CellPairEnd(uint16_t cell, uint32_t to);
 void ExtraBonus(uint32_t player); /* for all the letters of EXTRA */
 void GameOver(void);
 

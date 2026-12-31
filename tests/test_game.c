@@ -1603,9 +1603,10 @@ static void test_a_lift(void)
     }
 }
 
-/* Looks for the first object of that bank, and leaves it in A0. If there's none, the program goes
-   on where the caller has it, with wr16(skip, Code - skip) for what this returns. */
-static uint32_t find_object(uint32_t bank)
+/* Looks for the first object with that value at a field, and leaves it in A0. cmpi is $0C28 for a
+   byte, and $0C68 for a word. If there's none, the program goes on where the caller has it, with
+   wr16(skip, Code - skip) for what this returns. */
+static uint32_t find_object(uint16_t cmpi, uint32_t value, uint32_t at)
 {
     op_long(0x2079, TaskListVbl); /* movea.l TaskListVbl,A0 */
     op_long(0xB1FC, TaskListVbl); /* cmpa.l #TaskListVbl,A0 */
@@ -1613,7 +1614,7 @@ static uint32_t find_object(uint32_t bank)
     uint32_t skip = Code - 2;
     op(0x0C68), op(OBJ_SIZE), op(TASK_SIZE);              /* cmpi.w #OBJ_SIZE,TASK_SIZE(A0) */
     op(0x6608);                                           /* bne over the next two */
-    op(0x0C28), op((uint16_t)bank), op(OBJ_FRAME);        /* cmpi.b #bank,OBJ_FRAME(A0) */
+    op(cmpi), op((uint16_t)value), op((uint16_t)at);      /* cmpi #value,at(A0) */
     op(0x6704);                                           /* beq over the next two */
     op(0x2050);                                           /* movea.l (A0),A0 */
     op((uint16_t)(0x6000 | ((skip - 10 - Code) & 0xFF))); /* bra to the cmpa.l */
@@ -1637,6 +1638,42 @@ static void keep_in_reach(void)
     op((uint16_t)(0x6000 | ((loop - 2 - Code) & 0xFF))); /* bra loop */
 }
 
+/* The start of a round with a boss, whose bank has the frames of the first one. */
+static void begin_a_boss(uint32_t bank)
+{
+    begin();
+    set_screens();
+    write_frames();
+    wr32(BankPtrs + 4 * bank, rd32(BankPtrs));
+    wr32(PaletteCurrent, 0x56D6);
+    wr32(RandomSeed, rnd(0x1000000));
+    begin_tasks();
+    call(0xEF80);                   /* AudioInit */
+    spawn(0x5C84, -0x7FFF, 0x551E); /* SpawnTaskVbl: TaskRender, TaskCopperSwap */
+    spawn(0x5C84, 0x7FFF, 0x5556);
+    spawn_recorder(0x5C84, TASKS, RESULTS);
+}
+
+/* A player at that X and Y, or at least its record. rod is where the end of its rod is, or 0. */
+static void set_player(uint32_t player, uint32_t at, uint32_t rod)
+{
+    set_byte(player, rnd(6) ? 0xFF : 0);
+    set_byte(player + P_HIT, rnd(3) ? 0xFF : 0);
+    set_byte(player + P_DYING, 0);
+    set_long(player + P_X, at);
+    set_long(player + P_HOLD, rod);
+}
+
+static void run_tick(void)
+{
+    op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
+    set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+    call(0x5BB4); /* RunTaskListVbl, RunTaskListFrame */
+    call(0x5BBC);
+    store_a(0x18, RESULTS + 16); /* A3 and A4 */
+    checkpoint_here();
+}
+
 /* A boss of the first stage, and minions of all banks, with players close to one of them. They're
    put into any state all the time, a boss into some of a minion's, too, and the other way around.
  */
@@ -1648,19 +1685,9 @@ static void test_the_first_boss(void)
     for (int i = 0; i < 40; i++) {
         uint32_t x = 128, y = 100;
         bool quiet = false; /* no rod, so a boss gets to do something */
-        begin();
-        set_screens();
-        write_frames();
-        wr32(BankPtrs + 4 * 22, rd32(BankPtrs));
-        wr32(PaletteCurrent, 0x56D6);
-        wr32(RandomSeed, rnd(0x1000000));
-        begin_tasks();
-        call(0xEF80);                   /* AudioInit */
-        spawn(0x5C84, -0x7FFF, 0x551E); /* SpawnTaskVbl: TaskRender, TaskCopperSwap */
-        spawn(0x5C84, 0x7FFF, 0x5556);
-        spawn_recorder(0x5C84, TASKS, RESULTS);
+        begin_a_boss(22);
         for (uint32_t turn = 0; turn < 240; turn++) {
-            uint32_t player = rnd(2) ? Player1 : Player2;
+            uint32_t player = rnd(2) ? Player1 : Player2, at;
             set_byte(InGame, turn % 80 < 4 ? 0 : 0xFF);
             set_a(5, PARENT);
             if (turn % 80 == 0) {
@@ -1690,7 +1717,7 @@ static void test_the_first_boss(void)
                          state = bank != 22 ? ONE_OF(0, 0, 0, 1, 9, 14, 11)
                                  : rnd(3)   ? ONE_OF(11, 11, 13, 13, 9)
                                             : ONE_OF(0, 0, 1, 2, 3, 14);
-                uint32_t skip = find_object(bank);
+                uint32_t skip = find_object(0x0C28, bank, OBJ_FRAME);
                 x = 40 + rnd(176);
                 y = rnd(3) ? 16 * (1 + rnd(12)) : 20 + rnd(190);
                 set_a0_long(OBJ_X, x << 16 | rnd(0x10000));
@@ -1712,28 +1739,85 @@ static void test_the_first_boss(void)
                 set_byte(BossSlots, rnd(2) ? 0 : rnd(0x100));
             if (!rnd(12))
                 set_word(EnemiesLeft, 1 + rnd(12));
-            set_byte(player, rnd(6) ? 0xFF : 0);
-            set_byte(player + P_HIT, rnd(3) ? 0xFF : 0);
-            set_byte(player + P_DYING, 0);
-            set_long(player + P_X, near(x, y));
-            set_long(player + P_HOLD, quiet || rnd(3) ? 0 : near(x, y));
+            at = near(x, y);
+            set_player(player, at, quiet || rnd(3) ? 0 : near(x, y));
             keep_in_reach();
             set_byte(FrameSkip, rnd(5) ? 0 : 0xFF);
             if (turn % 80 == 78) { /* a boss that vanishes would wait for FrameSkip for ever */
                 set_word(rnd(2) ? EnemyEpoch : ShotEpoch, turn);
                 set_byte(FrameSkip, 0);
             }
-            op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
-            set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
-            call(0x5BB4); /* RunTaskListVbl, RunTaskListFrame */
-            call(0x5BBC);
-            store_a(0x18, RESULTS + 16); /* A3 and A4 */
-            checkpoint_here();
+            run_tick();
         }
         if (i < 6)
             compare_each("the first boss", routines);
         else
             compare("the first boss", EVERYTHING);
+    }
+}
+
+/* The second stage's boss with its parts, its spout and the minions that come out of that, and
+   players with a rod where it can be hit. In every second round it does all of that by itself. In
+   the others, it's put into any state all the time. */
+static void test_the_second_boss(void)
+{
+    static const uint32_t routines[] = {0x5508, 0x6058, 0x606A, 0x670A, 0x672A, 0x8104,
+                                        0x8122, 0x8380, 0x847E, 0x8926, 0x97FC, 0};
+    for (int i = 0; i < 40; i++) {
+        bool alone = i % 2;
+        uint32_t x = 0xE0, y = 200, turns = alone ? 240 : 80; /* for each boss */
+        begin_a_boss(23);
+        for (uint32_t turn = 0; turn < 240; turn++) {
+            uint32_t tick = turn % turns;
+            set_byte(InGame, tick < 4 ? 0 : 0xFF);
+            if (tick == 0) {
+                set_word(EnemiesLeft, 1 + rnd(4));
+                set_word(PARENT + OBJ_FRAME, 23 << 8);
+                set_a(5, PARENT);
+                set_a(0, 0x8122);
+                call(0x5DD2); /* ObjectSpawn */
+            }
+            if (tick == 6) {                         /* it waits for 150 */
+                op_long(0x06B9, rnd(2) ? 150 : 140); /* addi.l #n,FrameCount */
+                op(FrameCount >> 16), op((uint16_t)FrameCount);
+            }
+            if (!rnd(alone ? 40 : 4)) {
+                uint32_t skip = find_object(0x0C68, 0xFFFE, TASK_PRIO); /* only the boss has that */
+                if (!alone) {
+                    x = 0x20 + 0x40 * rnd(4);
+                    y = rnd(4) ? 0x70 + rnd(0x70) : 0xD8 + rnd(0x40);
+                    set_a0_long(OBJ_X, x << 16 | rnd(0x10000));
+                    set_a0_long(OBJ_Y, y << 16 | rnd(0x10000));
+                    set_a0_word(0x134, ONE_OF(11, 11, 11, 1, 2, 9, 0));
+                    set_byte(BossMiddle, rnd(2) ? 0xFF : 0);
+                    set_word(BossRise, rnd(5));
+                }
+                set_a0_word(0x136, rnd(2) ? rnd(3) : rnd(0x30));
+                set_a0_word(0x140, 1 + rnd(3)); /* hits */
+                set_a0_word(0x16E, rnd(3) ? 0 : rnd(10));
+                wr16(skip, (uint16_t)(Code - skip));
+            }
+            if (!rnd(4)) /* the next number has a 0 in its lower half */
+                set_long(RandomSeed, 1 + rnd(0x7FFF));
+            if (!rnd(6))
+                set_word(FloorMap + 2 * rnd(14), ONE_OF(0, 0xFFFF, 0xFFFF, rnd(0x10000)));
+            if (!rnd(20))
+                set_word(BossMinions, rnd(10));
+            uint32_t player = rnd(2) ? Player1 : Player2, at = near(x, y),
+                     side = x + ONE_OF(0x30, 0x29, (uint32_t)-0x30, (uint32_t)-0x29);
+            set_player(player, at, rnd(3) ? 0 : near(side, y));
+            keep_in_reach();
+            set_byte(FrameSkip, rnd(5) ? 0 : 0xFF);
+            if (tick == turns - 2) { /* as with the first one */
+                set_word(EnemyEpoch, turn);
+                set_byte(FrameSkip, 0);
+            }
+            run_tick();
+        }
+        if (i < 4)
+            compare_each("the second boss", routines);
+        else
+            compare("the second boss", EVERYTHING);
     }
 }
 
@@ -1901,9 +1985,9 @@ static void test_a_channel(void)
    channel is somebody else's. A sound also lets a VBL in, if nothing else keeps it out. */
 static void test_the_sounds(void)
 {
-    static const uint32_t routines[] = {0x5CA8, 0xEEF4, 0xEF64, 0xEF68, 0xEF78, 0xEFDE, 0xEFF2,
-                                        0xF078, 0xF210, 0xF236, 0xF24C, 0xF278, 0xF2A4, 0xF2CC,
-                                        0xF306, 0xF346, 0xF380, 0xF3BC, 0xF4A8, 0};
+    static const uint32_t routines[] = {
+        0x5CA8, 0xEEF4, 0xEF64, 0xEF68, 0xEF78, 0xEFDE, 0xEFF2, 0xF078, 0xF210, 0xF236, 0xF24C,
+        0xF278, 0xF2A4, 0xF2CC, 0xF306, 0xF346, 0xF380, 0xF3BC, 0xF3E8, 0xF478, 0xF4A8, 0};
     LastFrame = 20;
     for (int i = 0; i < 4; i++) {
         begin();
@@ -1913,7 +1997,7 @@ static void test_the_sounds(void)
             set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
             if (!rnd(5)) {
                 set_word(IntsOffNest, rnd(2));
-                set_d(1, rnd(4) ? ONE_OF(0, 1, 2, 3, 4, 5, 6, 11) : rnd(15));
+                set_d(1, rnd(4) ? ONE_OF(0, 1, 2, 3, 4, 5, 6, 7, 8, 11) : rnd(15));
                 call(0xEEF4); /* PlaySfx */
                 interrupts(0x2700);
                 store_a(0x18, RESULTS); /* A3 and A4 */
@@ -2647,6 +2731,7 @@ int main(void)
     test_a_lift();
     test_a_boss();
     test_the_first_boss();
+    test_the_second_boss();
     test_the_music();
     test_a_voice();
     test_a_channel();

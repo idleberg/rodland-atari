@@ -402,6 +402,58 @@ void TaskSfxLiftShot(void)
     SfxEnd(channel);
 }
 
+/* $F3E8: a blast. Noise that stays loud for a while, and then fades out. */
+void TaskSfxBlast(void)
+{
+    charge(0xF3E8, 20);
+    uint32_t channel = SfxCheck();
+    charge(0xF3EC, 20);
+    ChannelNoiseOn(channel);
+    charge(0xF3F0, 20);
+    ChannelToneOff(channel);
+    charge(0xF3F4, 12);
+    for (uint8_t n = 40; n; n--) {
+        uint8_t volume = n >> 1;
+        charge(0xF3F8, 36);
+        if (volume >= 15) {
+            charge(0xF402, -4 + 4);
+            volume = 15;
+        }
+        charge(0xF404, 20);
+        ChannelVolumeSet(channel, volume);
+        charge(0xF408, 8);
+        charge(0xF40C, 36);
+        psg_write(PSG_NOISE, 0x1F);
+        channel = SfxWaitFrame();
+        charge(0xF414, 24);
+    }
+    charge(0xF418, -4 + 20);
+    SfxEnd(channel);
+}
+
+/* $F478: a bounce. The same two notes 15 times, less and less loud. */
+void TaskSfxBounce(void)
+{
+    charge(0xF478, 20);
+    uint32_t channel = SfxCheck();
+    charge(0xF47C, 12);
+    for (uint8_t n = 15; n; n--) {
+        charge(0xF480, 28);
+        ChannelVolumeSet(channel, n);
+        charge(0xF486, 28);
+        ChannelNoteSet(channel, 0x2B0);
+        charge(0xF48E, 20);
+        channel = SfxWaitFrame();
+        charge(0xF492, 28);
+        ChannelNoteSet(channel, 0x370);
+        charge(0xF49A, 20);
+        channel = SfxWaitFrame();
+        charge(0xF49E, 24);
+    }
+    charge(0xF4A2, -4 + 20);
+    SfxEnd(channel);
+}
+
 /* $F4A8: a ladder. Noise that gets higher. */
 void TaskSfxLadder(void)
 {

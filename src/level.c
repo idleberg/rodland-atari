@@ -450,6 +450,34 @@ void LevelLadders(void)
     wr16(to + 4, 0);
 }
 
+#define CELL_PAIR_TILE 0x15 /* the first of its four */
+
+/* $682C: a tile of one */
+static void cell_pair_tile(uint16_t col, uint16_t row, int16_t tile)
+{
+    charge(0x682C, 16);
+    TileDraw(col, row, tile, false);
+}
+
+/* $67E2: draws one end of a pair, 2 by 2 cells from a column and a row on, and writes the X and Y
+   of the middle of its bottom. */
+static void CellPairEnd(uint16_t cell, uint32_t to)
+{
+    uint16_t col = (uint16_t)(int8_t)(cell >> 8), row = (uint16_t)(int8_t)cell;
+    charge(0x67E2, 152);
+    wr16(to, (uint16_t)((col + 1) << 4));
+    wr16(to + 2, (uint16_t)((row + 1) << 4));
+    charge(0x6806, 40);
+    cell_pair_tile(col, row, CELL_PAIR_TILE);
+    charge(0x680E, 48);
+    cell_pair_tile(col, (uint16_t)(row + 1), CELL_PAIR_TILE + 2);
+    charge(0x6818, 48);
+    cell_pair_tile((uint16_t)(col + 1), row, CELL_PAIR_TILE + 1);
+    charge(0x6822, 32);
+    cell_pair_tile((uint16_t)(col + 1), (uint16_t)(row + 1), CELL_PAIR_TILE + 3);
+    charge(0x6800, 52);
+}
+
 /* $67D4 */
 static void LevelCellPair(uint32_t pair, uint32_t to)
 {

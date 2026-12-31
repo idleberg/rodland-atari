@@ -302,7 +302,7 @@ const trap Traps[] = {
     {0x670A, 0x672A, TRAP_ROUTINE, ObjectVanish, NULL},
     {0x672A, 0x6758, TRAP_ROUTINE, ObjectReappear, NULL},
     {0x6786, 0x67BE, TRAP_ROUTINE, LevelLifts, NULL},
-    {0x67BE, 0x67E2, TRAP_ROUTINE, LevelCellPairs, NULL},
+    {0x67BE, 0x6832, TRAP_ROUTINE, LevelCellPairs, NULL},
     {0x6832, 0x686C, TRAP_ROUTINE, LevelBobbers, NULL},
     {0x686C, 0x6906, TRAP_ROUTINE, EnemiesSpawn, NULL},
     {0x6906, 0x693E, TRAP_ROUTINE, TileMasksBuild, NULL},
@@ -316,6 +316,11 @@ const trap Traps[] = {
     {0x6A74, 0x6AE6, TRAP_ROUTINE, LevelFlowers, NULL},
     {0x6AE6, 0x6B5C, TRAP_ROUTINE, LevelLadders, NULL},
     {0x8104, 0x810E, TRAP_ROUTINE, BossHitFlash, NULL},
+    {0x8454, 0x847E, TRAP_PART, NULL, NULL},
+    {0x8508, 0x859A, TRAP_PART, NULL, NULL},
+    {0x8122, 0x8380, TRAP_TASK, TaskBoss17, NULL},
+    {0x8380, 0x8454, TRAP_TASK, TaskBossPart, NULL},
+    {0x847E, 0x8508, TRAP_TASK, TaskBossSpout, NULL},
     {0x859A, 0x8926, TRAP_TASK, TaskBoss16, NULL},
     {0x8926, 0x8D2A, TRAP_TASK, TaskBossMinion, NULL},
     {0x8D2A, 0x8E04, TRAP_TASK, TaskEnemy, NULL},
@@ -489,6 +494,8 @@ const trap Traps[] = {
     {0xF346, 0xF380, TRAP_TASK, TaskSfxLastSmash, NULL},
     {0xF380, 0xF3BC, TRAP_TASK, TaskSfxBonusTaken, NULL},
     {0xF3BC, 0xF3E8, TRAP_TASK, TaskSfxLiftShot, NULL},
+    {0xF3E8, 0xF41E, TRAP_TASK, TaskSfxBlast, NULL},
+    {0xF478, 0xF4A8, TRAP_TASK, TaskSfxBounce, NULL},
     {0xF4A8, 0xF4DA, TRAP_TASK, TaskSfxLadder, NULL},
     {0xF4DA, 0xF4EA, TRAP_ROUTINE, DiskInit, NULL},
     {0xF4EA, 0xF4FE, TRAP_ROUTINE, NULL, disk_read_retry},
@@ -540,11 +547,4 @@ void ExtraBonus(uint32_t player)
 {
     set(A4, player);
     call_original(0xE1E8);
-}
-
-void CellPairEnd(uint16_t cell, uint32_t to)
-{
-    set(D0, cell);
-    set(A1, to);
-    call_original(0x67E2);
 }

@@ -596,7 +596,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$F380` `TaskSfxBonusTaken` | near | 6 | 16 | `TaskSfxBonusTaken`, music.c | 12 | 3915 |  |  | 7585 | 1437 | 2553 |  |
 | `$F390` `SfxTakenRun` | new | 10 | 28 |  | 12 | 3915 |  |  | 7585 | 1437 | 2553 |  |
 | `$F3BC` `TaskSfxLiftShot` | new | 13 | 44 |  | 12 | 3814 |  |  | 6089 |  | 10152 |  |
-| `$F3E8` | new | 17 | 54 |  | 14 |  |  |  | 15354 |  | 7733 |  |
+| `$F3E8` `TaskSfxBlast` | new | 17 | 54 |  | 14 |  |  |  | 15354 |  | 7733 |  |
 | `$F41E` `TaskSfx9` | new | 16 | 46 |  | 17 |  |  |  |  |  | 18458 |  |
 | `$F45C` | new | 6 | 20 |  | 17 |  |  |  |  |  | 23637 |  |
 | `$F470` | same | 2 | 8 | `SfxEnd`, music.c | 17 |  |  |  |  |  | 23637 |  |

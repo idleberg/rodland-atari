@@ -461,6 +461,7 @@
 0000F380 TaskSfxBonusTaken code
 0000F390 SfxTakenRun code
 0000F3BC TaskSfxLiftShot code
+0000F3E8 TaskSfxBlast code
 0000F41E TaskSfx9 code
 0000F44C TaskSfxB code
 0000F478 TaskSfxBounce code
@@ -557,6 +558,11 @@
 00013677 Paused data
 00013678 BossBusy data
 0001367C BossSlots data
+0001367D BossMiddle data
+0001367E BossPartHit data
+0001367F BossBeaten data
+00013680 BossAt data
+00013684 BossRise data
 0001368A Shot data
 00013690 PrintCol data
 00013692 PrintRow data
