@@ -267,6 +267,29 @@ void TileDraw(uint16_t col, uint16_t row, int16_t tile, bool queue)
     charge(0xCAAC, 16);
 }
 
+/* $CA04: a flower's next tile, and another one's with each picture */
+void FlowersAnimate(void)
+{
+    if (ORIGINAL(0xCA04))
+        return;
+    charge(0xCA04, 64);
+    uint16_t n = rd16(PictureCount + 2), i = n & 15;
+    int16_t tile = (int16_t)((((n >> 4) + i) & 3) - 1);
+    if (tile < 0) {
+        charge(0xCA18, -4 + 4);
+        tile = 1;
+    }
+    charge(0xCA1A, 92);
+    uint32_t cell = FlowerCells + 4u * i;
+    cpu_set_a4(cell + 2);
+    uint16_t col = rd16(cell), row = rd16(cell + 2);
+    if (rd16(FlowerMap + 2u * row) >> col & 1) {
+        charge(0xCA38, 24);
+        TileDraw(col, row, (int16_t)(tile + rd16(FlowerKind)), true);
+    }
+    charge(0xCA3C, 16);
+}
+
 /* --- What's in a level --- */
 
 /* A level's record. */
@@ -506,7 +529,7 @@ void EnemiesSpawn(void)
     uint32_t enemy = rd32(LevelRecord) + L_ENEMIES;
     charge(0x686C, 68);
     wr16(EnemiesLeft, 0);
-    wr16(0x133C2, 0); /* meaning unknown */
+    wr16(BonusesOut, 0);
     for (int left = 6; left; left--, enemy += 4) {
         charge(0x6880, 20);
         EnemySpawn(enemy);

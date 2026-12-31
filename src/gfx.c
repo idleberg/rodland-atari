@@ -4,7 +4,7 @@
 
 #include "game.h"
 
-/* A sprite of two words' width falls on three on the screen. This is what of them is drawn, for
+/* A sprite falls on one more word on the screen than it's wide. This is what of them is drawn, for
    each place of the sprite, and where the original does it. */
 typedef struct {
     uint32_t setup, row, end;
@@ -25,6 +25,22 @@ static bool at_right(uint32_t at, int16_t x, int16_t before)
         charge(at + 6, -4 + 20);
     charge(at + 16, 12);
     return x >= (hud ? 256 : 320) - before;
+}
+
+/* Puts what's drawn on the list, for the background to be put back there, and returns where that is
+   in the picture. */
+static uint32_t strip_start(const strip *s, uint16_t rows, uint32_t list, uint32_t at)
+{
+    int words = s->last - s->first + 1;
+    uint32_t entry = rd32(list + SCREEN_QUEUE_END);
+    charge(s->setup, s->cycles);
+    at += 8 * (uint32_t)s->first;
+    wr16(entry, (uint16_t)(rows << 6 | words));
+    wr16(entry + 2, (uint16_t)(SCREEN_BYTES - 8 * words));
+    wr16(entry + 4, (uint16_t)at);
+    wr16(entry + 6, 0);
+    wr32(list + SCREEN_QUEUE_END, entry + 6);
+    return at + rd32(list + SCREEN_AT);
 }
 
 /* $D08C */
@@ -71,17 +87,9 @@ void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
         }
     }
 
-    /* what's drawn goes on the list, for the background to be put back there */
     int words = s->last - s->first + 1;
-    uint32_t skip = SCREEN_BYTES - 8 * (uint32_t)words, entry = rd32(list + 4);
-    charge(s->setup, s->cycles);
-    at += 8 * (uint32_t)s->first;
-    wr16(entry, (uint16_t)(rows << 6 | words));
-    wr16(entry + 2, (uint16_t)skip);
-    wr16(entry + 4, (uint16_t)at);
-    wr16(entry + 6, 0);
-    wr32(list + 4, entry + 6);
-    at += rd32(list);
+    uint32_t skip = SCREEN_BYTES - 8 * (uint32_t)words;
+    at = strip_start(s, rows, list, at);
 
     for (int16_t left_over = (int16_t)rows;;) {
         charge(s->end, 24);
@@ -109,6 +117,72 @@ void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
         at += skip;
     }
     charge(s->end + (words == 1 ? 4 : 6), words == 1 ? -4 + 24 : 24);
+    cpu_set_a3(data), cpu_set_a4(at);
+}
+
+/* $D4A6: SpriteDraw32 for one word. Its mask needs no edges, because what's shifted in is 0. */
+void SpriteDraw16(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
+                  uint32_t data, uint32_t at)
+{
+    static const strip unshifted = {0xD67E, 0xD6A0, 0xD6D0, 140, 0, 0},
+                       only_first = {0xD4F0, 0xD512, 0xD55A, 140, 0, 0},
+                       both = {0xD560, 0xD582, 0xD5FC, 140, 0, 1},
+                       only_last = {0xD602, 0xD626, 0xD678, 148, 1, 1};
+    const strip *s;
+    if (ORIGINAL(0xD4A6, D0, (uint16_t)x, D4, (uint16_t)spare, D7, rows, A1, list, A2, mask, A3,
+                 data, A4, at))
+        return;
+    charge(0xD4A6, 20);
+    if (x < -16 || at_right(0xD4AE, x, 0)) {
+        charge(0xCD06, 16);
+        cpu_set_a3(data), cpu_set_a4(at);
+        return;
+    }
+    int shift = x & 15;
+    charge(0xD4C2, 24);
+    if (x < 0) {
+        s = &only_last;
+    } else if (at_right(0xD4CC, x, 16)) {
+        s = &only_first;
+    } else {
+        charge(0xD4E0, 16);
+        s = &unshifted;
+        if (shift) {
+            charge(0xD4E6, 16);
+            s = shift <= spare ? &only_first : &both;
+            if (s == &both)
+                charge(0xD4EC, 12);
+        }
+    }
+
+    uint32_t skip = SCREEN_BYTES - 8 * (uint32_t)(s->last - s->first + 1);
+    at = strip_start(s, rows, list, at);
+    for (; rows; rows--, at += skip) {
+        charge(s->end, 12);
+        uint32_t block = s->row, planes[4];
+        if (s == &unshifted) {
+            charge(block, 36);
+            block += 6;
+        } else {
+            charge(block, 60 + 5 * ((2 * shift + 11) & ~3)); /* five ror.l by shift */
+            block += 30;
+        }
+        for (uint32_t i = 0; i < 4; i++, data += 2)
+            planes[i] = (uint32_t)rd16(data) << 16 >> shift;
+        uint32_t drawn = (uint32_t)rd16(mask) << 16 >> shift;
+        mask += 2;
+        for (int word = s->first; word <= s->last; word++) {
+            int down = word ? 0 : 16;
+            charge(block, 112 + 20 * word + 8 * (word == s->last));
+            block += 40;
+            for (uint32_t i = 0; i < 4; i++, at += 2) {
+                uint16_t v = (uint16_t)(planes[i] >> down), was = rd16(at);
+                wr16(at, (uint16_t)(was ^ ((was ^ v) & (uint16_t)(drawn >> down))));
+            }
+        }
+    }
+    charge(s->end, 12);
+    charge(s->end + 4, 4 + 16);
     cpu_set_a3(data), cpu_set_a4(at);
 }
 
@@ -258,6 +332,17 @@ void BlitQueueAdd(uint16_t size, uint16_t skip, uint16_t at)
     BlitQueuePut(CopperListB, size, skip, at);
     IntsOn(0xC7DE);
     charge(0xC7E8, 16);
+}
+
+/* $CBEC: all of the picture, once the queues are empty */
+void QueueClearBoth(void)
+{
+    if (ORIGINAL(0xCBEC))
+        return;
+    charge(0xCBEC, 20);
+    BlitQueueWait();
+    charge(0xCBF0, 28);
+    BlitQueueAdd(200 << 6 | 20, 0, 0);
 }
 
 static void copy_word(uint32_t *from, uint32_t *to) /* of each of the four planes */
@@ -747,6 +832,17 @@ void TextInit(void)
     wr32(TextColours, HUD_COLOURS);
 }
 
+/* $D842 */
+void HudPanelDraw(void)
+{
+    if (ORIGINAL(0xD842))
+        return;
+    charge(0xD842, 88);
+    PlanesCopy(4, 200, 0x680, SCREEN_BYTES - 32, rd32(TextScreen), rd32(Screen + SCREEN_AT) + 128);
+    charge(0xD860, 32);
+    wr8(HudOn, 0xFF);
+}
+
 /* $D972 */
 void TextToLists(void)
 {
@@ -976,6 +1072,79 @@ uint32_t NumberFormat(uint32_t value, uint16_t digits, uint32_t to)
     n.lead = false;
     NumberDigit(&n, 1);
     return n.to;
+}
+
+/* $D866: two letters, side by side */
+static void TextGlyph(uint8_t left, uint8_t right, uint16_t col, uint16_t row)
+{
+    charge(0xD866, 40);
+    HudGlyph(left, col, row);
+    charge(0xD86E, 52);
+    HudGlyph(right, (uint16_t)(col + 1), row);
+    charge(0xD87A, 16);
+}
+
+/* $D804: the HUD is 8 letters wide and 28 high */
+static void TextChar(uint8_t left, uint8_t right)
+{
+    charge(0xD804, 44);
+    TextGlyph(left, right, rd16(TextCol), rd16(TextRow));
+    charge(0xD80E, 44);
+    wr16(TextCol, (uint16_t)(rd16(TextCol) + 2));
+    if (rd16(TextCol) >= 8) {
+        charge(0xD81A, -4 + 60);
+        wr16(TextCol, 0);
+        wr16(TextRow, (uint16_t)(rd16(TextRow) + 1));
+        if (rd16(TextRow) >= 28) {
+            charge(0xD82A, -4 + 16);
+            wr16(TextRow, 0);
+        }
+    }
+    charge(0xD82E, 16);
+}
+
+/* $D7F0: two letters at a time */
+void TextPrint(uint32_t text)
+{
+    if (ORIGINAL(0xD7F0, A0, text))
+        return;
+    for (;; text += 2) {
+        charge(0xD7F0, 20);
+        uint8_t left = rd8(text);
+        if (!left)
+            break;
+        charge(0xD7F4, -4 + 20);
+        uint8_t right = rd8(text + 1);
+        if (!right) {
+            charge(0xD802, 4);
+            TextChar(left, ' ');
+            return;
+        }
+        charge(0xD7F8, -4 + 32);
+        TextChar(left, right);
+        charge(0xD7FC, 24);
+    }
+    charge(0xD800, 16);
+}
+
+/* $D7D6 */
+void TextNumber(uint32_t value, uint16_t digits)
+{
+    if (ORIGINAL(0xD7D6, D0, value, D1, digits))
+        return;
+    uint32_t to = TextBuf;
+    uint16_t col = rd16(TextCol);
+    charge(0xD7D6, 40);
+    wr16(TextCol, col & 0xFFFE);
+    if (col & 1) {
+        charge(0xD7E2, -4 + 12);
+        wr8(to++, ' ');
+    }
+    charge(0xD7E6, 20);
+    to = NumberFormat(value, digits, to);
+    charge(0xD7EA, 20);
+    wr8(to, 0);
+    TextPrint(TextBuf);
 }
 
 /* $D9F0 */

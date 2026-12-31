@@ -108,12 +108,12 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$5E34` `ObjectAllocRetry` | same | 8 | 22 | in `ObjectSpawnChild`, object.c | 06 | 1740 | 1642 | 1642 | 1410 | 782 | 1721 | 3 |
 | `$5E4C` `ObjectAlloc` | near | 31 | 126 | `ObjectAlloc`, object.c | 06 | 1740 | 1642 | 1642 | 1410 | 782 | 1721 | 5 |
 | `$5ECA` `ObjectExit` | same | 3 | 12 | `ObjectExit`, object.c | 07 | 2391 | 2201 | 2193 | 1965 | 1337 | 2285 |  |
-| `$5EF2` | same | 8 | 18 | `ObjectSteps`, object.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
+| `$5EF2` `ObjectSteps` | same | 8 | 18 | `ObjectSteps`, object.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
 | `$5F04` `ObjectStepUntil` | same | 5 | 12 | `ObjectStepUntil`, object.c | 10 | 2236 | 2801 | 2802 | 2207 | 1405 | 2485 |  |
 | `$5F10` `ObjectStep` | same | 12 | 42 | `ObjectStep`, object.c | 06 | 1741 | 1643 | 1643 | 1411 | 783 | 1722 |  |
 | `$5F3A` `ObjectDraw` | near | 70 | 226 | `ObjectDraw`, object.c | 06 | 1741 | 1643 | 1643 | 1411 | 783 | 1722 |  |
 | `$601C` `ObjectAnimStep` | same | 20 | 60 | `ObjectAnimStep`, object.c | 06 | 1741 | 1643 | 1643 | 1411 | 783 | 1722 |  |
-| `$6058` | same | 5 | 18 | `ObjectAnimStop`, object.c | 09 | 3747 | 2271 | 2263 | 2035 | 1395 | 2355 |  |
+| `$6058` `ObjectAnimStop` | same | 5 | 18 | `ObjectAnimStop`, object.c | 09 | 3747 | 2271 | 2263 | 2035 | 1395 | 2355 |  |
 | `$606A` `ObjectAnim` | same | 5 | 20 | `ObjectAnim`, object.c | 06 | 1741 | 1643 | 1643 | 1411 | 783 | 1722 |  |
 | `$64EE` | same | 9 | 28 | in `ExtraOrbit`, flow.c | 18 |  |  |  |  | 4702 | 5573 |  |
 | `$670A` `ObjectVanish` | same | 8 | 32 | `ObjectVanish`, object.c | 13 |  |  |  | 9936 |  | 18117 |  |
@@ -123,8 +123,8 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$A466` | same | 33 | 120 | `TaskFlowersAll`, object.c | 18 |  |  |  |  | 1959 | 3127 |  |
 | `$A50C` `TaskHurry` | same | 20 | 70 | `TaskHurry`, object.c | done | 3693 | 2207 | 2199 | 1971 |  |  |  |
 | `$A552` `TaskLevelEnd` | same | 21 | 66 | `TaskLevelEnd`, object.c | 08 | 3693 | 2207 | 2199 | 1971 | 1343 | 2291 |  |
-| `$A594` | same | 3 | 10 | in `TaskLevelEnd`, object.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
-| `$A652` | same | 5 | 16 | `ObjectOnLift`, object.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
+| `$A594` `PlayerInput` | same | 3 | 10 | in `PlayerControl`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
+| `$A652` `ObjectOnLift` | same | 5 | 16 | `ObjectOnLift`, object.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
 | `$A662` | same | 24 | 76 | in `ObjectOnLift`, object.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
 
 ## Disk, banks and unpacking
@@ -327,27 +327,27 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 
 | Address | Group | Instructions | Bytes | Amiga port | Ticket | `attract-loop` | `one-player` | `two-player` | `every-level` | `extra` | `whole-game-p1` | Never run |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `$A3B8` | same | 7 | 20 | `PlayerFlowers`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
-| `$A3CC` | near | 49 | 154 | `FlowerPick`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
+| `$A3B8` `PlayerFlowers` | same | 7 | 20 | `PlayerFlowers`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
+| `$A3CC` `FlowerPick` | near | 49 | 154 | `FlowerPick`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
 | `$A59E` | same | 28 | 106 | `TaskCarried`, player.c | 11 | 4022 | 3124 | 2944 | 2892 | 2036 | 2821 |  |
 | `$A60C` `TaskRodTip` | same | 7 | 30 | `TaskRodTip`, player.c | 10 | 3814 | 2908 | 2908 | 2207 | 1495 | 2485 |  |
-| `$B0E0` | same | 13 | 46 | `ScorePopup`, player.c | 11 | 3813 | 3150 | 2970 | 3233 | 1436 | 2552 |  |
+| `$B0E0` `ScorePopup` | same | 13 | 46 | `ScorePopup`, player.c | 11 | 3813 | 3150 | 2970 | 3233 | 1436 | 2552 |  |
 | `$B10E` | same | 21 | 72 | `TaskScorePopup`, player.c | 11 | 3814 | 3151 | 2971 | 3234 | 1437 | 2553 |  |
 | `$B180` | same | 2 | 6 | `TaskLadderDown`, player.c | 10 |  |  |  |  | 2492 | 3340 |  |
 | `$B186` | same | 47 | 164 | `TaskLadder`, player.c | 10 | 7313 | 2791 | 2792 | 2694 | 1395 | 2511 |  |
 | `$B27A` `TaskPlayerObject` | same | 30 | 126 | `TaskPlayerObject`, player.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
 | `$B2F8` | same | 8 | 18 | `PlayerSteps`, player.c | 10 | 3807 | 2901 | 2901 | 2201 | 1488 | 2479 |  |
-| `$B30A` | near | 30 | 98 | `PlayerStep`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
-| `$B36C` | same | 24 | 76 | `PlayerControl`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
-| `$B3B8` | same | 5 | 12 | `CellPairHere`, player.c | 10 | 3878 | 2743 | 2743 | 2601 | 1501 | 2499 |  |
+| `$B30A` `PlayerStep` | near | 30 | 98 | `PlayerStep`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
+| `$B36C` `PlayerControl` | same | 24 | 76 | `PlayerControl`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
+| `$B3B8` `CellPairHere` | same | 5 | 12 | `CellPairHere`, player.c | 10 | 3878 | 2743 | 2743 | 2601 | 1501 | 2499 |  |
 | `$B3C4` | same | 11 | 26 | `PairEndHere`, player.c | 10 | 3878 | 2743 | 2743 | 2601 | 1501 | 2499 |  |
 | `$B3DE` `PlayerDie` | same | 26 | 82 | `PlayerDie`, player.c | 11 | 4024 | 3333 | 3319 | 3002 | 3430 | 27283 |  |
 | `$B430` | same | 22 | 90 | `PlayerFlyStep`, player.c | 11 | 4055 | 3365 | 3352 | 3034 | 2916 | 4401 |  |
-| `$B4BC` | same | 12 | 40 | `PlayerAppear`, player.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
+| `$B4BC` `PlayerAppear` | same | 12 | 40 | `PlayerAppear`, player.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
 | `$B4E8` `PlayerRod` | same | 70 | 254 | `PlayerRod`, player.c | 10 | 3807 | 2901 | 2901 | 2201 | 1488 | 2479 |  |
 | `$B5EC` `PlayerSmash` | same | 93 | 308 | `PlayerSmash`, player.c | 10 | 7313 | 2791 | 2791 | 2693 | 1395 | 2492 |  |
-| `$B748` | near | 98 | 298 | `PlayerTerrain`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
-| `$B878` | same | 61 | 230 | `PlayerMove`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
+| `$B748` `PlayerTerrain` | near | 98 | 298 | `PlayerTerrain`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
+| `$B878` `PlayerMove` | same | 61 | 230 | `PlayerMove`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
 
 ## Enemies and bosses
 
@@ -445,14 +445,14 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$8CDC` | same | 16 | 60 | in `MinionCaught`, enemy.c | 13 |  |  |  | 9998 |  | 18173 |  |
 | `$8D18` | same | 6 | 18 | in `MinionCaught`, enemy.c | 13 |  |  |  | 9998 |  | 18173 |  |
 | `$8D2A` `TaskEnemy` | same | 57 | 218 | `TaskEnemy`, enemy.c | 08 | 3693 | 2207 | 2199 | 1971 | 1343 | 2291 |  |
-| `$8E04` | same | 207 | 720 | `EnemyThink`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 | 7 |
+| `$8E04` `EnemyThink` | same | 207 | 720 | `EnemyThink`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 | 7 |
 | `$90DC` `EnemyCaught` | same | 56 | 200 | `EnemyCaught`, enemy.c | 11 | 4016 | 3122 | 2940 | 2887 | 2031 | 2816 |  |
 | `$91A4` `EnemySmashed` | same | 299 | 1000 | `EnemySmashed`, enemy.c | 11 | 3875 | 3151 | 2971 | 3003 | 2055 | 2835 | 2 |
-| `$9608` | same | 9 | 24 | `EnemyChargeTimer`, enemy.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
-| `$9620` | same | 10 | 30 | `EnemyWaitTimer`, enemy.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
+| `$9608` `EnemyChargeTimer` | same | 9 | 24 | `EnemyChargeTimer`, enemy.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
+| `$9620` `EnemyWaitTimer` | same | 10 | 30 | `EnemyWaitTimer`, enemy.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
 | `$963E` | same | 19 | 50 | `EnemyFall`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
 | `$9670` | same | 10 | 34 | `EnemyLifts`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
-| `$9692` | same | 3 | 8 | in `EnemyLifts`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1407 | 2473 |  |
+| `$9692` `LadderNear` | same | 3 | 8 | in `EnemyLifts`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1407 | 2473 |  |
 | `$969A` | same | 3 | 8 | in `EnemyLifts`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
 | `$96A2` | same | 22 | 60 | in `EnemyLifts`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
 | `$96DE` `EnemyHitSwung` | same | 15 | 50 | `EnemyHitSwung`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
@@ -499,9 +499,9 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$A204` | same | 36 | 120 | `Reach`, enemy.c | 12 | 7682 |  |  |  |  | 27271 |  |
 | `$A27C` | same | 14 | 54 | `TaskReachMiddle`, enemy.c | 12 | 7682 |  |  |  |  | 27271 |  |
 | `$A630` | same | 8 | 30 | `TaskSmashPieces`, enemy.c | 11 | 3814 | 3211 | 3031 | 6089 | 2093 | 3275 |  |
-| `$B22A` | same | 21 | 76 | `EnemyAppear`, enemy.c | 08 | 3723 | 2247 | 2239 | 2011 | 1383 | 2331 |  |
-| `$BEEA` | same | 8 | 22 | `PlayerPick`, enemy.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 | 1 |
-| `$BF00` | same | 9 | 22 | `PlayerOther`, enemy.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
+| `$B22A` `EnemyAppear` | same | 21 | 76 | `EnemyAppear`, enemy.c | 08 | 3723 | 2247 | 2239 | 2011 | 1383 | 2331 |  |
+| `$BEEA` `PlayerPick` | same | 8 | 22 | `PlayerPick`, enemy.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 | 1 |
+| `$BF00` `PlayerOther` | same | 9 | 22 | `PlayerOther`, enemy.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
 | `$C744` `TaskFlash` | same | 8 | 28 | `TaskFlash`, enemy.c | 13 |  |  |  |  |  | 18457 |  |
 
 ## Bonuses

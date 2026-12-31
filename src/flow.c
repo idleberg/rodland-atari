@@ -105,6 +105,39 @@ uint16_t PlayerReadInput(uint32_t player)
     return in;
 }
 
+/* $BE56 */
+static void PlayerStreamsOff(uint32_t player)
+{
+    charge(0xBE56, 48);
+    wr8(player + P_PLAYBACK, 0);
+    wr8(player + P_RECORDING, 0);
+}
+
+/* $BE60: in a demo, the player's input comes from there. With the joystick down, it goes there. */
+static void DemoStreamStart(uint32_t player)
+{
+    charge(0xBE60, 20);
+    PlayerStreamsOff(player);
+    charge(0xBE62, 24);
+    if (rd8(DemoMode)) {
+        charge(0xBE68, -4 + 116 + mulu_cycles(0x100, 4));
+        wr32(player + P_STREAM_AT,
+             rd32(player + P_STREAMS) - 2 + (uint32_t)(int16_t)(rd16(DemoIndex) * 0x100));
+        wr16(player + P_STREAM_LEFT - 1, 1);
+        wr8(player + P_INPUT, 0xFF);
+        uint8_t joystick = (uint8_t)rd16(rd32(player + P_JOY)); /* KeyboardInt writes it */
+        charge(0xBE8C, 20);
+        if (joystick == 4) {
+            charge(0xBE98, 32);
+            wr8(player + P_RECORDING, 0xFF);
+            return;
+        }
+        charge(0xBE92, -4 + 16);
+        wr8(player + P_PLAYBACK, 0xFF);
+    }
+    charge(0xBE96, 16);
+}
+
 /* $BDCE: a life, from the start of a level until the player's object ends it. Or none, once the
    game is over. */
 static void PlayerLife(uint32_t player)
@@ -1012,6 +1045,13 @@ static void epoch_ends(uint32_t at, uint32_t epoch)
 {
     charge(at, 16);
     wr16(epoch, (uint16_t)(rd16(epoch) + 1));
+}
+
+/* $5488: which one of the songs the level has, by tens of levels */
+static void LevelSong(void)
+{
+    charge(0x5488, 200);
+    wr16(SongLevel, rd16(0x549A + 2u * (rd16(LevelIndex) / 10)));
 }
 
 /* $52FE: a level, from its load until it's over or nobody plays any more. What tasks of the VBL

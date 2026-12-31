@@ -302,6 +302,29 @@ bool ObjectStep(void)
     return expired;
 }
 
+/* $5EF2 */
+bool ObjectSteps(uint16_t n)
+{
+    if (ORIGINAL(0x5EF2, D0, n))
+        return !(cpu_reg(SR) & Z);
+    charge(0x5EF2, 20);
+    bool expired = false;
+    int before = 0;
+    for (;;) {
+        charge(0x5EFA, before + 24);
+        before = -4;
+        if (!n--)
+            break;
+        charge(0x5EF6, 20);
+        expired = ObjectStep();
+        charge(0x5EF8, 12);
+        if (expired)
+            break;
+    }
+    charge(0x5EFE, expired ? 20 : -4 + 20);
+    return ObjectExpired();
+}
+
 /* bsr WaitFrame, bsr ObjectExpired and bne TaskExit, from at. */
 static void WaitFrameOrExit(uint32_t at)
 {
@@ -395,6 +418,107 @@ void TaskHurry(void)
     charge(0xA54A, -4 + 28);
     wr16(EnemyEpoch, (uint16_t)(rd16(EnemyEpoch) + 1));
     TaskExit();
+}
+
+/* $A552: ends the level once the last enemy is gone, 50 frames later, or 200 if there's a bonus. A
+   demo or a game that's given up ends at once. */
+void TaskLevelEnd(void)
+{
+    charge(0xA552, 28);
+    ObjectWatch(ObjectEpoch);
+    charge(0xA55A, 12);
+    int16_t left = 200;
+    for (;;) {
+        charge(0xA55E, 20);
+        WaitFrame();
+        charge(0xA562, 20);
+        bool expired = ObjectExpired();
+        charge(0xA566, 12);
+        if (expired)
+            break;
+        charge(0xA568, -4 + 24);
+        if (rd8(LevelOver))
+            break;
+        charge(0xA56E, -4 + 24);
+        if (rd16(EnemiesLeft))
+            continue;
+        charge(0xA574, -4 + 24);
+        bool now = rd8(DemoMode);
+        if (!now) {
+            charge(0xA57A, -4 + 24);
+            now = rd8(GameQuit);
+        }
+        if (!now) {
+            charge(0xA580, -4 + 24);
+            bool bonus = rd16(BonusesOut);
+            if (!bonus) {
+                charge(0xA586, -4 + 12);
+                left -= 3;
+            }
+            charge(0xA588, 24);
+            if (--left > 0)
+                continue;
+        }
+        charge(0xA58C, now ? 16 : -4 + 16);
+        wr8(LevelOver, 0xFF);
+        break;
+    }
+    charge(0xA590, 12);
+    TaskExit();
+}
+
+/* $A662: whether the object's feet are at a lift, and then they're on it. */
+static bool on_lift(uint32_t lift)
+{
+    uint32_t object = CurrentTask;
+    cpu_set_a3(lift);
+    charge(0xA662, 20);
+    if (rd8(lift)) {
+        charge(0xA666, -4 + 28);
+        int16_t top = (int16_t)rd16(lift + 4);
+        if (top > 16) {
+            charge(0xA66E, -4 + 56);
+            int16_t off = (int16_t)(rd16(object + OBJ_Y) + 24 - top);
+            if (off < 0) {
+                charge(0xA680, -4 + 4);
+                off = (int16_t)-off;
+            }
+            charge(0xA682, 20);
+            if ((uint16_t)off < 5) {
+                charge(0xA688, -4 + 24);
+                off = (int16_t)(rd16(object + OBJ_X) - rd16(lift + 2));
+                if (off < 0) {
+                    charge(0xA68E, -4 + 4);
+                    off = (int16_t)-off;
+                }
+                charge(0xA690, 20);
+                if ((uint16_t)off < 10) {
+                    charge(0xA696, -4 + 60);
+                    wr16(object + OBJ_Y, (uint16_t)(top - 28));
+                    wr8(object + OBJ_ON_LIFT, 0xFF);
+                    charge(0xA6A8, 16);
+                    return true;
+                }
+            }
+        }
+    }
+    charge(0xA6AA, 20);
+    return false;
+}
+
+/* $A652 */
+void ObjectOnLift(void)
+{
+    charge(0xA652, 44);
+    wr8(CurrentTask + OBJ_ON_LIFT, 0);
+    bool on = on_lift(Lifts);
+    charge(0xA65C, 12);
+    if (on) {
+        charge(0xA6A8, 16);
+        return;
+    }
+    charge(0xA65E, -4 + 8);
+    on_lift(Lifts + 6);
 }
 
 /* $5914: the player that runs across the loading screen */

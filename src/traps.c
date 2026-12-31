@@ -92,6 +92,8 @@ static void print_string(uint32_t *r) { PrintString(r[A0]); }
 static void print_char(uint32_t *r) { PrintChar((uint8_t)r[D0]); }
 static void number_format(uint32_t *r) { r[A0] = NumberFormat(r[D0], (uint16_t)r[D1], r[A0]); }
 static void print_number(uint32_t *r) { PrintNumber(r[D0], (uint16_t)r[D1]); }
+static void text_print(uint32_t *r) { TextPrint(r[A0]); }
+static void text_number(uint32_t *r) { TextNumber(r[D0], (uint16_t)r[D1]); }
 static void voice_note_on(uint32_t *r) { VoiceNoteOn(r[A0]); }
 static void voice_update(uint32_t *r) { VoiceUpdate(r[A0]); }
 static void music_cmd_end(uint32_t *r) { MusicCmdEnd(r[A0]); }
@@ -105,6 +107,10 @@ static void sprite_draw(uint32_t *r)
 static void sprite_draw_32(uint32_t *r)
 {
     SpriteDraw32((int16_t)r[D0], (int16_t)r[D4], (uint16_t)r[D7], r[A1], r[A2], r[A3], r[A4]);
+}
+static void sprite_draw_16(uint32_t *r)
+{
+    SpriteDraw16((int16_t)r[D0], (int16_t)r[D4], (uint16_t)r[D7], r[A1], r[A2], r[A3], r[A4]);
 }
 static void disk_read_retry(uint32_t *r)
 {
@@ -162,7 +168,22 @@ static void object_spawn_prio(uint32_t *r)
     object_spawned(r, ObjectSpawnPrio((int16_t)r[D0], r[A0]));
 }
 static void object_step(uint32_t *r) { answer(r, ObjectStep()); }
+static void object_steps(uint32_t *r) { answer(r, ObjectSteps((uint16_t)r[D0])); }
 static void object_anim(uint32_t *r) { ObjectAnim(r[A0], (uint16_t)r[D0]); }
+static void player_input(uint32_t *r) /* PlayerRod looks at the sign */
+{
+    uint8_t in = PlayerInput();
+    r[D7] = (r[D7] & ~0xFFu) | in;
+    r[SR] = (r[SR] & ~0xFu) | (in & 0x80 ? 8 : 0) | (in ? 0 : Z);
+}
+static void player_step(uint32_t *r) { answer(r, PlayerStep()); }
+static void player_terrain(uint32_t *r)
+{
+    r[D7] = (r[D7] & ~0xFFu) | PlayerTerrain((uint8_t)r[D7]);
+}
+/* Both have their result in A4. */
+static void player_pick(void) { PlayerPick(); }
+static void player_other(uint32_t *r) { PlayerOther(r[A4]); }
 static void wait_ticks_abortable(uint32_t *r) { WaitTicksAbortable((int16_t)r[D0]); }
 
 const trap Traps[] = {
@@ -178,7 +199,7 @@ const trap Traps[] = {
     {0x52CA, 0x52E2, TRAP_ROUTINE, NULL, level_banks_ref},
     {0x6772, 0x6786, TRAP_PART, NULL, NULL},
     {0x69D8, 0x6A08, TRAP_PART, NULL, NULL},
-    {0x52FE, 0x5488, TRAP_ROUTINE, LevelPlay, NULL},
+    {0x52FE, 0x549A, TRAP_ROUTINE, LevelPlay, NULL},
     {0x54D6, 0x54D8, TRAP_PART, NULL, NULL},
     {0x54D8, 0x5508, TRAP_ROUTINE, NULL, wait_ticks_abortable},
     {0x5508, 0x551E, TRAP_ROUTINE, NULL, random_next},
@@ -217,6 +238,7 @@ const trap Traps[] = {
     {0x5D78, 0x5D9E, TRAP_PART, NULL, NULL},
     {0x5DBA, 0x5DD2, TRAP_PART, NULL, NULL},
     {0x5ECA, 0x5ED6, TRAP_ROUTINE, ObjectExit, NULL},
+    {0x5EF2, 0x5F04, TRAP_ROUTINE, NULL, object_steps},
     {0x5F0A, 0x5F10, TRAP_PART, NULL, NULL},
     {0x5F10, 0x606A, TRAP_ROUTINE, NULL, object_step},
     {0x606A, 0x607E, TRAP_ROUTINE, NULL, object_anim},
@@ -234,12 +256,31 @@ const trap Traps[] = {
     {0x6A58, 0x6A74, TRAP_ROUTINE, NULL, level_floors},
     {0x6A74, 0x6AE6, TRAP_ROUTINE, LevelFlowers, NULL},
     {0x6AE6, 0x6B5C, TRAP_ROUTINE, LevelLadders, NULL},
+    {0x8D2A, 0x8E04, TRAP_TASK, TaskEnemy, NULL},
+    {0x9608, 0x9620, TRAP_ROUTINE, EnemyChargeTimer, NULL},
+    {0x9620, 0x963E, TRAP_ROUTINE, EnemyWaitTimer, NULL},
     {0xA50C, 0xA552, TRAP_TASK, TaskHurry, NULL},
+    {0xA552, 0xA594, TRAP_TASK, TaskLevelEnd, NULL},
+    {0xA594, 0xA59E, TRAP_ROUTINE, NULL, player_input},
+    {0xB22A, 0xB276, TRAP_ROUTINE, EnemyAppear, NULL},
+    {0xB36C, 0xB3B8, TRAP_PART, NULL, NULL},
+    {0xB4BC, 0xB4DC, TRAP_PART, NULL, NULL},
+    {0xB4E0, 0xB4E8, TRAP_PART, NULL, NULL},
+    {0xB836, 0xB872, TRAP_PART, NULL, NULL},
+    {0xB878, 0xB91C, TRAP_PART, NULL, NULL},
+    {0xB936, 0xB978, TRAP_PART, NULL, NULL},
+    {0xB27A, 0xB2F8, TRAP_TASK, TaskPlayerObject, NULL},
+    {0xA3B8, 0xA466, TRAP_PART, NULL, NULL},
+    {0xA652, 0xA6AE, TRAP_PART, NULL, NULL},
+    {0xB30A, 0xB36C, TRAP_ROUTINE, NULL, player_step},
+    {0xB748, 0xB836, TRAP_ROUTINE, NULL, player_terrain},
     {0xB978, 0xBCAE, TRAP_TASK, TaskHud, NULL},
     {0xBCAE, 0xBD4E, TRAP_ROUTINE, PlayersInit, NULL},
     {0xBD4E, 0xBD76, TRAP_TASK, TaskPlayer, NULL},
-    {0xBD76, 0xBE56, TRAP_ROUTINE, PlayerGame, NULL},
+    {0xBD76, 0xBE9E, TRAP_ROUTINE, PlayerGame, NULL},
     {0xBE9E, 0xBEEA, TRAP_ROUTINE, NULL, player_read_input},
+    {0xBEEA, 0xBF00, TRAP_ROUTINE, player_pick, NULL},
+    {0xBF00, 0xBF16, TRAP_ROUTINE, NULL, player_other},
     {0xBF16, 0xBF38, TRAP_ROUTINE, NULL, bank_frame},
     {0xBF38, 0xBF44, TRAP_ROUTINE, NULL, bank_ref},
     {0xBF44, 0xBF50, TRAP_ROUTINE, NULL, bank_unref},
@@ -273,19 +314,27 @@ const trap Traps[] = {
     {0xC8C2, 0xC8D4, TRAP_ROUTINE, InstallVblHandler, NULL},
     {0xC8D4, 0xC940, TRAP_ROUTINE, VblKeyCommands, NULL},
     {0xC996, 0xCA04, TRAP_ROUTINE, MapDraw, NULL},
+    {0xCA04, 0xCA3E, TRAP_ROUTINE, FlowersAnimate, NULL},
     {0xCAE4, 0xCB30, TRAP_PART, NULL, NULL},
     {0xCA3E, 0xCAC4, TRAP_ROUTINE, NULL, tile_draw},
     {0xCBA2, 0xCBD4, TRAP_ROUTINE, NULL, scroll_down_from},
     {0xCBD4, 0xCBEC, TRAP_ROUTINE, PlayAreaRestore, NULL},
+    {0xCBEC, 0xCBFC, TRAP_ROUTINE, QueueClearBoth, NULL},
     {0xCBFC, 0xCC90, TRAP_ROUTINE, NULL, frame_interleave},
     {0xCC90, 0xCD08, TRAP_ROUTINE, NULL, sprite_draw},
     {0xD08C, 0xD4A6, TRAP_ROUTINE, NULL, sprite_draw_32},
+    {0xD4A6, 0xD6D6, TRAP_ROUTINE, NULL, sprite_draw_16},
     {0xD6D6, 0xD710, TRAP_ROUTINE, NULL, lines_copy},
     {0xD710, 0xD752, TRAP_PART, NULL, NULL},
     {0xD752, 0xD780, TRAP_ROUTINE, NULL, block_copy},
     {0xD780, 0xD7A8, TRAP_ROUTINE, NULL, blit_queue_run},
     {0xD7A8, 0xD7B4, TRAP_ROUTINE, NULL, queue_init},
+    {0xD7D6, 0xD7F0, TRAP_ROUTINE, NULL, text_number},
+    {0xD804, 0xD830, TRAP_PART, NULL, NULL},
+    {0xD866, 0xD87C, TRAP_PART, NULL, NULL},
+    {0xD7F0, 0xD804, TRAP_ROUTINE, NULL, text_print},
     {0xD830, 0xD842, TRAP_ROUTINE, TextInit, NULL},
+    {0xD842, 0xD866, TRAP_ROUTINE, HudPanelDraw, NULL},
     {0xD8DC, 0xD8EC, TRAP_ROUTINE, NULL, big_glyph},
     {0xD8EC, 0xD972, TRAP_ROUTINE, NULL, hud_glyph},
     {0xD972, 0xD986, TRAP_ROUTINE, TextToLists, NULL},
@@ -375,8 +424,6 @@ void VblKeyEnd(uint32_t at, uint16_t key)
     call_original(at);
 }
 
-void FlowersAnimate(void) { call_original(0xCA04); }
-
 void MirrorPlaneWide(uint32_t frame, uint32_t from, uint32_t to)
 {
     set(A0, frame);
@@ -391,9 +438,6 @@ void HiScoreSave(void) { call_original(0xDB2A); }
 void MapPackUnref(void) { call_original(0x6A0E); }
 void LevelBanksUnref(void) { call_original(0x52E2); }
 void LevelSlideIn(void) { call_original(0xCB30); }
-void LevelSong(void) { call_original(0x5488); }
-void HudPanelDraw(void) { call_original(0xD842); }
-void QueueClearBoth(void) { call_original(0xCBEC); }
 void ExtraCheck(void) { call_original(0x54A2); }
 void LevelPictures(void) { call_original(0x5132); }
 void LevelAfter(void) { call_original(0x518A); }
@@ -407,50 +451,58 @@ void CellPairEnd(uint16_t cell, uint32_t to)
     call_original(0x67E2);
 }
 
-void DemoStreamStart(uint32_t player)
-{
-    set(A4, player);
-    call_original(0xBE60);
-}
-
-void PlayerStreamsOff(uint32_t player)
-{
-    set(A4, player);
-    call_original(0xBE56);
-}
-
-void TextNumber(uint32_t value, uint16_t digits)
-{
-    set(D0, value);
-    set(D1, digits);
-    call_original(0xD7D6);
-}
-
-void TextPrint(uint32_t text)
-{
-    set(A0, text);
-    call_original(0xD7F0);
-}
-
 void ObjectExpire(void) { call_original(0x5B88); }
 void ObjectStepUntil(void) { call_original(0x5F04); }
+void ObjectAnimStop(void) { call_original(0x6058); }
 
-static void sprite(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
-                   uint32_t data, uint32_t at)
+bool LadderNear(int16_t x, int16_t y)
 {
-    set(D0, (uint16_t)x), set(D4, (uint16_t)spare), set(D7, rows);
-    set(A1, list), set(A2, mask), set(A3, data), set(A4, at);
+    set(D0, (uint16_t)x), set(D1, (uint16_t)y);
+    call_original(0x9692);
+    return !(cpu_reg(SR) & Z);
 }
-void SpriteDraw16(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
-                  uint32_t data, uint32_t at)
+
+bool CellPairHere(uint32_t pair, uint16_t to[2])
 {
-    sprite(x, spare, rows, list, mask, data, at);
-    call_original(0xD4A6);
+    set(A0, pair);
+    call_original(0xB3B8);
+    to[0] = (uint16_t)cpu_reg(D0), to[1] = (uint16_t)cpu_reg(D1);
+    return !(cpu_reg(SR) & Z);
 }
+
+void PlayerLadderBuild(uint8_t in)
+{
+    set(D7, in);
+    call_original(0xB6B8);
+}
+
+void PlayerRod(void) { call_original(0xB4E8); }
+void PlayerDie(void) { call_original(0xB3DE); }
+void PlayerLevelOver(void) { call_original(0xB486); }
+
+void EnemyThink(void) { call_original(0x8E04); }
+void EnemyBoss(uint32_t at)
+{
+    leave_garbage();
+    go_on(at);
+}
+
+void ScorePopup(uint16_t points)
+{
+    set(D0, points);
+    call_original(0xB0E0);
+}
+
+void PlaySfx(uint16_t sound)
+{
+    set(D1, sound);
+    call_original(0xEEF4);
+}
+
 void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uint32_t list,
                     uint32_t mask, uint32_t data, uint32_t at)
 {
-    sprite(x, spare, rows, list, mask, data, at);
-    set(D3, words);
+    set(D0, (uint16_t)x), set(D3, words), set(D4, (uint16_t)spare), set(D7, rows);
+    set(A1, list), set(A2, mask), set(A3, data), set(A4, at);
     call_original(0xCE98);
 }

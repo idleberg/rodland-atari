@@ -68,10 +68,12 @@
 #define FlowerKind 0x133BCu  /* the first of its three tiles */
 #define FlowerCount 0x133BEu
 #define EnemiesLeft 0x133C0u
+#define BonusesOut 0x133C2u /* a level waits longer for its end with one */
 #define LevelMap 0x133C6u
 #define Trails 0x133CAu /* for each cell of the map, the way that the last enemy left it */
 #define Player1 0x1358Cu
 #define Player2 0x135DCu
+#define PlayersAlive 0x1362Cu /* how many have an object */
 #define Lifts 0x13662u        /* two records of 6 bytes */
 #define HurryOn 0x13670u      /* enemies are in a hurry (TaskHurry) */
 #define HurryPaused 0x13671u  /* the time to that isn't counted */
@@ -145,7 +147,8 @@
 #define SpriteLeft 0x138D6u
 #define VblRunning 0x138DEu
 #define HudOn 0x138DFu
-#define AudioChannels 0x138E4u /* three records of 14 bytes */
+#define FlowerSfxFrame 0x138E2u /* the FrameCount of its last sound, which a frame has once */
+#define AudioChannels 0x138E4u  /* three records of 14 bytes */
 #define PsgMixer 0x1390Eu
 #define MusicVoices 0x13914u /* four records of $C2 bytes */
 #define SongCurrent 0x13C1Cu
@@ -174,7 +177,9 @@
 #define OBJ_X 0x122 /* 16.16 */
 #define OBJ_Y 0x126
 #define OBJ_DX 0x12A
-/* bit 0: mirrored, 1: OBJ_Y isn't its priority, 2: not drawn. For 5 and 6 see ObjectDraw */
+#define OBJ_WAY 0x13E /* the last one that it went: a direction as in P_INPUT, or $12 */
+/* bit 0: mirrored, 1: OBJ_Y isn't its priority, 2: not drawn, 3: it falls. For 5 and 6 see
+   ObjectDraw */
 #define OBJ_FLAGS 0x145
 #define OBJ_FRAME 0x146 /* a word: the bank, then the frame */
 #define OBJ_ANIM 0x148  /* where its next frame is, a byte each */
@@ -215,8 +220,10 @@
 #define P_SMASH 0x1 /* set for a frame when a smash lands */
 #define P_OUT 0x3   /* its lives aren't shown */
 #define P_BANK 0x4
-#define P_DEAD 0x5         /* its object ended a life */
-#define P_HIT 0x6          /* enemies can touch it */
+#define P_DEAD 0x5 /* its object ended a life */
+#define P_HIT 0x6  /* enemies can touch it */
+#define P_DYING 0x7
+#define P_BUSY 0x8         /* fire is still down from the last ladder or the rod */
 #define P_LADDER_FRAME 0x9 /* the frame that its ladders have */
 #define P_EXTRA 0xA        /* the letters of EXTRA that it has, as bits */
 #define P_PLAYBACK 0xB     /* its input comes from a demo */
@@ -225,8 +232,13 @@
 #define P_INPUT_PREV 0xE
 #define P_START_FLAGS 0xF /* its object's OBJ_FLAGS at a life's start */
 #define P_START_X 0x10
-#define P_COMBO 0x12 /* flowers in a row */
-#define P_JOY 0x16   /* where its joystick is: JoyPort0 or JoyPort1 */
+#define P_COMBO 0x12   /* flowers in a row */
+#define P_FLASH 0x14   /* frames until enemies can touch it */
+#define P_JOY 0x16     /* where its joystick is: JoyPort0 or JoyPort1 */
+#define P_LADDERS 0x1A /* goes up to end the ladder that it built */
+#define P_X 0x1C
+#define P_Y 0x1E
+#define P_CARRY 0x24 /* where the enemy on its rod is, as X and Y, or 0 */
 #define P_SCORE 0x28
 #define P_HISCORE 0x2C
 #define P_HUD_ROW 0x36
@@ -407,6 +419,7 @@ uint32_t SpawnTaskVblRetry(int16_t prio, uint16_t size, uint32_t entry);
 void TaskHud(void); /* hud.c */
 /* object.c */
 void TaskHurry(void);
+void TaskLevelEnd(void);
 void TaskLoading(void);
 /* These return the object's block. entry is the original's address of its task. */
 uint32_t ObjectSpawn(uint32_t entry); /* at 0, 0, until ObjectEpoch changes */
@@ -416,8 +429,22 @@ uint32_t ObjectAllocRetry(int16_t prio, uint32_t entry);
 void ObjectWatch(uint32_t word);
 bool ObjectExpired(void); /* the word that it watches has changed */
 void ObjectAnim(uint32_t anim, uint16_t ticks);
-bool ObjectStep(void); /* a frame. True once it has expired */
-void ObjectExit(void); /* doesn't return */
+bool ObjectStep(void);        /* a frame. True once it has expired */
+bool ObjectSteps(uint16_t n); /* or until then */
+void ObjectOnLift(void);      /* sets OBJ_ON_LIFT, and Y with it */
+void ObjectExit(void);        /* doesn't return */
+/* player.c */
+void TaskPlayerObject(void);
+uint8_t PlayerInput(void);
+bool PlayerStep(void);             /* a frame. True once its object has expired */
+uint8_t PlayerTerrain(uint8_t in); /* what the level leaves of an input */
+/* enemy.c */
+void TaskEnemy(void);
+void EnemyChargeTimer(void);
+void EnemyWaitTimer(void);
+void EnemyAppear(void);
+uint32_t PlayerPick(void);
+uint32_t PlayerOther(uint32_t player); /* or the same one, if there's no other */
 /* flow.c */
 void TaskGameFlow(void);
 void TitleScreen(void);
@@ -463,6 +490,7 @@ void MapDraw(void);
 /* A tile of what's in the level, over the one that the map has there, into Screen. Below 0 it's the
    map's alone. With queue it goes on to the other two. */
 void TileDraw(uint16_t col, uint16_t row, int16_t tile, bool queue);
+void FlowersAnimate(void); /* one of them, by PictureCount */
 /* What LevelRecord has for the level */
 void LevelFloors(void);
 void LevelFlowers(void);
@@ -493,9 +521,10 @@ void BlitQueueAdd(uint16_t size, uint16_t skip, uint16_t at); /* copies from Bli
 void CopperInit(void);
 void ScreenInit(uint32_t list, uint32_t size);
 void QueueInit(uint32_t list);
-void ScreenClear(void);   /* waits until the pictures that are shown are clear, too */
-void ScreenFill(void);    /* the same with the last colour, and ScreenCleared stays */
-void BlitQueueWait(void); /* waits until all of the blits are done */
+void ScreenClear(void);    /* waits until the pictures that are shown are clear, too */
+void ScreenFill(void);     /* the same with the last colour, and ScreenCleared stays */
+void BlitQueueWait(void);  /* waits until all of the blits are done */
+void QueueClearBoth(void); /* and then has Screen copied to the others */
 /* Copies a picture to Screen, and from there to the others. from has it in four planes, one every
    so many bytes. at counts from 16 lines above the screen, and one that starts there has its first
    16 rows left out. TitleText may go on top of it. */
@@ -519,6 +548,10 @@ void FlashSpawn(void);
 void TextInit(void);
 void TextToLists(void);  /* PrintString's letters go where the screens are now */
 void TextToScreen(void); /* or only to Screen */
+/* The HUD: its picture, and texts in TextColours. A place counts one letter, and a row 8 lines. */
+void HudPanelDraw(void);
+void TextPrint(uint32_t text);
+void TextNumber(uint32_t value, uint16_t digits);
 void BigGlyph(uint8_t c, uint16_t col, uint16_t row);
 void HudGlyph(uint8_t c, uint16_t col, uint16_t row);
 void PrintString(uint32_t text); /* at PrintDelay, in PrintColours */
@@ -529,8 +562,10 @@ void PrintNumber(uint32_t value, uint16_t digits);
 /* A frame into the picture of list, and its place into that one's queue. It's cut at bottom, a
    line. */
 void SpriteDraw(uint32_t frame, int16_t x, int16_t y, int16_t bottom, uint32_t list);
-/* SpriteDraw's end for a frame that's two words wide. spare is how many pixels of those it doesn't
-   use, and at is where it goes in the picture of list, before it's cut at the left. */
+/* SpriteDraw's ends for a frame that's one word wide, and two. spare is how many pixels of those it
+   doesn't use, and at is where it goes in the picture of list, before it's cut at the left. */
+void SpriteDraw16(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
+                  uint32_t data, uint32_t at);
 void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
                   uint32_t data, uint32_t at);
 
@@ -545,12 +580,21 @@ void VblKeyEnd(uint32_t at, uint16_t key);        /* one of VblKeyCommands' */
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
 void ObjectExpire(void);
 void ObjectStepUntil(void); /* steps until it has expired */
-/* SpriteDraw's end for one word, and for three or more */
-void SpriteDraw16(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
-                  uint32_t data, uint32_t at);
+void ObjectAnimStop(void);
+bool LadderNear(int16_t x, int16_t y); /* from the object */
+/* Whether the object is at an end of the pair. Then to has the other end. */
+bool CellPairHere(uint32_t pair, uint16_t to[2]);
+void PlayerLadderBuild(uint8_t in);
+void PlayerRod(void);
+void PlayerDie(void);
+void PlayerLevelOver(void);
+void EnemyThink(void);
+void EnemyBoss(uint32_t at);      /* goes on there, and doesn't return */
+void ScorePopup(uint16_t points); /* the player gets them, too */
+void PlaySfx(uint16_t sound);
+/* SpriteDraw's end for three words or more */
 void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uint32_t list,
                     uint32_t mask, uint32_t data, uint32_t at);
-void FlowersAnimate(void);
 void BankFreeAll(void);
 void MapPackFree(void);
 void MirrorPlaneWide(uint32_t frame, uint32_t from, uint32_t to); /* every fourth word */
@@ -561,18 +605,11 @@ void CellPairEnd(uint16_t cell, uint32_t to);
 void MapPackUnref(void);
 void LevelBanksUnref(void);
 void LevelSlideIn(void);
-void LevelSong(void); /* sets SongLevel */
-void HudPanelDraw(void);
-void QueueClearBoth(void);
 /* PlayGame's: the extra life for a level, a picture of the story, and a boss */
 void ExtraCheck(void);
 void LevelPictures(void);
 void LevelAfter(void);
 void GameOverScreen(void);
 void GameOver(void);
-void DemoStreamStart(uint32_t player); /* its input, if it's in a demo */
-void PlayerStreamsOff(uint32_t player);
-void TextNumber(uint32_t value, uint16_t digits);
-void TextPrint(uint32_t text);
 
 #endif
