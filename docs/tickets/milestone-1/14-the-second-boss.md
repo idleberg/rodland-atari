@@ -6,8 +6,9 @@ Status: ready-for-agent
 
 - `CellPairEnd` joins two cells of a level.
 - `TaskSfxBounce` and `$F3E8` are the only new code.
+- `SeenFar` (`$9BCC`) is in C already (ticket 09).
 
-**N:** frame 19628 of `every-level`, and the end of `attract-loop` (18300).
+**N:** frame 19628 of `every-level`, and `attract-loop` stays at its end (18300).
 
 **Blocked by:** 13 (The first boss).
 

@@ -642,6 +642,60 @@ void PlayAreaRestore(void)
     LinesCopy(from, to, 200);
 }
 
+/* $CB7E: so many frames, each with some more rows of the picture that ends at from. It returns
+   where the next ones end. */
+static uint32_t ScrollRun(uint16_t rows, int frames, uint32_t from)
+{
+    charge(0xCB7E, 44);
+    for (;;) {
+        charge(0xCB9C, frames ? 12 : 16);
+        if (!frames--)
+            break;
+        charge(0xCB8C, 68);
+        from -= (uint32_t)(int16_t)rd16(LINE_OFFSETS + 2u * rows);
+        ScrollDownFrom(rows, from);
+        charge(0xCB94, 20);
+        WaitFrame();
+        charge(0xCB98, 44);
+    }
+    charge(0xCBA0, 16);
+    return from;
+}
+
+/* $CB56: Screen's picture comes in from above, and is slower near the end. */
+void TaskScrollIn(void)
+{
+    charge(0xCB56, 60);
+    uint32_t from = ScrollRun(4, 47, rd32(Screen) + 200 * SCREEN_BYTES);
+    charge(0xCB66, 28);
+    from = ScrollRun(2, 4, from);
+    charge(0xCB6C, 28);
+    ScrollRun(1, 4, from);
+    charge(0xCB72, 20);
+    PlayAreaRestore();
+    charge(0xCB76, 28);
+    wr8(SlideDone, 0xFF);
+    TaskExit();
+}
+
+/* $CB30: waits until the new level has come in. The HUD isn't drawn meanwhile. */
+void LevelSlideIn(void)
+{
+    charge(0xCB30, 56);
+    wr8(SlideDone, 0);
+    SpawnTaskVbl(0, 0x116, 0xCB56); /* TaskScrollIn */
+    charge(0xCB42, 16);
+    wr8(HudOn, 0);
+    do {
+        charge(0xCB46, 20);
+        WaitFrame();
+        charge(0xCB4A, 24);
+    } while (!rd8(SlideDone));
+    charge(0xCB50, -4 + 16);
+    wr8(HudOn, 0xFF);
+    charge(0xCB54, 16);
+}
+
 #define ABOVE 0xA00 /* 16 lines */
 
 /* $C5E8 */

@@ -110,15 +110,22 @@ void BonusOut(void)
     wr16(BonusesOut, (uint16_t)(rd16(BonusesOut) - 1));
 }
 
-/* $A86A */
-static void BlastStep(void)
+/* $A86A, $A900 and $A9F8: a frame, and what hits enemies is where the bonus is */
+static bool beam_step(uint32_t at, int cycles)
 {
     uint32_t beam = rd32(CurrentTask + B_BEAM);
-    charge(0xA86A, 68);
+    charge(at, cycles);
     cpu_set_a3(beam);
     wr16(beam + BEAM_AT, (uint16_t)obj_x());
     wr16(beam + BEAM_AT + 2, (uint16_t)obj_y());
-    ObjectStep();
+    return ObjectStep();
+}
+
+static void beam_free(void)
+{
+    uint32_t beam = rd32(CurrentTask + B_BEAM);
+    cpu_set_a3(beam);
+    wr8(beam, 0);
 }
 
 /* $A860: one of the blast's two frames, for 5 ticks */
@@ -127,9 +134,9 @@ static void blast_frame(uint8_t frame)
     wr8(CurrentTask + OBJ_FRAME + 1, frame);
     for (uint32_t at = 0xA860; at < 0xA868; at += 2) {
         charge(at, 20);
-        BlastStep();
+        beam_step(0xA86A, 68);
     }
-    BlastStep();
+    beam_step(0xA86A, 68);
 }
 
 /* $A800: a blast that hits every enemy up to 48 pixels away */
@@ -160,10 +167,150 @@ void TaskBonusBlast(void)
             charge(0xA850, 24);
         }
         charge(0xA854, -4 + 36);
-        beam = rd32(object + B_BEAM);
-        cpu_set_a3(beam);
-        wr8(beam, 0);
+        beam_free();
     }
     charge(0xA85C, 12);
+    ObjectExit();
+}
+
+/* $A8D4 and $A9D2: whether a shot flies on. It ends when it has hit something, or at an edge of the
+   level, with a sound and another animation. */
+static bool flies_on(uint32_t at, uint32_t end_anim)
+{
+    uint32_t beam = rd32(CurrentTask + B_BEAM);
+    int before = 0;
+    cpu_set_a3(beam);
+    if (rd32(beam + BEAM_AT)) {
+        charge(at, -4 + 32);
+        if (obj_x() > 12) {
+            charge(at + 0xA, -4 + 20);
+            if (obj_x() <= 0xF4)
+                return true;
+            before = -4;
+        }
+    }
+    charge(at + 0x10, before + 24);
+    PlaySfx(8);
+    charge(at + 0x16, 32);
+    ObjectAnim(end_anim, 5);
+    return false;
+}
+
+/* A shot's first place in its record isn't 0, or it would have hit something already. */
+static void beam_start(void)
+{
+    uint32_t beam = rd32(CurrentTask + B_BEAM);
+    cpu_set_a3(beam);
+    wr16(beam + BEAM_AT, (uint16_t)(rd16(beam + BEAM_AT) - 1));
+}
+
+/* $A87E: a beam that flies away from the player */
+void TaskBonusBeam(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0xA87E, 36);
+    wr16(object + OBJ_FRAME, 0x1300);
+    BonusOut();
+    charge(0xA888, 20);
+    bool expired = ObjectExpired();
+    charge(0xA88C, 12);
+    if (!expired) {
+        charge(0xA890, 32);
+        ObjectAnim(0xA922, 1);
+        uint32_t player = rd32(object + OBJ_RECORD);
+        charge(0xA89A, 76);
+        wr32(object + OBJ_DX, 0xFFFD0000);
+        cpu_set_a4(player);
+        if (obj_x() > (int16_t)rd16(player + P_X)) {
+            charge(0xA8B0, -4 + 44);
+            wr32(object + OBJ_DX, 0x30000);
+            set_flags(1);
+        }
+        charge(0xA8BA, 32);
+        beam_start();
+        for (;;) {
+            charge(0xA8C2, 84);
+            wr32(object + OBJ_X, rd32(object + OBJ_X) + rd32(object + OBJ_DX));
+            if (!flies_on(0xA8D4, 0xA925)) {
+                charge(0xA8F4, 40);
+                clear_flags(1);
+                ObjectStepUntil();
+                charge(0xA8FE, 12);
+                break;
+            }
+            expired = beam_step(0xA900, 76);
+            charge(0xA914, 12);
+            if (expired) {
+                charge(0xA916, -4 + 12);
+                wr8(cpu_reg(A3), 0); /* the last task's, where the original means its beam */
+                break;
+            }
+        }
+        charge(0xA918, 28);
+        beam_free();
+    }
+    charge(0xA91E, 12);
+    ObjectExit();
+}
+
+/* $A92A: a ball that jumps away from the player */
+void TaskBonusBall(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0xA92A, 36);
+    wr16(object + OBJ_FRAME, 0x1303);
+    BonusOut();
+    charge(0xA934, 20);
+    bool expired = ObjectExpired();
+    charge(0xA938, 12);
+    if (!expired) {
+        charge(0xA93C, 32);
+        ObjectAnim(0xAA1A, 5);
+        uint32_t player = rd32(object + OBJ_RECORD);
+        charge(0xA946, 76);
+        wr32(object + OBJ_DX, 0xFFFF0000);
+        cpu_set_a4(player);
+        if (obj_x() > (int16_t)rd16(player + P_X)) {
+            charge(0xA95C, -4 + 24);
+            wr32(object + OBJ_DX, 0x10000);
+        }
+        charge(0xA960, 48);
+        wr32(object + OBJ_DY, 0xFFF80000);
+        PlaySfx(7);
+        charge(0xA96E, 32);
+        beam_start();
+        do {
+            charge(0xA976, 28);
+            if ((int16_t)rd16(object + OBJ_DY) > 6) {
+                charge(0xA97E, -4 + 96);
+                if (floor_at(obj_x(), (int16_t)(obj_y() + 10))) {
+                    charge(0xA996, 48);
+                    wr32(object + OBJ_DY, 0xFFF80000);
+                    PlaySfx(7);
+                }
+            }
+            charge(0xA9A4, 56);
+            int32_t dy = (int32_t)rd32(object + OBJ_DY) + 0x6000;
+            if (dy >= 0x80000) {
+                charge(0xA9B6, 4);
+                dy = 0x80000;
+            }
+            charge(0xA9B8, 124);
+            wr32(object + OBJ_DY, (uint32_t)dy);
+            wr32(object + OBJ_Y, rd32(object + OBJ_Y) + (uint32_t)dy);
+            wr32(object + OBJ_X, rd32(object + OBJ_X) + rd32(object + OBJ_DX));
+            if (!flies_on(0xA9D2, 0xAA1D)) {
+                charge(0xA9F2, 20);
+                ObjectStepUntil();
+                charge(0xA9F6, 12);
+                break;
+            }
+            expired = beam_step(0xA9F8, 76);
+            charge(0xAA0C, 12);
+        } while (!expired);
+        charge(0xAA10, 28);
+        beam_free();
+    }
+    charge(0xAA16, 12);
     ObjectExit();
 }

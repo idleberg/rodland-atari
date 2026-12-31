@@ -235,11 +235,16 @@ const trap Traps[] = {
     {0x508A, 0x511A, TRAP_ROUTINE, PlayGame, NULL},
     {0x511A, 0x5122, TRAP_ROUTINE, NULL, attract_abort_check},
     {0x5122, 0x5132, TRAP_ROUTINE, NULL, any_player_active},
+    {0x5132, 0x5166, TRAP_ROUTINE, LevelPictures, NULL},
     {0x5166, 0x518A, TRAP_ROUTINE, NULL, picture_screen},
+    {0x518A, 0x52CA, TRAP_ROUTINE, LevelAfter, NULL},
     {0x52CA, 0x52E2, TRAP_ROUTINE, NULL, level_banks_ref},
+    {0x52E2, 0x52FE, TRAP_ROUTINE, LevelBanksUnref, NULL},
     {0x6772, 0x6786, TRAP_PART, NULL, NULL},
     {0x69D8, 0x6A08, TRAP_PART, NULL, NULL},
+    {0xCB30, 0xCB56, TRAP_PART, NULL, NULL},
     {0x52FE, 0x549A, TRAP_ROUTINE, LevelPlay, NULL},
+    {0x54A2, 0x54D6, TRAP_ROUTINE, ExtraCheck, NULL},
     {0x54D6, 0x54D8, TRAP_PART, NULL, NULL},
     {0x54D8, 0x5508, TRAP_ROUTINE, NULL, wait_ticks_abortable},
     {0x5508, 0x551E, TRAP_ROUTINE, NULL, random_next},
@@ -248,6 +253,7 @@ const trap Traps[] = {
     {0x5586, 0x5592, TRAP_ROUTINE, WaitFireUp, NULL},
     {0x5592, 0x55B6, TRAP_ROUTINE, NULL, fire_edge},
     {0x5718, 0x5746, TRAP_ROUTINE, TitleScreen, NULL},
+    {0x57C2, 0x5818, TRAP_ROUTINE, GameOverScreen, NULL},
     {0x59FA, 0x5A12, TRAP_ROUTINE, MemInit, NULL},
     {0x5A56, 0x5A74, TRAP_ROUTINE, NULL, alloc_mem_clear},
     {0x5A74, 0x5ACC, TRAP_ROUTINE, NULL, alloc_mem_wait},
@@ -295,6 +301,8 @@ const trap Traps[] = {
     {0x686C, 0x6906, TRAP_ROUTINE, EnemiesSpawn, NULL},
     {0x6906, 0x693E, TRAP_ROUTINE, TileMasksBuild, NULL},
     {0x6A08, 0x6A0E, TRAP_ROUTINE, NULL, map_pack_request},
+    {0x6A0E, 0x6A14, TRAP_ROUTINE, MapPackUnref, NULL},
+    {0x6A36, 0x6A58, TRAP_PART, NULL, NULL},
     {0x6A14, 0x6A24, TRAP_ROUTINE, MapPackFreeStale, NULL},
     {0x693E, 0x69C8, TRAP_PART, NULL, NULL},
     {0x6A24, 0x6A36, TRAP_ROUTINE, MapPackLoadPending, NULL},
@@ -306,7 +314,7 @@ const trap Traps[] = {
     {0x96DE, 0x97FC, TRAP_PART, NULL, NULL},
     {0x983E, 0x995C, TRAP_PART, NULL, NULL},
     {0x9A1A, 0x9F46, TRAP_PART, NULL, NULL},
-    {0x9F74, 0x9FB4, TRAP_PART, NULL, NULL},
+    {0x9F5E, 0x9FB4, TRAP_PART, NULL, NULL},
     {0x8E04, 0x9608, TRAP_ROUTINE, EnemyThink, NULL},
     {0x9608, 0x9620, TRAP_ROUTINE, EnemyChargeTimer, NULL},
     {0x9620, 0x963E, TRAP_ROUTINE, EnemyWaitTimer, NULL},
@@ -318,13 +326,20 @@ const trap Traps[] = {
     {0x995C, 0x999A, TRAP_ROUTINE, NULL, player_touching},
     {0x999A, 0x99D6, TRAP_ROUTINE, NULL, player_near},
     {0x99D6, 0x9A10, TRAP_TASK, TaskCaughtGlow, NULL},
+    {0x9FB4, 0xA042, TRAP_TASK, TaskThrow, NULL},
+    {0xA204, 0xA27C, TRAP_TASK, TaskReach7, NULL},
+    {0xA27C, 0xA2B2, TRAP_TASK, TaskReachMiddle, NULL},
     {0xA50C, 0xA552, TRAP_TASK, TaskHurry, NULL},
     {0xA552, 0xA594, TRAP_TASK, TaskLevelEnd, NULL},
     {0xA594, 0xA59E, TRAP_ROUTINE, NULL, player_input},
     {0xA59E, 0xA608, TRAP_TASK, TaskCarried, NULL},
     {0xA60C, 0xA62A, TRAP_TASK, TaskRodTip, NULL},
-    {0xA630, 0xA64E, TRAP_TASK, TaskSmashPieces, NULL},
+    {0xA630, 0xA636, TRAP_TASK, TaskSmashPieces, NULL},
+    {0xA636, 0xA64E, TRAP_TASK, TaskLiftPieces, NULL},
+    {0xA6AE, 0xA75C, TRAP_TASK, TaskLift, NULL},
     {0xA800, 0xA87E, TRAP_TASK, TaskBonusBlast, NULL},
+    {0xA87E, 0xA922, TRAP_TASK, TaskBonusBeam, NULL},
+    {0xA92A, 0xAA1A, TRAP_TASK, TaskBonusBall, NULL},
     {0xAE72, 0xAF3E, TRAP_ROUTINE, BonusOut, NULL},
     {0xB0E0, 0xB10E, TRAP_ROUTINE, NULL, score_popup},
     {0xB10E, 0xB156, TRAP_TASK, TaskScorePopup, NULL},
@@ -387,6 +402,7 @@ const trap Traps[] = {
     {0xCA04, 0xCA3E, TRAP_ROUTINE, FlowersAnimate, NULL},
     {0xCAE4, 0xCB30, TRAP_PART, NULL, NULL},
     {0xCA3E, 0xCAC4, TRAP_ROUTINE, NULL, tile_draw},
+    {0xCB56, 0xCBA2, TRAP_TASK, TaskScrollIn, NULL},
     {0xCBA2, 0xCBD4, TRAP_ROUTINE, NULL, scroll_down_from},
     {0xCBD4, 0xCBEC, TRAP_ROUTINE, PlayAreaRestore, NULL},
     {0xCBEC, 0xCBFC, TRAP_ROUTINE, QueueClearBoth, NULL},
@@ -457,6 +473,8 @@ const trap Traps[] = {
     {0xF2CC, 0xF306, TRAP_TASK, TaskSfxBonusOut, NULL},
     {0xF306, 0xF346, TRAP_TASK, TaskSfxSmash, NULL},
     {0xF346, 0xF380, TRAP_TASK, TaskSfxLastSmash, NULL},
+    {0xF380, 0xF3BC, TRAP_TASK, TaskSfxBonusTaken, NULL},
+    {0xF3BC, 0xF3E8, TRAP_TASK, TaskSfxLiftShot, NULL},
     {0xF4A8, 0xF4DA, TRAP_TASK, TaskSfxLadder, NULL},
     {0xF4DA, 0xF4EA, TRAP_ROUTINE, DiskInit, NULL},
     {0xF4EA, 0xF4FE, TRAP_ROUTINE, NULL, disk_read_retry},
@@ -502,27 +520,32 @@ bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at)
 }
 
 void BankFreeAll(void) { call_original(0xBF50); }
-void MapPackFree(void) { call_original(0x6A36); }
 void HiScoreSave(void) { call_original(0xDB2A); }
-void MapPackUnref(void) { call_original(0x6A0E); }
-void LevelBanksUnref(void) { call_original(0x52E2); }
-void LevelSlideIn(void) { call_original(0xCB30); }
-void ExtraCheck(void) { call_original(0x54A2); }
-void LevelPictures(void) { call_original(0x5132); }
-void LevelAfter(void) { call_original(0x518A); }
-void GameOverScreen(void) { call_original(0x57C2); }
 void GameOver(void) { call_original(0xDBEE); }
+void BossClear(void) { call_original(0x55EE); }
+void BossScreenAlloc(void) { call_original(0xC6A2); }
+void BossScreenFree(void) { call_original(0xC6B2); }
+uint32_t BossRecordSet(void)
+{
+    call_original(0x6758);
+    return cpu_reg(A0);
+}
+uint16_t ExtraStageMapPack(uint16_t level, uint16_t *first)
+{
+    set(D0, level);
+    call_original(0x69C8);
+    *first = (uint16_t)cpu_reg(D1);
+    return (uint16_t)cpu_reg(D0);
+}
+void ExtraBonus(uint32_t player)
+{
+    set(A4, player);
+    call_original(0xE1E8);
+}
 
 void CellPairEnd(uint16_t cell, uint32_t to)
 {
     set(D0, cell);
     set(A1, to);
     call_original(0x67E2);
-}
-
-void EnemyFaceRandom(void) { call_original(0x9F5E); }
-void EnemyBoss(uint32_t at)
-{
-    leave_garbage();
-    go_on(at);
 }

@@ -1011,6 +1011,8 @@ void go_on(uint32_t at)
 {
     const trap *t = translated(at);
     bool c = t && t->kind == TRAP_TASK && t->addr == at;
+    if (!c && Coroutines[Current].c_stack)
+        leave_garbage();
     Coroutines[Current].c_stack = c ? reg(M68K_REG_A7) : 0;
     if (c) {
         t->fn();

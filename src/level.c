@@ -85,6 +85,28 @@ void MapPackRequest(uint16_t pack)
     wr16(MapPackWanted, pack);
 }
 
+/* $6A0E: the next MapPackFreeStale frees it, if nobody asks for it again. */
+void MapPackUnref(void)
+{
+    if (ORIGINAL(0x6A0E))
+        return;
+    charge(0x6A0E, 32);
+    wr16(MapPackWanted, 0);
+}
+
+/* $6A36 */
+static void MapPackFree(void)
+{
+    uint32_t at = rd32(MapPackPtr);
+    uint16_t pack = rd16(MapPackLoaded);
+    charge(0x6A36, 76);
+    wr16(MapPackLoaded, 0);
+    pack_place place = PackLookup(pack);
+    charge(0x6A4A, 48);
+    FreeMem(at, place.size + PACK_SPACE);
+    charge(0x6A56, 16);
+}
+
 /* $6A14 */
 void MapPackFreeStale(void)
 {
@@ -464,6 +486,84 @@ void LevelLifts(void)
     LiftSpawn((int8_t)rd8(cols), Lifts);
     charge(0x6794, 20);
     LiftSpawn((int8_t)rd8(cols + 1), Lifts + 6);
+}
+
+/* A lift's record */
+#define LIFT_X 0x2
+#define LIFT_Y 0x4 /* where it is in the next frame */
+
+/* $A736: the end of a rod gets it. That's 50 points, and it leaves its pieces. */
+static bool LiftShot(void)
+{
+    charge(0xA736, 28);
+    uint32_t player = PlayerHolding(20, 16);
+    charge(0xA73E, 12);
+    if (player) {
+        charge(0xA740, -4 + 44);
+        wr32(CurrentTask + OBJ_RECORD, player);
+        ObjectSpawnChild(0xA636); /* TaskLiftPieces */
+        charge(0xA74C, 24);
+        ScorePopup(50);
+        charge(0xA752, 24);
+        PlaySfx(11);
+        charge(0xA758, 4);
+    }
+    charge(0xA75A, 16);
+    return player != 0;
+}
+
+/* $A6AE: comes from below again and again, each time another one and at another speed. */
+void TaskLift(void)
+{
+    uint32_t object = CurrentTask;
+    int before = -4;
+    do {
+        charge(0xA6AE, 20);
+        Yield();
+        charge(0xA6B2, 24);
+    } while (!rd8(InGame));
+    uint32_t lift = rd32(object + LIFT_SLOT); /* LiftSpawn has set it by now */
+    for (;; before = 0) {
+        charge(0xA6B8, before + 88);
+        set_flags(2);
+        wr16(object + TASK_PRIO, 0xFF);
+        wr16(object + OBJ_Y, 0xF0);
+        wr8(object + OBJ_FRAME, 0x10);
+        uint32_t random = RandomNext();
+        charge(0xA6D4, 48);
+        wr8(object + OBJ_FRAME + 1, (uint8_t)((random & 3) + 12));
+        random = RandomNext();
+        charge(0xA6E4, 72);
+        uint32_t dy = -((random & 0x3FFF) + 0x4001);
+        wr32(object + OBJ_DY, dy);
+        wr8(object + LIFT_SLOT, 0); /* the address there, and not the record */
+        bool shot;
+        do {
+            charge(0xA6FA, 144);
+            uint32_t y = rd32(object + OBJ_Y) + dy;
+            cpu_set_a3(lift);
+            wr8(lift, 0xFF);
+            wr32(object + OBJ_Y, y);
+            wr16(lift + LIFT_Y, (uint16_t)((y + dy) >> 16));
+            wr16(lift + LIFT_X, (uint16_t)obj_x());
+            bool expired = ObjectStep();
+            charge(0xA71C, 12);
+            if (expired) {
+                charge(0xA72C, 40);
+                cpu_set_a3(lift);
+                wr8(lift, 0);
+                ObjectExit();
+            }
+            charge(0xA71E, -4 + 20);
+            shot = LiftShot();
+            charge(0xA720, 12);
+            if (shot)
+                break;
+            charge(0xA722, -4 + 28);
+        } while (obj_y() >= -16);
+        if (!shot)
+            charge(0xA72A, -4 + 12);
+    }
 }
 
 /* $6840 */

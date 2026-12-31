@@ -128,6 +128,7 @@
 #define GameQuit 0x1370Eu
 #define PrintFireCuts 0x1370Fu /* fire ends the next PrintString */
 #define JoinBlocked 0x13710u
+#define SlideDone 0x13711u /* TaskScrollIn is through */
 #define ScreenCleared 0x13712u
 #define RandomSeed 0x13714u
 #define LevelIndex 0x13718u
@@ -477,6 +478,10 @@ uint8_t PlayerTerrain(uint8_t in); /* what the level leaves of an input */
 void TaskEnemy(void);
 void TaskCaughtGlow(void);
 void TaskSmashPieces(void);
+void TaskLiftPieces(void);
+void TaskThrow(void);
+void TaskReach7(void);
+void TaskReachMiddle(void);
 void EnemyThink(void);
 bool EnemyFall(void); /* a pixel down, if there's nothing under it */
 /* Whether there's a ladder, a floor or one of them that far from the object, 6 pixels to both sides
@@ -497,6 +502,8 @@ uint32_t PlayerOther(uint32_t player); /* or the same one, if there's no other *
 /* bonus.c */
 void BonusOut(void); /* returns once a player has it */
 void TaskBonusBlast(void);
+void TaskBonusBeam(void);
+void TaskBonusBall(void);
 /* flow.c */
 void TaskGameFlow(void);
 void TitleScreen(void);
@@ -526,7 +533,12 @@ void PictureScreen(uint16_t picture); /* loads, shows and frees it */
 void RunDemo(void);
 void PlayGame(void);
 void LevelPlay(void);
+void ExtraCheck(void);
+void LevelPictures(void);
+void LevelAfter(void);
+void GameOverScreen(void);
 void LevelBanksRef(uint32_t record);
+void LevelBanksUnref(void); /* LevelRecord's */
 void PlayerGame(void);
 uint16_t PlayerReadInput(uint32_t player);
 
@@ -534,6 +546,7 @@ uint16_t PlayerReadInput(uint32_t player);
 void TileMasksBuild(void);
 void MapPackFreeStale(void);
 void MapPackRequest(uint16_t pack);
+void MapPackUnref(void);
 uint16_t LevelMapPack(uint16_t level, uint16_t *first);
 uint32_t LevelRecordSet(void); /* of LevelIndex */
 void LoadingScreen(void);
@@ -549,6 +562,7 @@ void LevelFlowers(void);
 void LevelLadders(void);
 void LevelCellPairs(void);
 void LevelLifts(void);
+void TaskLift(void);
 void LevelBobbers(void);
 void EnemiesSpawn(void);
 /* music.c */
@@ -569,6 +583,8 @@ void TaskSfxFall(void);
 void TaskSfxBonusOut(void);
 void TaskSfxSmash(void);
 void TaskSfxLastSmash(void);
+void TaskSfxBonusTaken(void);
+void TaskSfxLiftShot(void);
 void TaskSfxLadder(void);
 void TaskMusic(void);
 void VoiceNoteOn(uint32_t voice);
@@ -602,6 +618,8 @@ void LinesCopy(uint32_t from, uint32_t to, uint16_t rows);
 void PlayAreaRestore(void); /* these, from BlitSource to CopperListOther */
 /* Moves the picture down by some rows, which come from from. */
 void ScrollDownFrom(uint16_t rows, uint32_t from);
+void LevelSlideIn(void);
+void TaskScrollIn(void);
 void TextErase(void);
 void PaletteSet(uint32_t palette);
 uint16_t ColorTint(uint16_t colour);  /* by FadeTint */
@@ -645,22 +663,17 @@ void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uin
 #define DISK_MOTOR_OFF 0x8000u
 bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at);
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
-void EnemyFaceRandom(void);                       /* left or right */
-void EnemyBoss(uint32_t at);                      /* goes on there, and doesn't return */
 void BankFreeAll(void);
-void MapPackFree(void);
 void HiScoreSave(void);
 /* Draws one end of a pair at a column and a row, and writes its X and Y. */
 void CellPairEnd(uint16_t cell, uint32_t to);
-/* LevelPlay's: what a level leaves, and the way to the next one */
-void MapPackUnref(void);
-void LevelBanksUnref(void);
-void LevelSlideIn(void);
-/* PlayGame's: the extra life for a level, a picture of the story, and a boss */
-void ExtraCheck(void);
-void LevelPictures(void);
-void LevelAfter(void);
-void GameOverScreen(void);
+void ExtraBonus(uint32_t player); /* for all the letters of EXTRA */
+/* The stage of a boss: its record, its map's pack, and a screen of its own for BlitSource2 */
+uint32_t BossRecordSet(void);
+uint16_t ExtraStageMapPack(uint16_t level, uint16_t *first);
+void BossScreenAlloc(void);
+void BossScreenFree(void);
+void BossClear(void);
 void GameOver(void);
 
 #endif

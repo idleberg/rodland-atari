@@ -308,10 +308,11 @@ void TaskSfxBonusOut(void)
     SfxEnd(channel);
 }
 
-/* $F31A and $F356: the notes of a table, a frame each. The first one has them with SFX_NOTE. */
-static uint32_t SfxSmashRun(uint32_t at, uint32_t channel, uint8_t volume)
+/* $F31A, $F356 and $F390: the notes of a table, a frame each. The first one has them with SFX_NOTE.
+ */
+static uint32_t notes_run(uint32_t at, uint32_t channel, uint8_t volume)
 {
-    uint32_t table = 0xF372, wait = at + 0x12;
+    uint32_t table = at == 0xF356 ? 0xF372 : 0xF3AC, wait = at + 0x12;
     uint16_t by = 0;
     int cycles = 32;
     if (at == 0xF31A) {
@@ -343,11 +344,11 @@ void TaskSfxSmash(void)
     charge(0xF306, 20);
     uint32_t channel = SfxCheck();
     charge(0xF30A, 24);
-    channel = SfxSmashRun(0xF31A, channel, 15);
+    channel = notes_run(0xF31A, channel, 15);
     charge(0xF30E, 24);
-    channel = SfxSmashRun(0xF31A, channel, 13);
+    channel = notes_run(0xF31A, channel, 13);
     charge(0xF312, 24);
-    channel = SfxSmashRun(0xF31A, channel, 8);
+    channel = notes_run(0xF31A, channel, 8);
     charge(0xF316, 12);
     SfxEnd(channel);
 }
@@ -358,10 +359,46 @@ void TaskSfxLastSmash(void)
     charge(0xF346, 20);
     uint32_t channel = SfxCheck();
     charge(0xF34A, 24);
-    channel = SfxSmashRun(0xF356, channel, 15);
+    channel = notes_run(0xF356, channel, 15);
     charge(0xF34E, 24);
-    channel = SfxSmashRun(0xF356, channel, 13);
+    channel = notes_run(0xF356, channel, 13);
     charge(0xF352, 12);
+    SfxEnd(channel);
+}
+
+/* $F380: a player has a bonus. Two times six notes. */
+void TaskSfxBonusTaken(void)
+{
+    charge(0xF380, 20);
+    uint32_t channel = SfxCheck();
+    charge(0xF384, 24);
+    channel = notes_run(0xF390, channel, 13);
+    charge(0xF388, 24);
+    channel = notes_run(0xF390, channel, 8);
+    charge(0xF38C, 12);
+    SfxEnd(channel);
+}
+
+/* $F3BC: the shot of a lift. Noise that fades out. */
+void TaskSfxLiftShot(void)
+{
+    charge(0xF3BC, 20);
+    uint32_t channel = SfxCheck();
+    charge(0xF3C0, 20);
+    ChannelNoiseOn(channel);
+    charge(0xF3C4, 20);
+    ChannelToneOff(channel);
+    charge(0xF3C8, 12);
+    for (uint8_t n = 15; n; n--) {
+        charge(0xF3CC, 28);
+        ChannelVolumeSet(channel, n);
+        charge(0xF3D2, 8);
+        charge(0xF3D6, 36);
+        psg_write(PSG_NOISE, 0x1F);
+        channel = SfxWaitFrame();
+        charge(0xF3DE, 24);
+    }
+    charge(0xF3E2, -4 + 20);
     SfxEnd(channel);
 }
 

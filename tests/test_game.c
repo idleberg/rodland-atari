@@ -48,7 +48,8 @@ static void clear_stacks(uint8_t *memory)
     if (Entry != PROGRAM) {
         memset(memory + VblRegSave, 0, 52);
         memset(memory + MainStack, 0, 0x100);
-        /* and its A7, which is higher in C: the heads of the lists keep that in a load */
+    }
+    if (!Exact) { /* and its A7, which is higher in C: the heads of the lists keep that */
         memset(memory + TaskListVbl + TASK_SP, 0, 4);
         memset(memory + TaskListFrame + TASK_SP, 0, 4);
     }
@@ -1313,7 +1314,7 @@ static uint32_t near(uint32_t x, uint32_t y)
 static void test_EnemyThink(void)
 {
     static const uint32_t routines[] = {0x6058, 0x8E04, 0x963E, 0x9692, 0x969A, 0x96A2,
-                                        0x97FC, 0x995C, 0xA630, 0xB0E0, 0};
+                                        0x97FC, 0x995C, 0xA630, 0xA636, 0xB0E0, 0};
     /* in state 7, one tick before the bank lets something out */
     static const uint8_t changes[16] = {
         [2] = 0x21, [3] = 0xB, [7] = 0x35, [13] = 0x67, [14] = 0x55};
@@ -1422,12 +1423,66 @@ static void test_EnemyThink(void)
     }
 }
 
+/* What the enemies throw, and what they reach out with, for one that moves and gets into another
+   state. There are players close to them. */
+static void test_the_throws(void)
+{
+    static const uint32_t routines[] = {0x995C, 0x9FB4, 0xA204, 0xA27C, 0};
+    for (int i = 0; i < 4; i++) {
+        uint32_t state = 7, x = 0, y = 0;
+        begin();
+        set_screens();
+        write_frames();
+        begin_tasks();
+        call(0xEF80); /* AudioInit */
+        spawn_recorder(0x5C84, TASKS, RESULTS);
+        set_word(PARENT + OBJ_FRAME, 7 << 8); /* not loaded: nobody empties the queues here */
+        set_word(PARENT + 0x134, state);
+        for (uint32_t turn = 0; turn < 400; turn++) {
+            uint32_t player = rnd(2) ? Player1 : Player2;
+            if (!rnd(3)) {
+                x = turn % 60 ? x + rnd(9) - 4 : rnd(256);
+                set_word(PARENT + OBJ_X, x);
+            }
+            if (turn % 10 == 0) {
+                bool reach = rnd(2);
+                y = rnd(0xD0);
+                set_a(5, PARENT);
+                set_a(0, reach ? 0xA204 : 0x9FB4);
+                call(0x5DD2); /* ObjectSpawn */
+                set_a0_long(OBJ_X, x << 16);
+                set_a0_long(OBJ_Y, y << 16);
+                set_a0_word(0x144, rnd(2)); /* OBJ_FLAGS */
+                if (reach) {
+                    set_a0_long(0x16C, PARENT);
+                    set_a0_long(OBJ_WATCH, PARENT + 0x134);
+                    set_a0_word(OBJ_WATCHED, state);
+                }
+            }
+            if (!rnd(80))
+                set_word(PARENT + 0x134, ++state);
+            if (!rnd(80))
+                set_word(ShotEpoch, turn);
+            set_byte(player, rnd(6) ? 0xFF : 0);
+            set_byte(player + P_HIT, rnd(3) ? 0xFF : 0);
+            set_byte(player + P_DYING, 0);
+            set_long(player + P_X, near(x, y));
+            op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
+            set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+            call(0x5BB4); /* RunTaskListVbl, RunTaskListFrame */
+            call(0x5BBC);
+            store_a(0x18, RESULTS + 16); /* A3 and A4 */
+            checkpoint_here();
+        }
+        compare_each("the throws", routines);
+    }
+}
+
 /* Bonuses fall to a floor, and players take them there or don't, with room in Beams or without.
-   One in three is the original's (TaskBonusBeam), which calls BonusOut, too. And any points,
-   also those that have no frame. */
+   What they shoot hits something now and then. And any points, also those that have no frame. */
 static void test_a_bonus(void)
 {
-    static const uint32_t routines[] = {0x999A, 0xA800, 0xAE72, 0xB0E0, 0xB10E, 0};
+    static const uint32_t routines[] = {0x999A, 0xA800, 0xA87E, 0xA92A, 0xAE72, 0xB0E0, 0xB10E, 0};
     for (int i = 0; i < 8; i++) {
         uint32_t x[2] = {60, 180}, floor = 0;
         begin();
@@ -1441,7 +1496,9 @@ static void test_a_bonus(void)
             if (turn % 100 == 0) {
                 floor = 4 + rnd(9);
                 for (uint32_t row = 0; row < 14; row++)
-                    set_word(FloorMap + 2 * row, row == floor ? 0xFFFF : rnd(3) ? 0 : rnd(0x10000));
+                    set_word(FloorMap + 2 * row, row == floor      ? 0xFFFF
+                                                 : i < 4 || rnd(3) ? 0
+                                                                   : rnd(0x10000));
             }
             if (!rnd(6)) {
                 x[p] = 20 + rnd(0xD8);
@@ -1449,8 +1506,8 @@ static void test_a_bonus(void)
                 set_byte(p ? Player2 : Player1, rnd(4) ? 0xFF : 0);
             }
             set_a(5, PARENT);
-            if (turn % 20 == 0) {
-                set_a(0, rnd(3) ? 0xA800 : 0xA87E);
+            if (turn % 10 == 0) {
+                set_a(0, ONE_OF(0xA800, 0xA87E, 0xA92A));
                 call(0x5DD2); /* ObjectSpawn */
                 set_a0_long(OBJ_X, (x[p] + rnd(24) - 12) << 16);
                 set_a0_long(OBJ_Y, (16 * floor + 10 - rnd(50)) << 16);
@@ -1462,10 +1519,65 @@ static void test_a_bonus(void)
                 set_d(0, rnd(3) ? ONE_OF(50, 100, 200, 400, 800, 500, 1000) : rnd(0x10000));
                 call(0xB0E0); /* ScorePopup */
             }
-            if (!rnd(20))
-                set_byte(Beams + 0x1A * rnd(2), rnd(3) ? 0 : 0xFF);
-            if (!rnd(60))
+            if (!rnd(5))
+                set_byte(Beams + 0x1A * rnd(2), rnd(8) ? 0 : 0xFF);
+            if (!rnd(30))
+                set_long(Beams + 0x1A * rnd(2) + 10, 0);
+            if (!rnd(i & 1 ? 20 : 200)) /* over early, or it gets to fall */
                 set_word(ONE_OF(ShotEpoch, ObjectEpoch), turn);
+            op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
+            /* TaskBonusBeam writes through A3 */
+            set_a(3, PICTURE + rnd(0x10000)), set_a(4, rnd(0x80000));
+            call(0x5BB4); /* RunTaskListVbl, RunTaskListFrame */
+            call(0x5BBC);
+            store_a(0x18, RESULTS + 16); /* A3 and A4 */
+            checkpoint_here();
+        }
+        compare_each("a bonus", routines);
+    }
+}
+
+/* Lifts go up, and start again once they're out at the top. The ends of the rods are often where
+   one of them is, and shoot it. */
+static void test_a_lift(void)
+{
+    static const uint32_t routines[] = {0x5508, 0x97FC, 0xA636, 0xA6AE, 0xB0E0, 0};
+    for (int i = 0; i < 4; i++) {
+        begin();
+        set_screens();
+        write_frames();
+        wr32(RandomSeed, rnd(0x1000000));
+        begin_tasks();
+        call(0xEF80); /* AudioInit */
+        spawn_recorder(0x5C84, TASKS, RESULTS);
+        for (uint32_t turn = 0; turn < 400; turn++) {
+            uint32_t n = rnd(2), hold = (rnd(2) ? Player1 : Player2) + P_HOLD;
+            set_byte(InGame, turn % 100 < 4 ? 0 : 0xFF);
+            for (uint32_t t = 0; turn % 100 == 0 && t < 2; t++) {
+                set_byte(t ? Player2 : Player1, 0xFF);
+                set_a(0, 0xA6AE);
+                call(0x5DD2); /* ObjectSpawn */
+                set_a0_word(OBJ_X, 16 * rnd(16));
+                op_long(0x23C8, RESULTS + 8 + 4 * t); /* move.l A0,RESULTS+8 */
+            }
+            /* a VBL can come before LiftSpawn has set its record */
+            for (uint32_t t = 0; turn % 100 == 1 && t < 2; t++) {
+                op_long(0x2079, RESULTS + 8 + 4 * t); /* movea.l RESULTS+8,A0 */
+                set_a0_long(0x16C, Lifts + 6 * t);
+            }
+            if (turn % 100 == 98)
+                set_word(ObjectEpoch, turn);
+            if (!rnd(12) && turn % 100 < 98) {
+                op_long(0x2079, RESULTS + 8 + 4 * n); /* movea.l RESULTS+8,A0 */
+                set_a0_word(OBJ_Y, rnd(2) ? rnd(0xF0) : rnd(8) - 16);
+            }
+            set_long(hold, 0);
+            if (!rnd(12)) {                         /* near a lift, or not so near */
+                op_long(0x23F9, Lifts + 6 * n + 2); /* move.l Lifts+2,hold */
+                op((uint16_t)(hold >> 16)), op((uint16_t)hold);
+                op_long(0x0679, rnd(50) - 25), op((uint16_t)hold); /* addi.w #n,hold, and Y */
+                op_long(0x0679, rnd(40) - 20), op((uint16_t)(hold + 2));
+            }
             op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
             set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
             call(0x5BB4); /* RunTaskListVbl, RunTaskListFrame */
@@ -1473,7 +1585,7 @@ static void test_a_bonus(void)
             store_a(0x18, RESULTS + 16); /* A3 and A4 */
             checkpoint_here();
         }
-        compare_each("a bonus", routines);
+        compare_each("a lift", routines);
     }
 }
 
@@ -1641,9 +1753,9 @@ static void test_a_channel(void)
    channel is somebody else's. A sound also lets a VBL in, if nothing else keeps it out. */
 static void test_the_sounds(void)
 {
-    static const uint32_t routines[] = {0x5CA8, 0xEEF4, 0xEF64, 0xEF68, 0xEF78, 0xEFDE,
-                                        0xEFF2, 0xF078, 0xF210, 0xF236, 0xF24C, 0xF278,
-                                        0xF2A4, 0xF2CC, 0xF306, 0xF346, 0xF4A8, 0};
+    static const uint32_t routines[] = {0x5CA8, 0xEEF4, 0xEF64, 0xEF68, 0xEF78, 0xEFDE, 0xEFF2,
+                                        0xF078, 0xF210, 0xF236, 0xF24C, 0xF278, 0xF2A4, 0xF2CC,
+                                        0xF306, 0xF346, 0xF380, 0xF3BC, 0xF4A8, 0};
     LastFrame = 20;
     for (int i = 0; i < 4; i++) {
         begin();
@@ -1653,7 +1765,7 @@ static void test_the_sounds(void)
             set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
             if (!rnd(5)) {
                 set_word(IntsOffNest, rnd(2));
-                set_d(1, rnd(4) ? ONE_OF(0, 1, 3, 4, 5, 6) : rnd(15));
+                set_d(1, rnd(4) ? ONE_OF(0, 1, 2, 3, 4, 5, 6, 11) : rnd(15));
                 call(0xEEF4); /* PlaySfx */
                 interrupts(0x2700);
                 store_a(0x18, RESULTS); /* A3 and A4 */
@@ -2045,18 +2157,20 @@ static void test_the_high_scores(void)
     }
 }
 
-/* Demos and games, with two players. What comes between levels only counts. The enemies are there,
-   but they don't count, so TaskLevelEnd ends each level by itself. */
+/* Demos and games, with two players. After some levels there's a picture of the story, or a boss.
+   The enemies are there, but they don't count, so TaskLevelEnd ends each level by itself. What the
+   original still has of all that only counts. */
 static void test_the_games(void)
 {
-    static const uint32_t routines[] = {0x501A, 0x508A, 0x5166, 0x52CA, 0x52FE, 0x58A8,
-                                        0x686C, 0x6A08, 0x6A24, 0xBD76, 0xCA3E, 0};
-    static const uint32_t counts[] = {0x5132, 0x518A, 0x54A2, 0x57C2};
+    static const uint32_t routines[] = {0x501A, 0x508A, 0x5132, 0x5166, 0x518A, 0x52CA, 0x52E2,
+                                        0x52FE, 0x54A2, 0x57C2, 0x58A8, 0x686C, 0x6A08, 0x6A0E,
+                                        0x6A24, 0xBD76, 0xCA3E, 0xCB56, 0};
+    static const uint32_t counts[] = {0x55EE, 0xE1E8}; /* BossClear, ExtraBonus */
     LoadEndHook = no_wait;
-    for (uint32_t i = 0; i < 5; i++) {
+    for (uint32_t i = 0; i < 8; i++) {
         begin();
         set_screens();
-        for (uint32_t n = 0; n < 4; n++) {
+        for (uint32_t n = 0; n < 2; n++) {
             Code = counts[n];
             op_long(0x52B9, TASK + 0x3000 + 4 * n); /* addq.l #1,TASK++4n */
             op(0x4E75);                             /* rts */
@@ -2082,11 +2196,18 @@ static void test_the_games(void)
                 set_word(PlayerEpoch, (uint32_t)turn);
                 set_long((rnd(2) ? Player1 : Player2) + P_SCORE, rnd(100000));
             }
-            if (!rnd(40))
-                set_word(LevelIndex, rnd(2) ? 0x27 : rnd(2) * rnd(0x27));
+            if (!rnd(20)) /* the level is over, or the boss is beaten */
+                set_byte(LevelOver, 0xFF);
+            if (!rnd(40)) /* often one with something after it */
+                set_word(LevelIndex, rnd(4) ? ONE_OF(1, 9, 13, 19, 29, 39) : rnd(39));
+            if (!rnd(12)) /* the last letter of EXTRA */
+                set_byte((rnd(2) ? Player1 : Player2) + P_EXTRA, rnd(2) ? 0x1F : 0xF);
             some_frames();
         }
-        compare_each("the games", routines);
+        if (i < 3)
+            compare_each("the games", routines);
+        else
+            compare("the games", EVERYTHING);
     }
     LoadEndHook = NULL;
 }
@@ -2373,7 +2494,9 @@ int main(void)
     test_the_player_object();
     test_an_enemy();
     test_EnemyThink();
+    test_the_throws();
     test_a_bonus();
+    test_a_lift();
     test_a_boss();
     test_the_music();
     test_a_voice();

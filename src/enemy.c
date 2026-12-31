@@ -1335,6 +1335,20 @@ static void EnemyWalk(void)
     charge(0x8ECE, 16);
 }
 
+/* $9F5E */
+static void EnemyFaceRandom(void)
+{
+    charge(0x9F5E, 40);
+    clear_flags(1);
+    uint32_t random = RandomNext();
+    charge(0x9F68, 16);
+    if (random & 0x80) {
+        charge(0x9F6C, -4 + 20);
+        set_flags(1);
+    }
+    charge(0x9F72, 16);
+}
+
 /* $8F34 and $8FAE: states 1 and 2, up and down a ladder. It turns to the other side every 4 pixels.
  */
 static void enemy_climb(bool down)
@@ -1498,6 +1512,12 @@ void TaskSmashPieces(void)
 {
     charge(0xA630, 24);
     PlaySfx(5);
+    go_on(0xA636); /* TaskLiftPieces */
+}
+
+/* $A636 */
+void TaskLiftPieces(void)
+{
     charge(0xA636, 32);
     ObjectAnim(0xA64E, 5);
     charge(0xA640, 36);
@@ -1698,6 +1718,139 @@ static void reach_out(uint32_t at, uint32_t entry)
     wr32(child + REACH_ENEMY, object);
     wr32(child + OBJ_WATCH, object + E_STATE);
     wr16(child + OBJ_WATCHED, rd16(object + E_STATE));
+}
+
+#define REACH_TIP 0x170 /* and for its other half, how far the first one is */
+
+/* A tick of what kills a player who touches it. at is right after PlayerTouching. True once it has
+   expired. */
+static bool deadly_step(uint32_t at)
+{
+    uint32_t player = PlayerTouching(12, 12);
+    charge(at, 12);
+    if (player) {
+        charge(at + 0x2, -4 + 16);
+        wr8(player + P_DYING, 0xFF);
+    }
+    charge(at + 0x6, 20);
+    bool expired = ObjectStep();
+    charge(at + 0xA, 12);
+    return expired;
+}
+
+/* $9FB4: what bank 3 throws. It flies up a bit, and then falls out of the level. */
+void TaskThrow(void)
+{
+    uint32_t object = CurrentTask, dx = 0xFFFF0000;
+    charge(0x9FB4, 28);
+    ObjectWatch(ShotEpoch);
+    charge(0x9FBC, 68);
+    set_flags(2);
+    wr16(object + TASK_PRIO, 0xFF);
+    ObjectAnim(0xA042, 3);
+    charge(0x9FD2, 44);
+    if (rd8(object + OBJ_FLAGS) & 1) {
+        charge(0x9FE0, -4 + 8);
+        dx = 0x10000;
+    }
+    clear_flags(1);
+    charge(0x9FE2, 96);
+    wr32(object + OBJ_X, rd32(object + OBJ_X) + (dx << 4));
+    wr16(object + OBJ_Y, (uint16_t)(obj_y() - 8));
+    int32_t dy = -0x18000;
+    bool expired;
+    do {
+        charge(0x9FF8, 72);
+        dy += 0x1000;
+        if (dy >= 0x18000) {
+            charge(0xA00C, 20);
+            dy = 0x18000;
+            dx = 0;
+        }
+        charge(0xA014, 104);
+        wr32(object + OBJ_X, rd32(object + OBJ_X) + dx);
+        wr32(object + OBJ_Y, rd32(object + OBJ_Y) + (uint32_t)dy);
+        wr32(object + OBJ_DX, dx);
+        wr32(object + OBJ_DY, (uint32_t)dy);
+        expired = deadly_step(0xA02A);
+        if (expired)
+            break;
+        charge(0xA036, -4 + 28);
+    } while ((uint16_t)obj_y() < 0xE0);
+    charge(0xA03E, expired ? 12 : -4 + 12);
+    ObjectExit();
+}
+
+/* $A204: what bank 7 reaches out with, up to 64 pixels, and back. It has another half between it
+   and the enemy. */
+void TaskReach7(void)
+{
+    uint32_t object = CurrentTask, enemy = rd32(object + REACH_ENEMY);
+    bool expired;
+    charge(0xA204, 28);
+    uint32_t child = ObjectSpawnChild(0xA27C); /* TaskReachMiddle */
+    charge(0xA20C, 12);
+    charge(0xA20E, -4 + 64);
+    wr8(child + OBJ_FLAGS, rd8(object + OBJ_FLAGS));
+    wr32(child + REACH_ENEMY, enemy);
+    wr32(child + REACH_TIP, object);
+    charge(0xA21E, 20);
+    ObjectAnimStop();
+    charge(0xA222, 32);
+    wr8(object + OBJ_FRAME + 1, 0x13);
+    wr16(object + E_TIMER, 52);
+    do {
+        uint16_t left = rd16(object + E_TIMER);
+        int16_t far = (int16_t)(52 - left);
+        charge(0xA22E, 36);
+        if ((uint16_t)far >= left) {
+            charge(0xA23A, -4 + 4);
+            far = (int16_t)left;
+        }
+        charge(0xA23C, 36);
+        far = (int16_t)(far * 4 + 8);
+        if (far > 64) {
+            charge(0xA246, -4 + 4);
+            far = 64;
+        }
+        charge(0xA248, 28);
+        if (!(rd8(object + OBJ_FLAGS) & 1)) {
+            charge(0xA250, -4 + 4);
+            far = (int16_t)-far;
+        }
+        charge(0xA252, 68);
+        wr16(object + OBJ_X, (uint16_t)(rd16(enemy + OBJ_X) + far));
+        expired = deadly_step(0xA266);
+        if (expired)
+            break;
+        charge(0xA272, -4 + 28);
+    } while (!time_up());
+    charge(0xA278, expired ? 12 : -4 + 12);
+    ObjectExit();
+}
+
+/* $A27C: halfway between the enemy and what it reaches out with */
+void TaskReachMiddle(void)
+{
+    uint32_t object = CurrentTask;
+    bool expired;
+    charge(0xA27C, 20);
+    ObjectAnimStop();
+    charge(0xA280, 32);
+    wr8(object + OBJ_FRAME + 1, 0x14);
+    wr16(object + E_TIMER, 52);
+    do {
+        uint32_t enemy = rd32(object + REACH_ENEMY), tip = rd32(object + REACH_TIP);
+        charge(0xA28C, 96);
+        wr16(object + OBJ_X, (uint16_t)((int16_t)(rd16(enemy + OBJ_X) + rd16(tip + OBJ_X)) >> 1));
+        expired = ObjectStep();
+        charge(0xA2A6, 12);
+        if (expired)
+            break;
+        charge(0xA2A8, -4 + 28);
+    } while (!time_up());
+    charge(0xA2AE, expired ? 12 : -4 + 12);
+    ObjectExit();
 }
 
 /* $92E0: bank 8 dives. First it only flaps, and near the end it's pulled back. */
@@ -2078,16 +2231,16 @@ void TaskEnemy(void)
     charge(0x8D2A, 44);
     wr8(object + E_KIND, kind);
     if (kind == 0x16)
-        EnemyBoss(0x859A);
+        go_on(0x859A);
     charge(0x8D3A, 20);
     if (kind == 0x17)
-        EnemyBoss(0x8122);
+        go_on(0x8122);
     charge(0x8D42, 20);
     if (kind == 0x18)
-        EnemyBoss(0x7B02);
+        go_on(0x7B02);
     charge(0x8D4A, 20);
     if (kind == 0x19)
-        EnemyBoss(0x6B5C);
+        go_on(0x6B5C);
     charge(0x8D52, 28);
     ObjectWatch(EnemyEpoch);
     do {

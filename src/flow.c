@@ -1041,6 +1041,18 @@ void LevelBanksRef(uint32_t record)
     BankRef(rd8(record + 0x11));
 }
 
+/* $52E2 */
+void LevelBanksUnref(void)
+{
+    if (ORIGINAL(0x52E2))
+        return;
+    uint32_t record = rd32(LevelRecord);
+    charge(0x52E2, 76);
+    BankUnref(rd8(record + 0x10));
+    charge(0x52F8, 20);
+    BankUnref(rd8(record + 0x11));
+}
+
 static void epoch_ends(uint32_t at, uint32_t epoch)
 {
     charge(at, 16);
@@ -1052,6 +1064,27 @@ static void LevelSong(void)
 {
     charge(0x5488, 200);
     wr16(SongLevel, rd16(0x549A + 2u * (rd16(LevelIndex) / 10)));
+}
+
+/* A row of calls, from at */
+static void call_each(uint32_t at, void (*const *routines)(void), uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++) {
+        charge(at + 4 * i, 20);
+        routines[i]();
+    }
+}
+static void level_load(uint32_t at)
+{
+    static void (*const load[])(void) = {BankFreeUnused, MapPackFreeStale, BankLoadPending,
+                                         MapPackLoadPending, DiskMotorOff};
+    call_each(at, load, 5);
+}
+static void level_set_up(uint32_t at)
+{
+    static void (*const set_up[])(void) = {MapDraw,        LevelFloors, LevelFlowers, LevelLadders,
+                                           LevelCellPairs, LevelLifts,  LevelBobbers, EnemiesSpawn};
+    call_each(at, set_up, 8);
 }
 
 /* $52FE: a level, from its load until it's over or nobody plays any more. What tasks of the VBL
@@ -1084,16 +1117,7 @@ void LevelPlay(void)
         charge(0x5320 + 6 * i, 24);
         BankRef(banks[i]);
     }
-    charge(0x533E, 20);
-    BankFreeUnused();
-    charge(0x5342, 20);
-    MapPackFreeStale();
-    charge(0x5346, 20);
-    BankLoadPending();
-    charge(0x534A, 20);
-    MapPackLoadPending();
-    charge(0x534E, 20);
-    DiskMotorOff();
+    level_load(0x533E);
     charge(0x5354, 24);
     BankMirror(0x14);
     charge(0x535A, 24);
@@ -1110,22 +1134,7 @@ void LevelPlay(void)
     wr8(LevelOver, 0);
     charge(0x5386, 16);
     wr8(GameQuit, 0);
-    charge(0x538A, 20);
-    MapDraw();
-    charge(0x538E, 20);
-    LevelFloors();
-    charge(0x5392, 20);
-    LevelFlowers();
-    charge(0x5396, 20);
-    LevelLadders();
-    charge(0x539A, 20);
-    LevelCellPairs();
-    charge(0x539E, 20);
-    LevelLifts();
-    charge(0x53A2, 20);
-    LevelBobbers();
-    charge(0x53A6, 20);
-    EnemiesSpawn();
+    level_set_up(0x538A);
     charge(0x53AA, 16);
     wr16(HurryOn, 0); /* and HurryPaused */
     charge(0x53AE, 64);
@@ -1209,6 +1218,226 @@ void LevelPlay(void)
     charge(0x5482, 16);
     wr8(ScreenCleared, 0);
     charge(0x5486, 16);
+}
+
+/* $54BC */
+static void PlayerExtraCheck(uint32_t player)
+{
+    cpu_set_a4(player);
+    charge(0x54BC, 20);
+    if (rd8(player)) {
+        charge(0x54C0, -4 + 28);
+        if (rd8(player + P_EXTRA) == 0x1F) {
+            charge(0x54C8, -4 + 16);
+            wr16(SongRequest, 9);
+            charge(0x54CE, 20);
+            ExtraBonus(player);
+        }
+    }
+    charge(0x54D4, 16);
+}
+
+/* $54A2: whoever has all of EXTRA gets a life. */
+void ExtraCheck(void)
+{
+    if (ORIGINAL(0x54A2))
+        return;
+    charge(0x54A2, 24);
+    if (!rd8(DemoMode)) {
+        charge(0x54A8, -4 + 20);
+        bool active = AnyPlayerActive();
+        charge(0x54AC, 12);
+        if (active) {
+            charge(0x54AE, -4 + 28);
+            PlayerExtraCheck(Player1);
+            charge(0x54B4, 28);
+            PlayerExtraCheck(Player2);
+        }
+    }
+    charge(0x54BA, 16);
+}
+
+/* $5132: the story goes on before three of the levels, and at its end. */
+void LevelPictures(void)
+{
+    static const uint8_t levels[] = {2, 14, LEVELS};
+    if (ORIGINAL(0x5132))
+        return;
+    charge(0x5132, 24);
+    if (!rd8(DemoMode)) {
+        charge(0x5138, -4 + 20);
+        bool active = AnyPlayerActive();
+        charge(0x513A, 12);
+        if (active) {
+            uint32_t next = rd16(LevelIndex) + 1u, i = 0;
+            charge(0x513C, -4 + 40);
+            for (; i < 3 && next != levels[i]; i++)
+                charge(0x514A + 8 * i, -4 + (i < 2 ? 24 : 12));
+            if (i < 3) {
+                charge(0x515C, 16);
+                wr16(SongRequest, 7);
+                charge(0x5162, 20);
+                PictureScreen((uint16_t)(i + 2));
+            }
+        }
+    }
+    charge(0x5164, 16);
+}
+
+/* $51AC: much like LevelPlay, with a map pack of its own, and without flowers */
+static void BossStage(void)
+{
+    uint16_t first;
+    charge(0x51AC, 20);
+    FadeOut();
+    charge(0x51B0, 20);
+    ScreenClear();
+    charge(0x51B4, 20);
+    LoadingScreen();
+    charge(0x51B8, 20);
+    uint32_t record = BossRecordSet();
+    charge(0x51BC, 20);
+    LevelBanksRef(record);
+    charge(0x51C0, 32);
+    uint16_t pack = ExtraStageMapPack(rd16(LevelIndex), &first);
+    charge(0x51C8, 32);
+    wr16(MapFirstLevel, first);
+    MapPackRequest(pack);
+    level_load(0x51D0);
+    charge(0x51E6, 48);
+    wr32(LevelMap, rd32(MapMaps));
+    BossScreenAlloc();
+    charge(0x51F0, 36);
+    wr16(LevelCount, (uint16_t)(rd16(LevelCount) + 1));
+    WaitFrame();
+    charge(0x51F8, 20);
+    WaitFrame();
+    charge(0x51FC, 20);
+    FadeOut();
+    charge(0x5200, 16);
+    wr8(LevelOver, 0);
+    charge(0x5204, 16);
+    wr8(GameQuit, 0);
+    level_set_up(0x5208);
+    charge(0x5228, 16);
+    wr16(HurryOn, 0); /* and HurryPaused */
+    charge(0x522C, 16);
+    wr8(RenderInGame, 0);
+    charge(0x5230, 56);
+    wr8(0x13678, 0);                /* meaning unknown */
+    SpawnTaskVbl(0, 0x116, 0xA552); /* TaskLevelEnd */
+    charge(0x5242, 36);
+    PaletteSet(rd32(MapPalette));
+    charge(0x524A, 20);
+    HudPanelDraw();
+    charge(0x5250, 20);
+    QueueClearBoth();
+    charge(0x5254, 20);
+    FadeIn();
+    charge(0x5258, 32);
+    wr8(0x1367C, 0x77); /* bits that TaskBoss16 takes, and gives back */
+    wr16(0x133C4, 0);   /* how many TaskBossMinions there are */
+    charge(0x5262, 16);
+    wr8(InGame, 0xFF);
+    charge(0x5266, 16);
+    wr8(BossStageOn, 0xFF);
+    charge(0x526A, 16);
+    wr16(SongRequest, 8);
+    int before = 0;
+    for (;;) {
+        charge(0x5270, 20);
+        Yield();
+        charge(0x5274, 20);
+        bool active = AnyPlayerActive();
+        charge(0x5278, 12);
+        if (!active)
+            break;
+        charge(0x527A, -4 + 12);
+        bool over = rd8(LevelOver);
+        charge(0x527E, 12);
+        if (over) {
+            before = -4;
+            break;
+        }
+    }
+    charge(0x5280, before + 24);
+    WaitTicks(30);
+    charge(0x5286, 16);
+    wr8(InGame, 0);
+    charge(0x528A, 16);
+    wr8(BossStageOn, 0);
+    epoch_ends(0x528E, ObjectEpoch);
+    epoch_ends(0x5292, ShotEpoch);
+    epoch_ends(0x5296, EnemyEpoch);
+    charge(0x529A, 16);
+    wr8(RenderInGame, 0);
+    charge(0x529E, 20);
+    BlitQueueWait();
+    epoch_ends(0x52A2, PlayerEpoch);
+    charge(0x52A6, 32);
+    MapPackUnref();
+    charge(0x52AE, 20);
+    LevelBanksUnref();
+    charge(0x52B2, 20);
+    FadeOut();
+    charge(0x52B6, 20);
+    ScreenClear();
+    charge(0x52BA, 24);
+    if (rd8(LevelOver)) {
+        charge(0x52C0, -4 + 20);
+        BossClear();
+    }
+    charge(0x52C4, 20);
+    BossScreenFree();
+}
+
+/* $518A: every tenth level has a boss after it. */
+void LevelAfter(void)
+{
+    if (ORIGINAL(0x518A))
+        return;
+    charge(0x518A, 24);
+    if (!rd8(DemoMode)) {
+        charge(0x5192, 20);
+        bool active = AnyPlayerActive();
+        charge(0x5194, 12);
+        if (active) {
+            charge(0x5198, 184);
+            if ((rd16(LevelIndex) + 1) % 10 == 0)
+                BossStage();
+        }
+    }
+    charge(0x52C8, 16);
+}
+
+/* $57C2: and to try again, if the game isn't won */
+void GameOverScreen(void)
+{
+    if (ORIGINAL(0x57C2))
+        return;
+    charge(0x57C2, 24);
+    if (!rd8(DemoMode)) {
+        charge(0x57C8, -4 + 20);
+        TextToLists();
+        charge(0x57CE, 28);
+        PaletteSet(0x5858);
+        charge(0x57D6, 20);
+        ScreenFill();
+        charge(0x57DA, 68);
+        wr16(PrintDelay, 6);
+        wr32(PrintColours, 0x5818);
+        PrintString(0x5878);
+        charge(0x57F2, 24);
+        if (!rd8(GameWon)) {
+            charge(0x57F8, -4 + 68);
+            wr16(PrintDelay, 2);
+            wr32(PrintColours, 0x5838);
+            PrintString(0x588B);
+        }
+        charge(0x5810, 24);
+        WaitTicks(50);
+    }
+    charge(0x5816, 16);
 }
 
 /* $508A: from the first level on, or a demo's one, until nobody plays any more. What tasks of the

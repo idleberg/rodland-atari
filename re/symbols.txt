@@ -76,6 +76,7 @@
 000052FE LevelPlay code
 00005488 LevelSong code
 000054A2 ExtraCheck code
+000054BC PlayerExtraCheck code
 000054D8 WaitTicksAbortable code
 00005508 RandomNext code
 0000551E TaskRender code
@@ -213,6 +214,10 @@
 0000999A PlayerNear code
 000099D6 TaskCaughtGlow code
 00009A1A EnemyWaitTick code
+00009B3C SeenBy code
+00009B4A SeenAbove code
+00009B70 SeenAheadBelow code
+00009BA2 SeenLevel code
 00009BFE EnemyChargeTick code
 00009CA2 EnemyTurn code
 00009D0C EnemyChooseDir code
@@ -224,6 +229,9 @@
 00009F5E EnemyFaceRandom code
 00009F74 EnemyTargetY code
 00009F9A EnemyClampX code
+00009FB4 TaskThrow code
+0000A204 TaskReach7 code
+0000A27C TaskReachMiddle code
 0000A2B2 TaskFireworks code
 0000A2EC TaskBurst code
 0000A310 TaskSpark code
@@ -235,11 +243,14 @@
 0000A59E TaskCarried code
 0000A60C TaskRodTip code
 0000A630 TaskSmashPieces code
+0000A636 TaskLiftPieces code
 0000A652 ObjectOnLift code
 0000A6AE TaskLift code
+0000A736 LiftShot code
 0000A75C TaskBobber code
 0000A800 TaskBonusBlast code
 0000A86A BlastStep code
+0000A87E TaskBonusBeam code
 0000A92A TaskBonusBall code
 0000AA22 TaskBonus6 code
 0000AB48 TaskBonus4 code
@@ -352,6 +363,7 @@
 0000CAE4 TileBlit code
 0000CB30 LevelSlideIn code
 0000CB56 TaskScrollIn code
+0000CB7E ScrollRun code
 0000CBA2 ScrollDownFrom code
 0000CBD4 PlayAreaRestore code
 0000CBEC QueueClearBoth code
@@ -435,6 +447,8 @@
 0000F31A SfxSmashRun code
 0000F346 TaskSfxLastSmash code
 0000F356 SfxLastSmashRun code
+0000F380 TaskSfxBonusTaken code
+0000F390 SfxTakenRun code
 0000F3BC TaskSfxLiftShot code
 0000F41E TaskSfx9 code
 0000F44C TaskSfxB code
@@ -567,6 +581,7 @@
 0001370E GameQuit data
 0001370F PrintFireCuts data
 00013710 JoinBlocked data
+00013711 SlideDone data
 00013712 ScreenCleared data
 00013714 RandomSeed data
 00013718 LevelIndex data
