@@ -72,6 +72,8 @@ static void picture_blit(uint32_t *r)
     PictureBlit((uint16_t)r[D0], (uint16_t)r[D1], (uint16_t)r[D2], (uint16_t)r[A2], r[A3],
                 r[A0] != 0);
 }
+static void lines_copy(uint32_t *r) { LinesCopy(r[A3], r[A4], (uint16_t)r[D7]); }
+static void scroll_down_from(uint32_t *r) { ScrollDownFrom((uint16_t)r[D0], r[A0]); }
 static void palette_splits_set(uint32_t *r) { PaletteSplitsSet(r[A0]); }
 static void task_list_sort(uint32_t *r) { TaskListSort(r[A0]); }
 static void channel_stop(uint32_t *r) { ChannelStop(r[A1]); }
@@ -87,12 +89,18 @@ static void big_glyph(uint32_t *r) { BigGlyph((uint8_t)r[D0], (uint16_t)r[D2], (
 static void hud_glyph(uint32_t *r) { HudGlyph((uint8_t)r[D0], (uint16_t)r[D2], (uint16_t)r[D3]); }
 static void print_string(uint32_t *r) { PrintString(r[A0]); }
 static void print_char(uint32_t *r) { PrintChar((uint8_t)r[D0]); }
+static void number_format(uint32_t *r) { r[A0] = NumberFormat(r[D0], (uint16_t)r[D1], r[A0]); }
+static void print_number(uint32_t *r) { PrintNumber(r[D0], (uint16_t)r[D1]); }
 static void voice_note_on(uint32_t *r) { VoiceNoteOn(r[A0]); }
 static void voice_update(uint32_t *r) { VoiceUpdate(r[A0]); }
 static void music_cmd_end(uint32_t *r) { MusicCmdEnd(r[A0]); }
 static void picture_load(uint32_t *r) { PictureLoad((uint16_t)r[D0]); }
 static void picture_screen(uint32_t *r) { PictureScreen((uint16_t)r[D0]); }
 static void player_read_input(uint32_t *r) { r[D0] = PlayerReadInput(r[A4]); }
+static void sprite_draw(uint32_t *r)
+{
+    SpriteDraw(r[A0], (int16_t)r[D0], (int16_t)r[D1], (int16_t)r[D3], r[A1]);
+}
 static void sprite_draw_32(uint32_t *r)
 {
     SpriteDraw32((int16_t)r[D0], (int16_t)r[D4], (uint16_t)r[D7], r[A1], r[A2], r[A3], r[A4]);
@@ -124,6 +132,27 @@ static void answer(uint32_t *r, bool yes) { r[SR] = (r[SR] & ~Z) | (yes ? 0 : Z)
 static void any_player_active(uint32_t *r) { answer(r, AnyPlayerActive()); }
 static void attract_abort_check(uint32_t *r) { answer(r, AttractAbortCheck()); }
 static void fire_edge(uint32_t *r) { answer(r, FireEdge()); }
+static void level_banks_ref(uint32_t *r) { LevelBanksRef(r[A0]); }
+static void map_pack_request(uint32_t *r) { MapPackRequest((uint16_t)r[D0]); }
+static void object_watch(uint32_t *r) { ObjectWatch(r[A0]); }
+static void object_expired(uint32_t *r) { answer(r, ObjectExpired()); }
+static void object_spawned(uint32_t *r, uint32_t object)
+{
+    r[A0] = object;
+    r[SR] &= ~Z;
+}
+static void object_alloc(uint32_t *r) { object_spawned(r, ObjectAlloc((int16_t)r[D0], r[A0])); }
+static void object_alloc_retry(uint32_t *r)
+{
+    object_spawned(r, ObjectAllocRetry((int16_t)r[D0], r[A0]));
+}
+static void object_spawn(uint32_t *r) { object_spawned(r, ObjectSpawn(r[A0])); }
+static void object_spawn_prio(uint32_t *r)
+{
+    object_spawned(r, ObjectSpawnPrio((int16_t)r[D0], r[A0]));
+}
+static void object_step(uint32_t *r) { answer(r, ObjectStep()); }
+static void object_anim(uint32_t *r) { ObjectAnim(r[A0], (uint16_t)r[D0]); }
 static void wait_ticks_abortable(uint32_t *r) { WaitTicksAbortable((int16_t)r[D0]); }
 
 const trap Traps[] = {
@@ -136,6 +165,10 @@ const trap Traps[] = {
     {0x511A, 0x5122, TRAP_ROUTINE, NULL, attract_abort_check},
     {0x5122, 0x5132, TRAP_ROUTINE, NULL, any_player_active},
     {0x5166, 0x518A, TRAP_ROUTINE, NULL, picture_screen},
+    {0x52CA, 0x52E2, TRAP_ROUTINE, NULL, level_banks_ref},
+    {0x6772, 0x6786, TRAP_PART, NULL, NULL},
+    {0x69D8, 0x6A08, TRAP_PART, NULL, NULL},
+    {0x52FE, 0x5488, TRAP_ROUTINE, LevelPlay, NULL},
     {0x54D6, 0x54D8, TRAP_PART, NULL, NULL},
     {0x54D8, 0x5508, TRAP_ROUTINE, NULL, wait_ticks_abortable},
     {0x551E, 0x5556, TRAP_TASK, TaskRender, NULL},
@@ -150,6 +183,8 @@ const trap Traps[] = {
     {0x5B24, 0x5B5A, TRAP_ROUTINE, NULL, mem_largest},
     {0x5B5A, 0x5B70, TRAP_ROUTINE, NULL, mem_add_region},
     {0x5B70, 0x5B7C, TRAP_ROUTINE, FreeListsInit, NULL},
+    {0x5B7C, 0x5B88, TRAP_ROUTINE, NULL, object_expired},
+    {0x5BA2, 0x5BAC, TRAP_ROUTINE, NULL, object_watch},
     {0x5BAC, 0x5BB4, TRAP_EXACT, RunTaskListMain, NULL},
     {0x5BB4, 0x5BBC, TRAP_EXACT, RunTaskListVbl, NULL},
     {0x5BBC, 0x5BC4, TRAP_EXACT, RunTaskListFrame, NULL},
@@ -164,8 +199,17 @@ const trap Traps[] = {
     {0x5C84, 0x5C8A, TRAP_ROUTINE, NULL, spawn_task_vbl},
     {0x5CA8, 0x5D18, TRAP_ROUTINE, NULL, spawn_task_frame},
     {0x5D18, 0x5D5C, TRAP_ROUTINE, NULL, task_list_sort},
+    {0x5DD2, 0x5DE2, TRAP_ROUTINE, NULL, object_spawn},
+    {0x5DE2, 0x5E1E, TRAP_ROUTINE, NULL, object_spawn_prio},
+    {0x5E34, 0x5E4C, TRAP_ROUTINE, NULL, object_alloc_retry},
+    {0x5E4C, 0x5ECA, TRAP_ROUTINE, NULL, object_alloc},
+    {0x5F0A, 0x5F10, TRAP_PART, NULL, NULL},
+    {0x5F10, 0x606A, TRAP_ROUTINE, NULL, object_step},
+    {0x606A, 0x607E, TRAP_ROUTINE, NULL, object_anim},
+    {0x58A8, 0x58E8, TRAP_ROUTINE, LoadingScreen, NULL},
     {0x5914, 0x598C, TRAP_TASK, TaskLoading, NULL},
     {0x6906, 0x693E, TRAP_ROUTINE, TileMasksBuild, NULL},
+    {0x6A08, 0x6A0E, TRAP_ROUTINE, NULL, map_pack_request},
     {0x6A14, 0x6A24, TRAP_ROUTINE, MapPackFreeStale, NULL},
     {0xA50C, 0xA552, TRAP_TASK, TaskHurry, NULL},
     {0xB978, 0xBCAE, TRAP_TASK, TaskHud, NULL},
@@ -192,6 +236,7 @@ const trap Traps[] = {
     {0xC648, 0xC676, TRAP_ROUTINE, CopperInit, NULL},
     {0xC676, 0xC6A2, TRAP_ROUTINE, NULL, screen_init},
     {0xC6CA, 0xC6FC, TRAP_ROUTINE, NULL, palette_set},
+    {0xC6FC, 0xC704, TRAP_ROUTINE, ScreenFill, NULL},
     {0xC704, 0xC736, TRAP_ROUTINE, ScreenClear, NULL},
     {0xC736, 0xC744, TRAP_ROUTINE, FlashSpawn, NULL},
     {0xC760, 0xC77A, TRAP_ROUTINE, FadeOut, NULL},
@@ -204,9 +249,11 @@ const trap Traps[] = {
     {0xC820, 0xC8C2, TRAP_INTERRUPT, VblHandler, NULL},
     {0xC8C2, 0xC8D4, TRAP_ROUTINE, InstallVblHandler, NULL},
     {0xC8D4, 0xC940, TRAP_ROUTINE, VblKeyCommands, NULL},
+    {0xCBA2, 0xCBD4, TRAP_ROUTINE, NULL, scroll_down_from},
     {0xCBFC, 0xCC90, TRAP_ROUTINE, NULL, frame_interleave},
-    {0xCD06, 0xCD08, TRAP_PART, NULL, NULL},
+    {0xCC90, 0xCD08, TRAP_ROUTINE, NULL, sprite_draw},
     {0xD08C, 0xD4A6, TRAP_ROUTINE, NULL, sprite_draw_32},
+    {0xD6D6, 0xD710, TRAP_ROUTINE, NULL, lines_copy},
     {0xD710, 0xD752, TRAP_PART, NULL, NULL},
     {0xD752, 0xD780, TRAP_ROUTINE, NULL, block_copy},
     {0xD780, 0xD7A8, TRAP_ROUTINE, NULL, blit_queue_run},
@@ -216,10 +263,21 @@ const trap Traps[] = {
     {0xD8EC, 0xD972, TRAP_ROUTINE, NULL, hud_glyph},
     {0xD972, 0xD986, TRAP_ROUTINE, TextToLists, NULL},
     {0xD986, 0xD998, TRAP_ROUTINE, TextToScreen, NULL},
+    {0xD998, 0xD9F0, TRAP_ROUTINE, NULL, number_format},
+    {0xD9F0, 0xD9FC, TRAP_ROUTINE, NULL, print_number},
     {0xD9FC, 0xDA1E, TRAP_ROUTINE, NULL, print_string},
+    {0xDA1E, 0xDA20, TRAP_ROUTINE, PrintSpace, NULL},
     {0xDA20, 0xDA68, TRAP_ROUTINE, NULL, print_char}, /* with ToUpper */
     {0xDB9C, 0xDBEE, TRAP_PART, NULL, NULL},
     {0xDA6C, 0xDAD8, TRAP_ROUTINE, HiScoreInit, NULL},
+    {0xDAD8, 0xDB2A, TRAP_ROUTINE, HiScoreShow, NULL},
+    {0xDD9A, 0xDDE6, TRAP_PART, NULL, NULL},
+    {0xDE04, 0xDE60, TRAP_PART, NULL, NULL},
+    {0xDD1C, 0xDD46, TRAP_ROUTINE, HiScoreTable, NULL},
+    {0xDD46, 0xDD9A, TRAP_TASK, TaskHiScoreReveal, NULL},
+    {0xE032, 0xE060, TRAP_TASK, TaskWalker2, NULL},
+    {0xE060, 0xE08A, TRAP_TASK, TaskWalker0, NULL},
+    {0xE08A, 0xE146, TRAP_TASK, TaskWalker1, NULL},
     {0xE522, 0xE554, TRAP_ROUTINE, TitlePictureLoad, NULL},
     {0xE554, 0xE560, TRAP_ROUTINE, TitlePictureFree, NULL},
     {0xE69E, 0xE6AE, TRAP_PART, NULL, NULL},
@@ -299,6 +357,7 @@ uint32_t MusicCmdLoopEnd(uint32_t voice, uint32_t at)
 }
 
 void FlowersAnimate(void) { call_original(0xCA04); }
+void PlayAreaRestore(void) { call_original(0xCBD4); }
 
 void MirrorPlaneWide(uint32_t frame, uint32_t from, uint32_t to)
 {
@@ -311,8 +370,21 @@ void MirrorPlaneWide(uint32_t frame, uint32_t from, uint32_t to)
 void BankFreeAll(void) { call_original(0xBF50); }
 void MapPackFree(void) { call_original(0x6A36); }
 void HiScoreSave(void) { call_original(0xDB2A); }
-void HiScoreShow(void) { call_original(0xDAD8); }
-void LevelPlay(void) { call_original(0x52FE); }
+void LevelFloors(void) { call_original(0x6A58); }
+void LevelFlowers(void) { call_original(0x6A74); }
+void LevelLadders(void) { call_original(0x6AE6); }
+void LevelCellPairs(void) { call_original(0x67BE); }
+void LevelLifts(void) { call_original(0x6786); }
+void LevelBobbers(void) { call_original(0x6832); }
+void EnemiesSpawn(void) { call_original(0x686C); }
+void MapPackLoadPending(void) { call_original(0x6A24); }
+void MapPackUnref(void) { call_original(0x6A0E); }
+void LevelBanksUnref(void) { call_original(0x52E2); }
+void MapDraw(void) { call_original(0xC996); }
+void LevelSlideIn(void) { call_original(0xCB30); }
+void LevelSong(void) { call_original(0x5488); }
+void HudPanelDraw(void) { call_original(0xD842); }
+void QueueClearBoth(void) { call_original(0xCBEC); }
 void ExtraCheck(void) { call_original(0x54A2); }
 void LevelPictures(void) { call_original(0x5132); }
 void LevelAfter(void) { call_original(0x518A); }
@@ -344,36 +416,26 @@ void TextPrint(uint32_t text)
     call_original(0xD7F0);
 }
 
-uint32_t ObjectSpawn(uint32_t entry)
-{
-    set(A0, entry);
-    call_original(0x5DD2);
-    return cpu_reg(A0);
-}
+void ObjectExpire(void) { call_original(0x5B88); }
+void ObjectStepUntil(void) { call_original(0x5F04); }
 
-void ObjectWatch(uint32_t word)
+static void sprite(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
+                   uint32_t data, uint32_t at)
 {
-    set(A0, word);
-    call_original(0x5BA2);
+    set(D0, (uint16_t)x), set(D4, (uint16_t)spare), set(D7, rows);
+    set(A1, list), set(A2, mask), set(A3, data), set(A4, at);
 }
-
-bool ObjectExpired(void)
+void SpriteDraw16(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
+                  uint32_t data, uint32_t at)
 {
-    call_original(0x5B7C);
-    return (uint16_t)cpu_reg(D0) != 0;
+    sprite(x, spare, rows, list, mask, data, at);
+    call_original(0xD4A6);
 }
-
-void ObjectAnim(uint32_t anim, uint16_t ticks)
+void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uint32_t list,
+                    uint32_t mask, uint32_t data, uint32_t at)
 {
-    set(A0, anim);
-    set(D0, ticks);
-    call_original(0x606A);
+    sprite(x, spare, rows, list, mask, data, at);
+    set(D3, words);
+    call_original(0xCE98);
 }
-
-bool ObjectStep(void)
-{
-    call_original(0x5F10);
-    return (uint16_t)cpu_reg(D0) != 0;
-}
-
 void ObjectExit(void) { call_original(0x5ECA); }

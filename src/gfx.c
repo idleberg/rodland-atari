@@ -1,8 +1,11 @@
 /* Drawing. The Amiga version leaves the sprites to its blitter, so this is from the original and
    not from the Amiga port. */
+#include <string.h>
+
 #include "game.h"
 
-#define SCREEN_BYTES 160 /* a line. 16 pixels are 8 bytes, a word for each plane */
+#define SCREEN_BYTES 160     /* a line. 16 pixels are 8 bytes, a word for each plane */
+#define LINE_OFFSETS 0xCD08u /* how many bytes a line is from the first, as a word for each */
 
 /* A sprite of two words' width falls on three on the screen. This is what of them is drawn, for
    each place of the sprite, and where the original does it. */
@@ -37,6 +40,9 @@ void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
                        not_first = {0xD35A, 0xD382, 0xD418, 156, 1, 2},
                        only_last = {0xD422, 0xD44C, 0xD49E, 164, 2, 2};
     const strip *s;
+    if (ORIGINAL(0xD08C, D0, (uint16_t)x, D4, (uint16_t)spare, D7, rows, A1, list, A2, mask, A3,
+                 data, A4, at))
+        return;
     int16_t left = (int16_t)rd16(SpriteLeft);
     charge(0xD08C, 36);
     if (x < (int16_t)(left - 32) || at_right(0xD09A, x, 0)) {
@@ -109,13 +115,61 @@ void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
     cpu_set_a3(data), cpu_set_a4(at);
 }
 
-/* --- The screens --- */
+/* $CC90 */
+void SpriteDraw(uint32_t frame, int16_t x, int16_t y, int16_t bottom, uint32_t list)
+{
+    if (ORIGINAL(0xCC90, A0, frame, D0, (uint16_t)x, D1, (uint16_t)y, D2, 0, D3, (uint16_t)bottom,
+                 D4, 0, A1, list))
+        return;
+    charge(0xCC90, 60);
+    x = (int16_t)(x - rd16(frame + F_X));
+    y = (int16_t)(y - rd16(frame + F_Y) - 16);
+    wr16(SpriteLeft, 0); /* the original has a left and a top, but they're always 0 */
+    int16_t above = (int16_t)-y;
+    if (above < 0) {
+        charge(0xCCA4, -4 + 4);
+        above = 0;
+    }
+    charge(0xCCA6, 32);
+    int16_t rows = (int16_t)(bottom - y), height = (int16_t)rd16(frame + F_HEIGHT);
+    if (rows > height) {
+        charge(0xCCB0, -4 + 4);
+        rows = height;
+    }
+    charge(0xCCB2, 20);
+    if (rows <= above) {
+        charge(0xCD06, 16);
+        return;
+    }
+    charge(0xCCBA, 68);
+    uint32_t mask = rd32(frame + F_MASK), data = frame + F_DATA;
+    uint16_t words = rd16(frame + F_WORDS);
+    for (int16_t left = above;; left--) {
+        charge(0xCCD6, 12);
+        if (!left)
+            break;
+        charge(0xCCD2, 16);
+        mask += 2u * words, data += 8u * words;
+    }
+    charge(0xCCDA, 4 + 88);
+    uint32_t at =
+        (uint32_t)((int16_t)rd16(LINE_OFFSETS + 2 * (uint32_t)(y + above)) + (x & ~15) / 2);
+    int16_t spare = (int16_t)rd16(frame + F_SPARE);
+    uint16_t drawn = (uint16_t)(rows - above);
+    if (words == 1) {
+        SpriteDraw16(x, spare, drawn, list, mask, data, at);
+        return;
+    }
+    charge(0xCCF8, 16);
+    if (words == 2) {
+        SpriteDraw32(x, spare, drawn, list, mask, data, at);
+        return;
+    }
+    charge(0xCCFE, 24);
+    SpriteDrawWide(x, words, spare, drawn, list, mask, data, at);
+}
 
-#define SCREEN_AT 0x0 /* a multiple of 256, as the hardware wants it */
-#define SCREEN_QUEUE_END 0x4
-#define SCREEN_BLOCK 0x8
-#define SCREEN_SIZE 0xC
-#define SCREEN_QUEUE 0x10 /* 6 bytes for a blit, and a word of 0 at the end */
+/* --- The screens --- */
 
 /* $D7A8 */
 void QueueInit(uint32_t list)
@@ -284,6 +338,23 @@ void BlitQueueRun(uint32_t source, uint32_t list)
     QueueInit(list);
 }
 
+/* $C70E: v in all of Screen, and then in the pictures that are shown */
+static void screen_fill(uint32_t v)
+{
+    charge(0xC70E, 40);
+    wr8(HudOn, 0);
+    uint32_t at = rd32(Screen + SCREEN_AT);
+    for (int i = 0; i < 2000; i++, at += 16) {
+        charge(0xC71A, 60);
+        for (uint32_t b = 0; b < 16; b += 4)
+            wr32(at + b, v);
+    }
+    charge(0xC726, 4 + 36);
+    BlitQueueAdd(200 << 6 | 20, 0, 0); /* all of it */
+    charge(0xC732, 12);
+    BlitQueueWait();
+}
+
 /* $C704 */
 void ScreenClear(void)
 {
@@ -292,18 +363,19 @@ void ScreenClear(void)
     charge(0xC704, 36);
     wr8(ScreenCleared, 0xFF);
     BlitQueueWait();
-    charge(0xC70C, 44);
-    wr8(HudOn, 0);
-    uint32_t at = rd32(Screen + SCREEN_AT);
-    for (int i = 0; i < 2000; i++, at += 16) {
-        charge(0xC71A, 60);
-        for (uint32_t b = 0; b < 16; b += 4)
-            wr32(at + b, 0);
-    }
-    charge(0xC726, 4 + 36);
-    BlitQueueAdd(200 << 6 | 20, 0, 0); /* all of it */
-    charge(0xC732, 12);
+    charge(0xC70C, 4);
+    screen_fill(0);
+}
+
+/* $C6FC: in the last colour */
+void ScreenFill(void)
+{
+    if (ORIGINAL(0xC6FC))
+        return;
+    charge(0xC6FC, 20);
     BlitQueueWait();
+    charge(0xC700, 16);
+    screen_fill(0xFFFFFFFF);
 }
 
 /* $C5BA: words of each of the four planes, which are plane bytes apart, to so many rows of a
@@ -330,6 +402,47 @@ void PlanesCopy(uint16_t words, uint16_t rows, uint16_t plane, uint16_t skip, ui
     charge(0xC5DE, 16);
     charge(0xC5E2, 60);
     cpu_set_a3(from + 3 * next), cpu_set_a4(screen);
+}
+
+/* $D6D6: the first 256 pixels of each line, which is all but the HUD. The original has some of them
+   in A5 meanwhile, and a VBL is found by that. */
+void LinesCopy(uint32_t from, uint32_t to, uint16_t rows)
+{
+    uint32_t task = CurrentTask;
+    if (ORIGINAL(0xD6D6, A3, from, A4, to, D7, rows))
+        return;
+    charge(0xD6D6, 76);
+    for (int16_t left = (int16_t)rows;; from += SCREEN_BYTES, to += SCREEN_BYTES) {
+        charge(0xD704, 24);
+        if (--left < 0)
+            break;
+        charge(0xD6E2, 108);
+        cpu_set_task(rd32(from + 40));
+        charge(0xD6E6, 212);
+        memmove(ram + to, ram + from, 48);
+        cpu_set_task(rd32(from + 88));
+        charge(0xD6EE, 284);
+        memmove(ram + to + 48, ram + from + 48, 80);
+    }
+    charge(0xD708, -4 + 60);
+    cpu_set_task(task);
+    charge(0xD70E, 16);
+}
+
+/* $CBA2: moves the picture that's shown down by some rows, into the one that's drawn. The rows at
+   from go above it. */
+void ScrollDownFrom(uint16_t rows, uint32_t from)
+{
+    if (ORIGINAL(0xCBA2, D0, rows, A0, from))
+        return;
+    charge(0xCBA2, 56);
+    LinesCopy(from, rd32(rd32(CopperListOther) + SCREEN_AT), rows);
+    charge(0xCBB0, 120);
+    uint32_t shown = rd32(rd32(CopperList) + SCREEN_AT),
+             to = rd32(rd32(CopperListOther) + SCREEN_AT) +
+                  (uint32_t)(int16_t)rd16(LINE_OFFSETS + 2u * rows);
+    cpu_set_a3(shown), cpu_set_a4(to);
+    LinesCopy(shown, to, (uint16_t)(200 - rows));
 }
 
 #define ABOVE 0xA00 /* 16 lines */
@@ -648,7 +761,6 @@ void TextToScreen(void)
 
 #define FONT 0x2804u /* 16 bytes for a letter: its rows, and a mask with each */
 #define FONT_ALT (FONT + 0x3E0)
-#define LINE_OFFSETS 0xCD08u /* how many bytes a line is from the first, as a word for each */
 
 /* $DA56 */
 static uint8_t ToUpper(uint8_t c)
@@ -784,4 +896,85 @@ void PrintString(uint32_t text)
     }
     charge(0xDA18, before + 32);
     wr8(PrintFireCuts, 0);
+}
+
+/* $DA1E */
+void PrintSpace(void)
+{
+    if (ORIGINAL(0xDA1E))
+        return;
+    charge(0xDA1E, 4);
+    PrintChar(' ');
+}
+
+/* What NumberFormat still has to do. */
+typedef struct {
+    uint32_t value, to;
+    int16_t skip; /* digits that aren't written */
+    bool lead;    /* there were only zeros, and they're spaces */
+} number;
+
+/* $D9CE: how often unit goes into the value */
+static void NumberDigit(number *n, uint32_t unit)
+{
+    uint8_t c = '0' - 1;
+    bool more;
+    charge(0xD9CE, 4);
+    do {
+        more = n->value >= unit;
+        charge(0xD9D0, more ? 24 : 20);
+        c++;
+        n->value -= unit;
+    } while (more);
+    n->value += unit;
+    charge(0xD9D6, 28);
+    if (c != '0') {
+        charge(0xD9E6, 4);
+        n->lead = false;
+    } else {
+        charge(0xD9DE, -4 + 16);
+        if (n->lead) {
+            charge(0xD9E2, -4 + 16);
+            c = ' ';
+        }
+    }
+    charge(0xD9E8, 16);
+    if (--n->skip < 0) {
+        charge(0xD9EC, -4 + 8);
+        wr8(n->to++, c);
+    }
+    charge(0xD9EE, 16);
+}
+
+/* $D998: the last digits of value as text, and where that ends */
+uint32_t NumberFormat(uint32_t value, uint16_t digits, uint32_t to)
+{
+    static const struct {
+        uint32_t unit, at;
+        int cycles;
+    } steps[] = {{1000000, 0xD998, 52}, {100000, 0xD9AA, 32}, {10000, 0xD9B2, 32},
+                 {1000, 0xD9BA, 32},    {100, 0xD9C2, 24},    {10, 0xD9C6, 24}};
+    if (ORIGINAL(0xD998, D0, value, D1, digits, A0, to))
+        return cpu_reg(A0);
+    number n = {value, to, (int16_t)(7 - digits), true};
+    for (size_t i = 0; i < sizeof steps / sizeof *steps; i++) {
+        charge(steps[i].at, steps[i].cycles);
+        NumberDigit(&n, steps[i].unit);
+    }
+    charge(0xD9CA, 8);
+    n.lead = false;
+    NumberDigit(&n, 1);
+    return n.to;
+}
+
+/* $D9F0 */
+void PrintNumber(uint32_t value, uint16_t digits)
+{
+    if (ORIGINAL(0xD9F0, D0, value, D1, digits))
+        return;
+    charge(0xD9F0, 28);
+    uint32_t end = NumberFormat(value, digits, TextBuf);
+    charge(0xD9F6, 20);
+    wr8(end, 0);
+    PrintString(TextBuf);
 }

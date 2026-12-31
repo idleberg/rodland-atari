@@ -7,6 +7,7 @@ Status: ready-for-agent
 - **New:** `TileCopy` and `TileBlit`. The rest of the map's drawing is the Amiga's.
 - `RandomNext` has to be right to the bit, because every enemy asks it.
 - Lifts, bobbers and pairs of cells aren't in every level. `every-level` has all of them.
+- **`test_the_games` has an `rts` over what sets up a level**, from `LevelFloors` to `MapDraw`. Once those routines are in C, the test runs the real ones. Then there are enemies, and `TaskLevelEnd` doesn't end a level by itself any more.
 
 **N:** frame 1970 of `every-level`, 2198 of `two-player`, 2206 of `one-player` and 2235 of `attract-loop`.
 

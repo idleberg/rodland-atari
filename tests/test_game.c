@@ -64,11 +64,11 @@ static void clear_stacks(uint8_t *memory)
 
 static void check(unsigned r, uint8_t v)
 {
-    static uint8_t copy[HEAP + HEAP_SIZE];
+    static uint8_t copy[RAM_SIZE]; /* a task can be past HEAP, in BIG_HEAP */
     uint32_t sum = r << 8 | v;
     memcpy(copy, ram, sizeof copy);
     clear_stacks(copy);
-    for (uint32_t a = Vars; a < sizeof copy; a++)
+    for (uint32_t a = Vars; a < HEAP + HEAP_SIZE; a++)
         sum = (sum << 1 | sum >> 31) ^ copy[a];
     assert(Count < MAX_CHECKPOINTS);
     if (Count < (int)sizeof Bytes)
@@ -98,9 +98,15 @@ static void op_long(uint16_t w, uint32_t v)
 }
 static void set_d(int r, uint32_t v) { op_long((uint16_t)(0x203C | r << 9), v); } /* move.l #v,Dr */
 static void set_a(int r, uint32_t v) { op_long((uint16_t)(0x207C | r << 9), v); }
-static void call(uint32_t a) { op_long(0x4EB9, a); }             /* jsr a */
-static void checkpoint_here(void) { op_long(0x4239, 0xFF8802); } /* clr.b $FF8802 */
-static void interrupts(uint16_t sr) { op(0x46FC), op(sr); }      /* move #sr,SR */
+static void call(uint32_t a) { op_long(0x4EB9, a); } /* jsr a */
+static void store_d(uint32_t regs, uint32_t at)      /* movem.l regs,at: bit 0 is D0 */
+{
+    op_long(0x48F9, regs << 16 | at >> 16);
+    op((uint16_t)at);
+}
+static void store_a(uint32_t regs, uint32_t at) { store_d(regs << 8, at); } /* and here A0 */
+static void checkpoint_here(void) { op_long(0x4239, 0xFF8802); }            /* clr.b $FF8802 */
+static void interrupts(uint16_t sr) { op(0x46FC), op(sr); }                 /* move #sr,SR */
 
 /* Memory for the program, as MemInit has it for the game. */
 static void add_heap(uint32_t start, uint32_t size)
@@ -454,7 +460,7 @@ static void test_PaletteSet(void)
    empties them after a while. */
 static void test_the_screens(void)
 {
-    static const uint32_t routines[] = {0x5A74, 0xC676, 0xC704, 0xC7FC, 0xD7A8, 0xF4DA, 0};
+    static const uint32_t routines[] = {0x5A74, 0xC676, 0xC6FC, 0xC704, 0xC7FC, 0xD7A8, 0xF4DA, 0};
     for (int i = 0; i < 10; i++) {
         begin();
         Code = TASKS;
@@ -462,9 +468,9 @@ static void test_the_screens(void)
             set_d(7, 0x3214), set_d(6, 0), set_d(0, rnd(0x7D00));
             call(0xC7CA); /* BlitQueueAdd */
         }
-        call(rnd(2) ? 0xC704 : 0xC7FC); /* ScreenClear, BlitQueueWait */
-        op_long(0x52B9, RESULTS);       /* addq.l #1,RESULTS */
-        op_long(0x23CB, RESULTS + 4);   /* move.l A3,RESULTS+4, and A4: from the other task */
+        call(ONE_OF(0xC6FC, 0xC704, 0xC7FC)); /* ScreenFill, ScreenClear, BlitQueueWait */
+        op_long(0x52B9, RESULTS);             /* addq.l #1,RESULTS */
+        op_long(0x23CB, RESULTS + 4);         /* move.l A3,RESULTS+4, and A4: from the other task */
         op_long(0x23CC, RESULTS + 8);
         call(0xC704);
         op_long(0x4EF9, 0x5BD0); /* jmp TaskExit */
@@ -637,8 +643,8 @@ static void test_a_VBL_in_BlitQueueWait(void)
 #define TEXTS 0x36000
 static void test_the_text(void)
 {
-    static const uint32_t routines[] = {0xC760, 0xC77A, 0xC782, 0xD8DC, 0xD8EC,
-                                        0xD986, 0xD9FC, 0xDA20, 0};
+    static const uint32_t routines[] = {0xC760, 0xC77A, 0xC782, 0xD8DC, 0xD8EC, 0xD986,
+                                        0xD998, 0xD9F0, 0xD9FC, 0xDA1E, 0xDA20, 0};
     for (int i = 0; i < 10; i++) {
         begin();
         set_screens();
@@ -659,7 +665,12 @@ static void test_the_text(void)
             op_long(0x23CB, RESULTS); /* move.l A3,RESULTS, and A4 */
             op_long(0x23CC, RESULTS + 4);
             set_d(0, 0x20 + rnd(0x60));
-            call(rnd(2) ? 0xDA20 : 0xDA1E); /* PrintChar, or a space */
+            call(rnd(2) ? 0xDA20 : 0xDA1E); /* PrintChar, PrintSpace */
+            set_d(0, rnd(rnd(3) ? 10000000 : 1000)), set_d(1, rnd(9));
+            call(0xD9F0); /* PrintNumber */
+            set_d(0, rnd(0x1000000) * rnd(256)), set_d(1, rnd(9)), set_a(0, RESULTS + 0x20);
+            call(0xD998);                  /* NumberFormat, also of what's too long for it */
+            op_long(0x23C8, RESULTS + 16); /* move.l A0,RESULTS+16 */
             set_word(TextCol, 2 * rnd(4));
             set_word(TextCol + 2, rnd(28)); /* TextRow */
             set_long(TextColours, PICTURE + 2 * rnd(0x1000));
@@ -738,6 +749,138 @@ static void test_PictureBlit(void)
         }
         compare_each("PictureBlit", routines);
         assert(rd16(TaskCount) == 1); /* TaskFlash */
+    }
+}
+
+/* Any number of lines, and then the shown picture moves down to let some in at the top. */
+static void test_LinesCopy(void)
+{
+    static const uint32_t routines[] = {0xCBA2, 0xD6D6, 0};
+    for (int i = 0; i < 30; i++) {
+        begin();
+        interrupts(0x2700);
+        set_screens();
+        set_d(7, rnd(4) ? rnd(201) : 0);
+        set_a(3, PICTURE + 2 * rnd(0x4000));
+        set_a(4, PICTURE + 0x8000 + 2 * rnd(0x4000));
+        call(0xD6D6);
+        checkpoint_here();
+        store_a(0x38, RESULTS); /* A3 to A5 */
+        set_d(0, rnd(4) ? 1 + rnd(4) : rnd(201));
+        set_a(0, PICTURE + 0x10000 + 160 * rnd(200));
+        call(0xCBA2); /* ScrollDownFrom */
+        store_a(0x38, RESULTS + 12);
+        compare_each("LinesCopy", routines);
+    }
+}
+
+/* Banks with frames of one to four words in a row, some of them with nothing in it. The pictures
+   are what set_screens has there. */
+#define BANKS 4
+#define FRAMES 6
+static void write_frames(void)
+{
+    uint32_t first = PICTURE + 0x18400;
+    for (uint32_t n = 0; n < FRAMES; n++) {
+        uint32_t frame = first + 0x800 * n;
+        wr16(frame + F_HEIGHT, (uint16_t)(1 + rnd(40)));
+        wr16(frame + F_X, (uint16_t)(rnd(20) - 4)), wr16(frame + F_Y, (uint16_t)(rnd(20) - 4));
+        wr32(frame + F_MASK, PICTURE + 0x1C000 + 2 * rnd(0x1000));
+        wr32(frame + F_MIRROR, first + 0x800 * ((n + 1) % FRAMES));
+        wr16(frame + F_WORDS, (uint16_t)(n < 4 ? n + 1 : 2));
+        wr16(frame + F_SPARE, (uint16_t)rnd(16));
+    }
+    for (uint32_t bank = 0; bank < BANKS; bank++) {
+        uint32_t at = PICTURE + 0x18100 + 0x80 * bank;
+        wr32(BankPtrs + 4 * bank, bank < 3 ? at : 0);
+        for (uint32_t n = 0; n < 32; n++)
+            wr32(at + 4 * n, rnd(8) ? first + 0x800 * rnd(FRAMES) : 0);
+    }
+}
+
+/* Objects come in every way that there is, move, animate, stay in the background or are taken out
+   of it, and end. What they do is in a record for each of the four programs, which changes all the
+   time: its X, Y, flags, a new animation (or 0), its ticks, the word to watch, and the frame. */
+#define RECORDS (RESULTS + 0x100)
+#define ANIMATIONS 0x36000
+#define PARENT 0x38000
+static void test_the_objects(void)
+{
+    static const uint32_t routines[] = {0x5B7C, 0x5BA2, 0x5DD2, 0x5DE2, 0x5E34, 0x5E4C,
+                                        0x5F10, 0x606A, 0xCC90, 0xD08C, 0};
+    static const uint32_t spawns[] = {0x5DD2, 0x5DE2, 0x5E34, 0x5E4A, 0x5E4C};
+    for (int i = 0; i < 20; i++) {
+        uint32_t entries[4];
+        begin();
+        set_screens();
+        write_frames();
+        for (uint32_t a = 0; a < 0x100; a++)
+            wr8(ANIMATIONS + a, (uint8_t)(rnd(5) ? rnd(32) : 0xFC + rnd(4)));
+        for (uint32_t a = 0; a < 0x200; a++)
+            wr8(PARENT + a, (uint8_t)rnd(256));
+        wr32(PARENT + OBJ_WATCH, EnemyEpoch);
+        Code = TASKS;
+        for (uint32_t t = 0; t < 4; t++) {
+            uint32_t record = RECORDS + 0x20 * t;
+            entries[t] = Code;
+            if (t & 1) {
+                op_long(0x2079, record + 0x10); /* movea.l record+$10,A0 */
+                call(0x5BA2);                   /* ObjectWatch */
+            }
+            uint32_t loop = Code;
+            op_long(0x2B79, record), op(OBJ_X); /* move.l record,OBJ_X(A5) and so on */
+            op_long(0x2B79, record + 4), op(OBJ_Y);
+            op_long(0x1B79, record + 8), op(OBJ_FLAGS);
+            op_long(0x3B79, record + 0x14), op(OBJ_FRAME);
+            op_long(0x2039, record + 0xC); /* move.l record+$C,D0 */
+            op(0x6712);                    /* beq over the next four */
+            op(0x2040);                    /* movea.l D0,A0 */
+            op_long(0x3039, record + 0xA); /* move.w record+$A,D0 */
+            call(0x606A);                  /* ObjectAnim */
+            op(0x4E71), op(0x4E71);
+            call(0x5F10); /* ObjectStep */
+            op_long(0x56F9, RESULTS + t);
+            op((uint16_t)(0x6700 | ((loop - Code - 2) & 0xFF))); /* beq */
+            call(0x5B7C);                                        /* ObjectExpired */
+            op_long(0x56F9, RESULTS + 4 + t);
+            op_long(0x4EF9, 0x5ECA); /* jmp ObjectExit */
+        }
+        begin_tasks();
+        spawn(0x5C84, -0x7FFF, 0x551E); /* SpawnTaskVbl: TaskRender, TaskCopperSwap */
+        spawn(0x5C84, 0x7FFF, 0x5556);
+        for (int turn = 0; turn < 80; turn++) {
+            for (uint32_t t = 0; t < 4; t++) {
+                uint32_t record = RECORDS + 0x20 * t;
+                set_long(record, rnd(420) << 16 | rnd(0x10000));
+                if (!rnd(4))
+                    set_long(record, (0x10000 - rnd(80)) << 16);
+                set_long(record + 4, (rnd(280) - 30) << 16);
+                set_byte(record + 8, rnd(3) ? rnd(4) : ONE_OF(4, 0x20, 0x40, 0x60, 0x43, 0x21));
+                set_word(record + 0xA, rnd(4));
+                set_long(record + 0xC, rnd(5) ? 0 : ANIMATIONS + rnd(0x80));
+                set_long(record + 0x10, ONE_OF(ObjectEpoch, EnemyEpoch, LevelCount));
+                set_word(record + 0x14, rnd(BANKS) << 8 | rnd(32));
+            }
+            if (!rnd(12))
+                set_word(ONE_OF(ObjectEpoch, EnemyEpoch, LevelCount), rnd(0x10000));
+            set_byte(ObjectsFrozen, rnd(6) ? 0 : 0xFF);
+            set_byte(FrameSkip, rnd(5) ? 0 : 0xFF);
+            set_byte(BossStageOn, rnd(2) ? 0 : 0xFF);
+            set_byte(HudOn, rnd(2) ? 0 : 0xFF);
+            if (turn % 3 == 0) {
+                set_a(5, PARENT);
+                set_a(0, entries[rnd(4)]);
+                set_d(0, rnd(400) - 100);
+                call(spawns[rnd(5)]);
+                op_long(0x56F9, RESULTS + 8); /* sne RESULTS+8 */
+                store_a(1, RESULTS + 12);
+            }
+            set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+            call(0x5BB4);                /* RunTaskListVbl */
+            store_a(0x18, RESULTS + 16); /* A3 and A4 */
+            checkpoint_here();
+        }
+        compare_each("the objects", routines);
     }
 }
 
@@ -1070,12 +1213,6 @@ static void test_the_start(void)
 /* A load that's over at once. */
 static int64_t no_wait(void) { return Clock; }
 
-static void store_d(uint32_t regs, uint32_t at) /* movem.l regs,at: bit 0 is D0 */
-{
-    op_long(0x48F9, regs << 16 | at >> 16);
-    op((uint16_t)at);
-}
-
 /* Every pack on the disk but the main program, from there to memory, and then what isn't one. */
 #define PACK_COUNT 45
 static void test_the_packs(void)
@@ -1270,30 +1407,80 @@ static void test_the_title_and_the_story(void)
     LoadEndHook = NULL;
 }
 
-/* Demos and games, with two players. What's still the original's in them is one that only counts,
-   and LevelPlay lets the players in for some frames. */
+/* The table of high scores and its three walkers, a frame at a time: with Space, without it, and
+   then cut short by a key or a player, or with the table that's there while a name is typed. */
+#define SCORES (TASK + 0x3000)
+#define FRAMES_LEFT (TASK + 0x3200)
+static void test_the_high_scores(void)
+{
+    static const uint32_t routines[] = {0xDAD8, 0xDD1C, 0xE032, 0xE060, 0xE08A, 0};
+    for (uint32_t i = 0; i < 5; i++) {
+        begin();
+        set_screens();
+        write_frames();
+        for (uint32_t n = 0; n < 11; n++) { /* the list itself, and ten entries */
+            uint32_t entry = n ? SCORES + 0x18 * n : HiScoreList;
+            wr32(entry, n < 10 ? SCORES + 0x18 * (n + 1) : HiScoreList);
+            if (!n)
+                continue;
+            for (uint32_t c = 0; c < 10; c++)
+                wr8(entry + 8 + c, (uint8_t)(c < 8 ? 'A' + rnd(26) : 0));
+            wr32(entry + 0x12, rnd(1000000)), wr16(entry + 0x16, (uint16_t)rnd(40));
+        }
+        Code = TASK;
+        set_byte(Player1, 0xFF);
+        call(0xDAD8); /* HiScoreShow, but not with a player */
+        set_byte(Player1, 0);
+        call(0xDAD8);
+        if (i > 1)
+            call(ONE_OF(0xDAD8, 0xDD1C)); /* HiScoreShow, HiScoreTable */
+        op_long(0x4EF9, 0x5BD0);          /* jmp TaskExit */
+        begin_pictures();
+        set_word(LastKeyCode, i % 2 ? 0 : 0x39);
+        for (int turn = 0; turn < (i < 2 ? 1 : 80); turn++) {
+            if (i > 1) {
+                set_byte(AttractAbort, rnd(25) ? 0 : 0xFF);
+                set_byte(Player2, rnd(25) ? 0 : 0xFF);
+                set_byte(EntryRunning, rnd(2) ? 0 : 0xFF);
+                if (!rnd(30))
+                    set_word(ObjectEpoch, rnd(0x10000));
+            }
+            set_word(FRAMES_LEFT, i < 2 ? 900 : 1 + rnd(rnd(4) ? 12 : 200));
+            uint32_t loop = Code;
+            op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
+            set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+            call(0x5BB4); /* RunTaskListVbl, RunTaskListMain */
+            call(0x5BAC);
+            checkpoint_here();
+            op_long(0x5379, FRAMES_LEFT);                        /* subq.w #1,FRAMES_LEFT */
+            op((uint16_t)(0x6600 | ((loop - Code - 2) & 0xFF))); /* bne */
+        }
+        compare_each("the high scores", routines);
+        assert(i > 1 || rd16(TaskCount) == 3); /* it got to its end */
+    }
+}
+
+/* Demos and games, with two players. What comes between levels only counts, and what puts things
+   into them does nothing. So there are no enemies, and TaskLevelEnd ends each level by itself. */
 static void test_the_games(void)
 {
-    static const uint32_t routines[] = {0x501A, 0x508A, 0x5166, 0xBD76, 0};
-    static const uint32_t counts[] = {0x5132, 0x518A, 0x54A2, 0x57C2, 0x52FE};
+    static const uint32_t routines[] = {0x501A, 0x508A, 0x5166, 0x52CA, 0x52FE,
+                                        0x58A8, 0x6A08, 0xBD76, 0};
+    static const uint32_t counts[] = {0x5132, 0x518A, 0x54A2, 0x57C2};
+    static const uint32_t setup[] = {0x6A58, 0x6A74, 0x6AE6, 0x67BE,
+                                     0x6786, 0x6832, 0x686C, 0xC996}; /* LevelFloors to MapDraw */
     LoadEndHook = no_wait;
-    for (uint32_t i = 0; i < 8; i++) {
+    for (uint32_t i = 0; i < 5; i++) {
         begin();
         set_screens();
         write_player_object();
-        for (uint32_t n = 0; n < 5; n++) {
+        for (uint32_t n = 0; n < 8; n++)
+            wr16(setup[n], 0x4E75); /* rts */
+        for (uint32_t n = 0; n < 4; n++) {
             Code = counts[n];
             op_long(0x52B9, TASK + 0x3000 + 4 * n); /* addq.l #1,TASK++4n */
             op(0x4E75);                             /* rts */
         }
-        Code -= 2;
-        set_byte(InGame, 0xFF);
-        set_d(0, 5 + rnd(10));
-        call(0x5C12); /* YieldN */
-        set_byte(InGame, 0);
-        op_long(0x33F9, LevelIndex); /* move.w LevelIndex,TASK+ */
-        op((TASK + 0x3020) >> 16), op((uint16_t)(TASK + 0x3020));
-        op(0x4E75);
         Code = TASK;
         set_byte(Player1, 0xFF);
         call(0x501A); /* RunDemo, but not with a player */
@@ -1308,9 +1495,9 @@ static void test_the_games(void)
         for (int turn = 0; turn < 500; turn++) {
             set_byte(JoyPort1 + 1, rnd(12) ? rnd(16) : 0x80);
             set_byte(JoyPort0 + 1, rnd(12) ? rnd(16) : 0x80);
-            set_byte(GameWon, rnd(40) ? 0 : 0xFF);
+            set_byte(GameWon, rnd(4) ? 0 : 0xFF);
             if (!rnd(40))
-                set_word(LevelIndex, 0x27);
+                set_word(LevelIndex, rnd(2) ? 0x27 : rnd(0x27));
             some_frames();
         }
         compare_each("the games", routines);
@@ -1491,7 +1678,6 @@ typedef struct {
 } change;
 
 /* An object's task from its start to its end, with a step in each frame from the given one on. */
-#define PARENT 0x38000
 static void compare_task(const char *name, uint32_t entry, uint16_t frame, bool mirrored, change a,
                          change b)
 {
@@ -1576,6 +1762,8 @@ int main(void)
     test_the_render_tasks();
     test_the_text();
     test_PictureBlit();
+    test_LinesCopy();
+    test_the_objects();
     test_the_waits();
     test_the_HUD();
     test_the_player();
@@ -1587,6 +1775,7 @@ int main(void)
     test_the_banks();
     test_the_maps();
     test_the_title_and_the_story();
+    test_the_high_scores();
     test_the_games();
     test_the_first_loads();
     test_from_the_entry_point();

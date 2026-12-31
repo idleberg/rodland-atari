@@ -72,6 +72,7 @@
 0000518A LevelAfter code
 000051AC BossStage code
 000052CA LevelBanksRef code
+000052E2 LevelBanksUnref code
 000052FE LevelPlay code
 00005488 LevelSong code
 000054A2 ExtraCheck code
@@ -99,6 +100,7 @@
 00005B5A MemAddRegion code
 00005B70 FreeListsInit code
 00005B7C ObjectExpired code
+00005B88 ObjectExpire code
 00005BA2 ObjectWatch code
 00005BAC RunTaskListMain code
 00005BB4 RunTaskListVbl code
@@ -122,10 +124,13 @@
 00005D78 ObjectUnlinkParent code
 00005DBA ObjectUnlinkChildren code
 00005DD2 ObjectSpawn code
+00005DE2 ObjectSpawnPrio code
 00005E1E ObjectSpawnLinked code
 00005E24 ObjectAllocLinked code
+00005E34 ObjectAllocRetry code
 00005E4C ObjectAlloc code
 00005ECA ObjectExit code
+00005F04 ObjectStepUntil code
 00005F10 ObjectStep code
 00005F3A ObjectDraw code
 0000601C ObjectAnimStep code
@@ -134,8 +139,10 @@
 0000672A ObjectReappear code
 00006758 BossRecordSet code
 00006772 LevelRecordSet code
+00006786 LevelLifts code
 000067BE LevelCellPairs code
 000067E2 CellPairEnd code
+00006832 LevelBobbers code
 0000686C EnemiesSpawn code
 0000688E EnemySpawn code
 00006906 TileMasksBuild code
@@ -143,6 +150,7 @@
 000069C8 ExtraStageMapPack code
 000069D8 LevelMapPack code
 00006A08 MapPackRequest code
+00006A0E MapPackUnref code
 00006A14 MapPackFreeStale code
 00006A24 MapPackLoadPending code
 00006A36 MapPackFree code
@@ -244,6 +252,7 @@
 0000C6B2 BossScreenFree code
 0000C6CA PaletteSet code
 0000C6E8 ColorToSte code
+0000C6FC ScreenFill code
 0000C704 ScreenClear code
 0000C736 FlashSpawn code
 0000C744 TaskFlash code
@@ -270,7 +279,10 @@
 0000CA04 FlowersAnimate code
 0000CA3E TileDraw code
 0000CAE4 TileBlit code
+0000CB30 LevelSlideIn code
 0000CB56 TaskScrollIn code
+0000CBA2 ScrollDownFrom code
+0000CBD4 PlayAreaRestore code
 0000CBEC QueueClearBoth code
 0000CBFC FrameInterleave code
 0000CC90 SpriteDraw code
@@ -294,7 +306,9 @@
 0000D986 TextToScreen code
 0000D998 NumberFormat code
 0000D9CE NumberDigit code
+0000D9F0 PrintNumber code
 0000D9FC PrintString code
+0000DA1E PrintSpace code
 0000DA20 PrintChar code
 0000DA56 ToUpper code
 0000DA6C HiScoreInit code
@@ -303,6 +317,14 @@
 0000DB2A HiScoreSave code
 0000DB9C HiScoreLoad code
 0000DBEE GameOver code
+0000DD1C HiScoreTable code
+0000DD46 TaskHiScoreReveal code
+0000DD9A HiScoreText code
+0000DE04 HiScoreLine code
+0000DFEC TaskWalkDrop code
+0000E032 TaskWalker2 code
+0000E060 TaskWalker0 code
+0000E08A TaskWalker1 code
 0000E522 TitlePictureLoad code
 0000E554 TitlePictureFree code
 0000E560 AttractTitle code
@@ -383,6 +405,8 @@
 000131F2 FrameCount data
 000131F6 VblCount data
 000131F8 ObjectEpoch data
+000131FA PlayerEpoch data
+000131FC ShotEpoch data
 000131FE EnemyEpoch data
 00013200 LevelCount data
 00013202 IntsOffNest data
@@ -392,9 +416,14 @@
 0001328A BankPtrs data
 0001330A BankRefs data
 0001334E DiskTrackBuf data
+00013352 LevelRecord data
+00013356 MapFirstLevel data
 00013358 MapPackLoaded data
 0001335A MapPackWanted data
 0001335C MapPackPtr data
+00013360 MapMaps data
+00013368 MapPalette data
+000133C6 LevelMap data
 000133CA Trails data
 0001358C Player1 data
 000135DC Player2 data
@@ -404,6 +433,7 @@
 00013673 FontAlt data
 00013674 CheatOn data
 00013675 CheatHelps data
+00013676 ObjectsFrozen data
 00013677 Paused data
 00013690 PrintCol data
 00013692 PrintRow data
@@ -416,6 +446,8 @@
 000136AC TextScreen data
 000136B0 TextColours data
 000136B4 HiScoreList data
+000136BC TableShown data
+000136BD EntryRunning data
 000136BE HiScoreBuf data
 000136C2 PictureEntry data
 000136C8 PictureSize data

@@ -40,6 +40,8 @@
 #define FrameCount 0x131F2u
 #define VblCount 0x131F6u
 #define ObjectEpoch 0x131F8u /* goes up to end every object that watches it */
+#define PlayerEpoch 0x131FAu
+#define ShotEpoch 0x131FCu
 #define EnemyEpoch 0x131FEu
 #define LevelCount 0x13200u
 #define IntsOffNest 0x13202u
@@ -49,8 +51,13 @@
 #define BankPtrs 0x1328Au         /* each of the 32 banks that's loaded, or 0 */
 #define BankRefs 0x1330Au         /* and how much refers to it: words */
 #define DiskTrackBuf 0x1334Eu
+#define LevelRecord 0x13352u   /* what's in the level */
+#define MapFirstLevel 0x13356u /* the first one in the pack */
 #define MapPackLoaded 0x13358u /* the maps in memory, or 0 */
 #define MapPackWanted 0x1335Au
+#define MapMaps 0x13360u    /* where the pack has its maps... */
+#define MapPalette 0x13368u /* ...and its palette */
+#define LevelMap 0x133C6u
 #define Trails 0x133CAu /* for each cell of the map, the way that the last enemy left it */
 #define Player1 0x1358Cu
 #define Player2 0x135DCu
@@ -60,6 +67,8 @@
 #define FontAlt 0x13673u      /* text is in the second font */
 #define CheatOn 0x13674u      /* Space skips the level */
 #define CheatHelps 0x13675u   /* how often Help was pressed in a pause. 5 set CheatOn */
+/* objects are drawn, and that's all */
+#define ObjectsFrozen 0x13676u
 #define Paused 0x13677u
 #define PrintCol 0x13690u   /* where the next letter goes. A text sets it with $80 on top... */
 #define PrintRow 0x13692u   /* ...and this with $A0 */
@@ -72,9 +81,11 @@
 #define TextRow 0x136AAu
 #define TextScreen 0x136ACu
 #define TextColours 0x136B0u
-#define HUD_COLOURS 0xD87Cu  /* for that */
-#define HiScoreList 0x136B4u /* a ring: its first entry and its last */
-#define HiScoreBuf 0x136BEu  /* a sector, while they're loaded or saved */
+#define HUD_COLOURS 0xD87Cu   /* for that */
+#define HiScoreList 0x136B4u  /* a ring: its first entry and its last */
+#define TableShown 0x136BCu   /* TaskHiScoreReveal is through */
+#define EntryRunning 0x136BDu /* somebody types a name */
+#define HiScoreBuf 0x136BEu   /* a sector, while they're loaded or saved */
 #define HISCORE_SECTOR 0x31Fu
 #define PictureEntry 0x136C2u /* where the story's picture that's loaded is in the table */
 #define PictureSize 0x136C8u
@@ -94,6 +105,7 @@
 #define AttractAbort 0x13708u
 #define AbortOnFire 0x13709u
 #define InGame 0x1370Au
+#define BossStageOn 0x1370Bu
 #define GameWon 0x1370Cu
 #define LevelOver 0x1370Du
 #define GameQuit 0x1370Eu
@@ -125,6 +137,7 @@
 #define MusicVoices 0x13914u /* four records of $C2 bytes */
 #define SongCurrent 0x13C1Cu
 #define SongRequest 0x13C1Eu
+#define SongLevel 0x13C20u
 #define MusicVolume 0x13C22u /* up to 200, for all of it */
 #define MusicOff 0x13C24u
 #define SongTable 0xFDA6u /* the four tracks of each of the 10 songs */
@@ -138,13 +151,32 @@
 #define TASK_PRIO 0x112
 #define TASK_SIZE 0x114
 
-/* An object's: a task in $18C bytes, with these past the task's. */
+/* An object's: a task in OBJ_SIZE bytes, with these among the task's and past them. */
+#define OBJ_SIZE 0x18C
+#define OBJ_WATCH 0x8   /* a word, which was... */
+#define OBJ_WATCHED 0xC /* ...this. The object is over once it has changed */
+#define OBJ_PARENT 0x116
+#define OBJ_CHILDREN 0x11A
+#define OBJ_SIBLING 0x11E
 #define OBJ_X 0x122 /* 16.16 */
 #define OBJ_Y 0x126
 #define OBJ_DX 0x12A
-#define OBJ_FLAGS 0x145  /* bit 0: mirrored */
-#define OBJ_FRAME 0x146  /* a word: the bank, then the frame */
-#define OBJ_RECORD 0x15C /* a player's: that player */
+/* bit 0: mirrored, 1: OBJ_Y isn't its priority, 2: not drawn. For 5 and 6 see ObjectDraw */
+#define OBJ_FLAGS 0x145
+#define OBJ_FRAME 0x146 /* a word: the bank, then the frame */
+#define OBJ_ANIM 0x148  /* where its next frame is, a byte each */
+#define OBJ_ANIM_START 0x14C
+#define OBJ_ANIM_LEFT 0x150  /* ticks until then */
+#define OBJ_ANIM_TICKS 0x154 /* for each frame. 0: none any more */
+#define OBJ_RECORD 0x15C     /* a player's: that player */
+#define OBJ_ON_LIFT 0x169
+
+/* What's at Screen, CopperListA and CopperListB: a picture, and what of it goes to the next one. */
+#define SCREEN_AT 0x0 /* a multiple of 256, as the hardware wants it */
+#define SCREEN_QUEUE_END 0x4
+#define SCREEN_BLOCK 0x8
+#define SCREEN_SIZE 0xC
+#define SCREEN_QUEUE 0x10 /* 6 bytes for a blit, and a word of 0 at the end */
 
 /* A frame in a bank: this header, and then the picture. The pack has it in four planes, one after
    the other. */
@@ -352,9 +384,19 @@ uint32_t SpawnTaskVblRetry(int16_t prio, uint16_t size, uint32_t entry);
 
 /* --- The other translated routines --- */
 
-void TaskHurry(void);   /* object.c */
-void TaskLoading(void); /* object.c */
-void TaskHud(void);     /* hud.c */
+void TaskHud(void); /* hud.c */
+/* object.c */
+void TaskHurry(void);
+void TaskLoading(void);
+/* These return the object's block. entry is the original's address of its task. */
+uint32_t ObjectSpawn(uint32_t entry); /* at 0, 0, until ObjectEpoch changes */
+uint32_t ObjectSpawnPrio(int16_t prio, uint32_t entry);
+uint32_t ObjectAlloc(int16_t prio, uint32_t entry); /* where CurrentTask is, and as long as that */
+uint32_t ObjectAllocRetry(int16_t prio, uint32_t entry);
+void ObjectWatch(uint32_t word);
+bool ObjectExpired(void); /* the word that it watches has changed */
+void ObjectAnim(uint32_t anim, uint16_t ticks);
+bool ObjectStep(void); /* a frame. True once it has expired */
 /* flow.c */
 void TaskGameFlow(void);
 void TitleScreen(void);
@@ -366,6 +408,12 @@ bool AttractAbortCheck(void);           /* a player is there, or AttractAbort is
 bool FireEdge(void);                    /* fire is pressed, and wasn't before */
 void WaitFireUp(void);
 void HiScoreInit(void);
+void HiScoreShow(void);
+void HiScoreTable(void); /* waits until it's all there */
+void TaskHiScoreReveal(void);
+void TaskWalker0(void);
+void TaskWalker1(void);
+void TaskWalker2(void);
 void TitlePictureLoad(void);
 void Attract(void);
 void AttractTitle(void);
@@ -377,12 +425,18 @@ void PictureFree(void);
 void PictureScreen(uint16_t picture); /* loads, shows and frees it */
 void RunDemo(void);
 void PlayGame(void);
+void LevelPlay(void);
+void LevelBanksRef(uint32_t record);
 void PlayerGame(void);
 uint16_t PlayerReadInput(uint32_t player);
 
 /* level.c */
 void TileMasksBuild(void);
 void MapPackFreeStale(void);
+void MapPackRequest(uint16_t pack);
+uint16_t LevelMapPack(uint16_t level, uint16_t *first);
+uint32_t LevelRecordSet(void); /* of LevelIndex */
+void LoadingScreen(void);
 /* music.c */
 void AudioInit(void);
 void ChannelStop(uint32_t channel);
@@ -406,6 +460,7 @@ void CopperInit(void);
 void ScreenInit(uint32_t list, uint32_t size);
 void QueueInit(uint32_t list);
 void ScreenClear(void);   /* waits until the pictures that are shown are clear, too */
+void ScreenFill(void);    /* the same with the last colour, and ScreenCleared stays */
 void BlitQueueWait(void); /* waits until all of the blits are done */
 /* Copies a picture to Screen, and from there to the others. from has it in four planes, one every
    so many bytes. at counts from 16 lines above the screen, and one that starts there has its first
@@ -414,6 +469,10 @@ void PictureBlit(uint16_t at, uint16_t width, uint16_t rows, uint16_t plane, uin
                  bool text);
 void PlanesCopy(uint16_t words, uint16_t rows, uint16_t plane, uint16_t skip, uint32_t from,
                 uint32_t to);
+/* The first 256 pixels of so many lines, up to 200. */
+void LinesCopy(uint32_t from, uint32_t to, uint16_t rows);
+/* Moves the picture down by some rows, which come from from. */
+void ScrollDownFrom(uint16_t rows, uint32_t from);
 void TextErase(void);
 void PaletteSet(uint32_t palette);
 uint16_t ColorTint(uint16_t colour);  /* by FadeTint */
@@ -429,8 +488,14 @@ void BigGlyph(uint8_t c, uint16_t col, uint16_t row);
 void HudGlyph(uint8_t c, uint16_t col, uint16_t row);
 void PrintString(uint32_t text); /* at PrintDelay, in PrintColours */
 void PrintChar(uint8_t c);
-/* gfx.c: SpriteDraw's end for a frame that's two words wide. spare is how many pixels of those it
-   doesn't use, and at is where it goes in the picture of list, before it's cut at the left. */
+void PrintSpace(void);
+uint32_t NumberFormat(uint32_t value, uint16_t digits, uint32_t to); /* where the text ends */
+void PrintNumber(uint32_t value, uint16_t digits);
+/* A frame into the picture of list, and its place into that one's queue. It's cut at bottom, a
+   line. */
+void SpriteDraw(uint32_t frame, int16_t x, int16_t y, int16_t bottom, uint32_t list);
+/* SpriteDraw's end for a frame that's two words wide. spare is how many pixels of those it doesn't
+   use, and at is where it goes in the picture of list, before it's cut at the left. */
 void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
                   uint32_t data, uint32_t at);
 
@@ -443,21 +508,38 @@ void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
 bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at);
 void VblKeyEnd(uint32_t at, uint16_t key);        /* one of VblKeyCommands' */
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
-uint32_t ObjectSpawn(uint32_t entry);             /* its block */
-void ObjectWatch(uint32_t word);
-bool ObjectExpired(void); /* the word that it watches has changed */
-void ObjectAnim(uint32_t anim, uint16_t ticks);
-bool ObjectStep(void);                                 /* a frame. True once it has expired */
+void ObjectExpire(void);
+void ObjectStepUntil(void);                            /* steps until it has expired */
 void ObjectExit(void);                                 /* doesn't return */
 uint32_t MusicCmdLoopEnd(uint32_t voice, uint32_t at); /* where the track goes on */
+/* SpriteDraw's end for one word, and for three or more */
+void SpriteDraw16(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
+                  uint32_t data, uint32_t at);
+void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uint32_t list,
+                    uint32_t mask, uint32_t data, uint32_t at);
 void FlowersAnimate(void);
+void PlayAreaRestore(void); /* from Screen */
 void BankFreeAll(void);
 void MapPackFree(void);
 void MirrorPlaneWide(uint32_t frame, uint32_t from, uint32_t to); /* every fourth word */
 void HiScoreSave(void);
-void HiScoreShow(void);
-/* PlayGame's: a level, the extra life for it, a picture of the story, and a boss */
-void LevelPlay(void);
+/* LevelPlay's: what LevelRecord has for the level, its map, and the way to the next one */
+void LevelFloors(void);
+void LevelFlowers(void);
+void LevelLadders(void);
+void LevelCellPairs(void);
+void LevelLifts(void);
+void LevelBobbers(void);
+void EnemiesSpawn(void);
+void MapPackLoadPending(void);
+void MapPackUnref(void);
+void LevelBanksUnref(void);
+void MapDraw(void);
+void LevelSlideIn(void);
+void LevelSong(void); /* sets SongLevel */
+void HudPanelDraw(void);
+void QueueClearBoth(void);
+/* PlayGame's: the extra life for a level, a picture of the story, and a boss */
 void ExtraCheck(void);
 void LevelPictures(void);
 void LevelAfter(void);

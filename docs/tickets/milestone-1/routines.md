@@ -97,19 +97,19 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `$5914` `TaskLoading` | same, 1 constant | 34 | 120 | `TaskLoading`, object.c | done | 3158 | 1643 | 1643 | 1411 |  |  |  |
 | `$5B7C` `ObjectExpired` | same | 4 | 12 | `ObjectExpired`, object.c | 06 | 1741 | 1643 | 1643 | 1411 | 783 | 1722 |  |
-| `$5B88` | same | 2 | 6 | in `ObjectExpired`, object.c | 10 | 3825 | 2918 | 2918 | 2218 | 1505 | 2495 |  |
+| `$5B88` `ObjectExpire` | same | 2 | 6 | in `ObjectExpired`, object.c | 10 | 3825 | 2918 | 2918 | 2218 | 1505 | 2495 |  |
 | `$5B8E` | same | 3 | 10 | in `ObjectExpired`, object.c | 11 | 7695 | 3335 | 3451 | 3003 | 1519 | 2609 |  |
 | `$5BA2` `ObjectWatch` | same | 3 | 10 | `ObjectWatch`, object.c | 06 | 3158 | 1643 | 1643 | 1411 | 783 | 1722 |  |
 | `$5DD2` `ObjectSpawn` | near | 5 | 14 | `ObjectSpawn`, object.c | 06 | 1740 | 1642 | 1642 | 1410 | 782 | 1721 |  |
-| `$5DE2` | near | 19 | 60 | `ObjectSpawnPrio`, object.c | 06 | 1740 | 1642 | 1642 | 1410 | 782 | 1721 | 5 |
+| `$5DE2` `ObjectSpawnPrio` | near | 19 | 60 | `ObjectSpawnPrio`, object.c | 06 | 1740 | 1642 | 1642 | 1410 | 782 | 1721 | 5 |
 | `$5E1E` `ObjectSpawnLinked` | same | 3 | 6 | `ObjectSpawnLinked`, object.c | 21 |  |  |  |  |  |  | all |
 | `$5E24` `ObjectAllocLinked` | same | 6 | 14 | `ObjectAllocLinked`, object.c | 21 |  |  |  |  |  |  | all |
 | `$5E32` | same | 1 | 2 | `ObjectSpawnChild`, object.c | 10 | 3813 | 2791 | 2791 | 2207 | 1395 | 2485 |  |
-| `$5E34` | same | 8 | 22 | in `ObjectSpawnChild`, object.c | 06 | 1740 | 1642 | 1642 | 1410 | 782 | 1721 | 3 |
+| `$5E34` `ObjectAllocRetry` | same | 8 | 22 | in `ObjectSpawnChild`, object.c | 06 | 1740 | 1642 | 1642 | 1410 | 782 | 1721 | 3 |
 | `$5E4C` `ObjectAlloc` | near | 31 | 126 | `ObjectAlloc`, object.c | 06 | 1740 | 1642 | 1642 | 1410 | 782 | 1721 | 5 |
 | `$5ECA` `ObjectExit` | same | 3 | 12 | `ObjectExit`, object.c | 07 | 2391 | 2201 | 2193 | 1965 | 1337 | 2285 |  |
 | `$5EF2` | same | 8 | 18 | `ObjectSteps`, object.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
-| `$5F04` | same | 5 | 12 | `ObjectStepUntil`, object.c | 10 | 2236 | 2801 | 2802 | 2207 | 1405 | 2485 |  |
+| `$5F04` `ObjectStepUntil` | same | 5 | 12 | `ObjectStepUntil`, object.c | 10 | 2236 | 2801 | 2802 | 2207 | 1405 | 2485 |  |
 | `$5F10` `ObjectStep` | same | 12 | 42 | `ObjectStep`, object.c | 06 | 1741 | 1643 | 1643 | 1411 | 783 | 1722 |  |
 | `$5F3A` `ObjectDraw` | near | 70 | 226 | `ObjectDraw`, object.c | 06 | 1741 | 1643 | 1643 | 1411 | 783 | 1722 |  |
 | `$601C` `ObjectAnimStep` | same | 20 | 60 | `ObjectAnimStep`, object.c | 06 | 1741 | 1643 | 1643 | 1411 | 783 | 1722 |  |
@@ -195,7 +195,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$518A` `LevelAfter` | near | 11 | 34 | `LevelAfter`, flow.c | 12 | 4133 |  |  | 3536 | 2960 | 4445 |  |
 | `$51AC` `BossStage` | near | 72 | 286 | `BossStage`, flow.c | 12 | 4133 |  |  | 3536 | 2960 | 4445 |  |
 | `$52CA` `LevelBanksRef` | same | 8 | 24 | `LevelBanksRef`, flow.c | 06 | 3157 | 1642 | 1642 | 1410 | 782 | 1721 |  |
-| `$52E2` | same | 9 | 28 | `LevelBanksUnref`, flow.c | 12 | 4133 |  |  | 3536 | 2960 | 4445 |  |
+| `$52E2` `LevelBanksUnref` | same | 9 | 28 | `LevelBanksUnref`, flow.c | 12 | 4133 |  |  | 3536 | 2960 | 4445 |  |
 | `$52FE` `LevelPlay` | near | 109 | 394 | `LevelPlay`, flow.c | 06 | 3153 | 1637 | 1637 | 1405 | 777 | 1716 |  |
 | `$5488` `LevelSong` | same | 5 | 18 | `LevelSong`, flow.c | 08 |  | 2230 | 2222 | 1994 | 1366 | 2314 |  |
 | `$54A2` `ExtraCheck` | same | 9 | 26 | `ExtraCheck`, flow.c | 12 | 4133 |  |  | 3536 | 2960 | 4445 |  |
@@ -232,10 +232,10 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$DC84` | same | 14 | 54 | `HiScoreEnter`, flow.c | 16 |  |  |  | 33528 | 6993 | 100219 |  |
 | `$DCBA` | same | 9 | 26 | in `HiScoreEnter`, flow.c | 16 |  |  |  | 33528 | 6993 | 100219 |  |
 | `$DCD4` | same | 25 | 72 | `HiScoreSort`, flow.c | 16 |  |  |  | 33528 | 6993 | 100219 |  |
-| `$DD1C` | same | 12 | 42 | `HiScoreTable`, flow.c | 06 | 1531 |  |  | 33532 | 6997 | 100223 |  |
-| `$DD46` | same, 2 constants | 23 | 84 | `TaskHiScoreReveal`, flow.c | 06 | 1539 |  |  | 33540 |  | 100231 |  |
-| `$DD9A` | same | 20 | 76 | `HiScoreText`, flow.c | 06 | 1531 |  |  | 33532 | 6997 | 100223 |  |
-| `$DE04` | same | 29 | 92 | `HiScoreLine`, flow.c | 06 | 1532 |  |  | 33533 |  | 100224 |  |
+| `$DD1C` `HiScoreTable` | same | 12 | 42 | `HiScoreTable`, flow.c | 06 | 1531 |  |  | 33532 | 6997 | 100223 |  |
+| `$DD46` `TaskHiScoreReveal` | same, 2 constants | 23 | 84 | `TaskHiScoreReveal`, flow.c | 06 | 1539 |  |  | 33540 |  | 100231 |  |
+| `$DD9A` `HiScoreText` | same | 20 | 76 | `HiScoreText`, flow.c | 06 | 1531 |  |  | 33532 | 6997 | 100223 |  |
+| `$DE04` `HiScoreLine` | same | 29 | 92 | `HiScoreLine`, flow.c | 06 | 1532 |  |  | 33533 |  | 100224 |  |
 | `$DE64` | same | 2 | 6 | `TaskNameEntry2`, flow.c | 16 |  |  |  | 33542 |  | 100433 |  |
 | `$DE6A` | same | 19 | 56 | in `TaskNameEntry2`, flow.c | 16 |  |  |  | 33542 |  | 100433 |  |
 | `$DEA2` | same | 31 | 88 | `EntryChar`, flow.c | 16 |  |  |  | 33542 |  | 100433 | 1 |
@@ -246,10 +246,10 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$DFB2` | same | 12 | 26 | in `EntryRepeat`, flow.c | 16 |  |  |  | 33549 |  | 100454 |  |
 | `$DFCC` | same | 8 | 18 | `EntryFireRelease`, flow.c | 16 |  |  |  | 33542 |  | 100433 |  |
 | `$DFDE` | same | 4 | 14 | in `EntryFireRelease`, flow.c | 16 |  |  |  | 33542 |  | 100433 |  |
-| `$DFEC` | same, 2 constants | 15 | 70 | `TaskWalkDrop`, flow.c | 16 |  |  |  |  |  |  | all |
-| `$E032` | same, 3 constants | 9 | 46 | `TaskWalker2`, flow.c | 06 | 1741 |  |  |  |  | 102522 |  |
-| `$E060` | same, 2 constants | 8 | 42 | `TaskWalker2`, flow.c | 06 | 1741 |  |  |  |  | 102522 |  |
-| `$E08A` | same, 6 constants | 49 | 188 | `TaskWalker2`, flow.c | 06 | 1741 |  |  |  |  | 102522 | 4 |
+| `$DFEC` `TaskWalkDrop` | same, 2 constants | 15 | 70 | `TaskWalkDrop`, flow.c | 16 |  |  |  |  |  |  | all |
+| `$E032` `TaskWalker2` | same, 3 constants | 9 | 46 | `TaskWalker2`, flow.c | 06 | 1741 |  |  |  |  | 102522 |  |
+| `$E060` `TaskWalker0` | same, 2 constants | 8 | 42 | `TaskWalker0`, flow.c | 06 | 1741 |  |  |  |  | 102522 |  |
+| `$E08A` `TaskWalker1` | same, 6 constants | 49 | 188 | `TaskWalker1`, flow.c | 06 | 1741 |  |  |  |  | 102522 | 4 |
 | `$E1B6` | same | 9 | 26 | `TaskExtraFlash`, flow.c | 18 |  |  |  |  | 4974 | 5996 |  |
 | `$E1D0` | same | 3 | 12 | in `TaskExtraFlash`, flow.c | 18 |  |  |  |  | 4974 | 5996 |  |
 | `$E1DC` | same | 3 | 12 | in `TaskExtraFlash`, flow.c | 18 |  |  |  |  | 4974 | 5996 |  |
@@ -285,14 +285,14 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$58A8` `LoadingScreen` | same | 15 | 64 | `LoadingScreen`, level.c | 06 | 3153 | 1637 | 1637 | 1405 | 777 | 1716 |  |
 | `$6758` `BossRecordSet` | same | 8 | 26 | `BossRecordSet`, level.c | 13 |  |  |  | 9557 |  | 17727 |  |
 | `$6772` `LevelRecordSet` | same | 6 | 20 | `LevelRecordSet`, level.c | 06 | 3157 | 1642 | 1642 | 1410 | 782 | 1721 |  |
-| `$6786` | same | 6 | 22 | `LevelLifts`, level.c | 07 | 3691 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
+| `$6786` `LevelLifts` | same | 6 | 22 | `LevelLifts`, level.c | 07 | 3691 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
 | `$679C` | same | 11 | 34 | `LiftSpawn`, level.c | 07 | 3691 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
 | `$67BE` `LevelCellPairs` | same | 6 | 22 | `LevelCellPairs`, level.c | 07 | 3691 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
 | `$67D4` | same | 7 | 14 | `LevelCellPair`, level.c | 07 | 3691 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
 | `$67E2` `CellPairEnd` | same | 16 | 36 | `CellPairEnd`, level.c | 14 |  |  |  | 15540 |  | 36112 |  |
 | `$6806` | same | 15 | 38 | in `CellPairEnd`, level.c | 14 |  |  |  | 15540 |  | 36112 |  |
 | `$682C` | same | 2 | 6 | in `CellPairEnd`, level.c | 14 |  |  |  | 15540 |  | 36112 |  |
-| `$6832` | same | 4 | 14 | in `CellPairEnd`, level.c | 07 | 3692 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
+| `$6832` `LevelBobbers` | same | 4 | 14 | in `CellPairEnd`, level.c | 07 | 3692 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
 | `$6840` | same | 16 | 44 | `BobberSpawn`, level.c | 07 | 3692 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
 | `$686C` `EnemiesSpawn` | same | 11 | 34 | `EnemiesSpawn`, level.c | 07 | 3692 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
 | `$688E` `EnemySpawn` | near | 37 | 120 | `EnemySpawn`, level.c | 07 | 3692 | 2206 | 2198 | 1970 | 1342 | 2290 |  |
@@ -301,7 +301,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$69C8` `ExtraStageMapPack` | same | 6 | 16 | `ExtraStageMapPack`, level.c | 13 |  |  |  | 9557 |  | 17727 |  |
 | `$69D8` `LevelMapPack` | same | 20 | 48 | `LevelMapPack`, level.c | 06 | 3157 | 1642 | 1642 | 1410 | 782 | 1721 |  |
 | `$6A08` `MapPackRequest` | same | 2 | 6 | `MapPackRequest`, level.c | 06 | 3157 | 1642 | 1642 | 1410 | 782 | 1721 |  |
-| `$6A0E` | same | 2 | 6 | `MapPackUnref`, level.c | 12 | 4133 |  |  | 3536 | 2960 | 4445 |  |
+| `$6A0E` `MapPackUnref` | same | 2 | 6 | `MapPackUnref`, level.c | 12 | 4133 |  |  | 3536 | 2960 | 4445 |  |
 | `$6A14` `MapPackFreeStale` | same | 6 | 16 | `MapPackFreeStale`, level.c | 05 | 1218 | 855 | 855 | 855 | 389 | 929 |  |
 | `$6A24` `MapPackLoadPending` | same | 6 | 18 | `MapPackLoadPending`, level.c | 07 | 3505 | 1946 | 1947 | 1704 | 1085 | 2031 |  |
 | `$6A36` `MapPackFree` | same | 9 | 34 | `MapPackFree`, level.c | 12 | 4133 |  |  | 4193 | 4596 | 5467 |  |
@@ -321,7 +321,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$CA3E` `TileDraw` | near | 41 | 112 | `TileDraw`, level.c | 07 | 3691 | 2205 | 2197 | 1969 | 1341 | 2289 |  |
 | `$CAAE` | same, 1 constant | 7 | 22 | in `TileDraw`, level.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
 | `$CAE4` `TileBlit` | new | 29 | 76 |  | 07 | 3691 | 2205 | 2197 | 1969 | 1341 | 2289 |  |
-| `$CBA2` | new | 17 | 50 |  | 06 | 1539 |  |  | 3543 | 2967 | 4452 |  |
+| `$CBA2` `ScrollDownFrom` | new | 17 | 50 |  | 06 | 1539 |  |  | 3543 | 2967 | 4452 |  |
 
 ## Players
 
@@ -561,9 +561,9 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$D986` `TextToScreen` | same | 5 | 18 | `TextToScreen`, gfx.c | 05 | 712 | 712 | 712 | 712 | 6997 | 712 |  |
 | `$D998` `NumberFormat` | same | 19 | 54 | `NumberFormat`, gfx.c | 06 | 1532 | 2219 | 2211 | 1981 | 1355 | 2303 |  |
 | `$D9CE` `NumberDigit` | same | 16 | 34 | `NumberDigit`, gfx.c | 06 | 1532 | 2219 | 2211 | 1981 | 1355 | 2303 |  |
-| `$D9F0` | same | 4 | 12 | `PrintNumber`, gfx.c | 06 | 1532 |  |  | 33533 |  | 100224 |  |
+| `$D9F0` `PrintNumber` | same | 4 | 12 | `PrintNumber`, gfx.c | 06 | 1532 |  |  | 33533 |  | 100224 |  |
 | `$D9FC` `PrintString` | same | 13 | 34 | `PrintString`, gfx.c | 03 | 6 | 6 | 6 | 6 | 6 | 6 |  |
-| `$DA1E` | same | 1 | 2 | `PrintSpace`, gfx.c | 06 | 1532 |  |  | 33533 |  | 100224 |  |
+| `$DA1E` `PrintSpace` | same | 1 | 2 | `PrintSpace`, gfx.c | 06 | 1532 |  |  | 33533 |  | 100224 |  |
 | `$DA20` `PrintChar` | same | 16 | 54 | `PrintChar`, gfx.c | 03 | 6 | 6 | 6 | 6 | 6 | 6 |  |
 | `$DA56` `ToUpper` | same | 6 | 18 | `ToUpper`, gfx.c | 03 | 6 | 6 | 6 | 6 | 6 | 6 |  |
 
@@ -650,7 +650,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$C6B2` `BossScreenFree` | new | 6 | 24 |  | 13 |  |  |  | 10512 |  | 21995 |  |
 | `$C6CA` `PaletteSet` | new | 10 | 30 |  | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$C6E8` `ColorToSte` | new | 9 | 20 |  | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
-| `$C6FC` | new | 3 | 8 |  | 06 | 1527 |  |  | 33325 | 4973 | 5995 |  |
+| `$C6FC` `ScreenFill` | new | 3 | 8 |  | 06 | 1527 |  |  | 33325 | 4973 | 5995 |  |
 | `$C704` `ScreenClear` | new | 16 | 50 |  | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$C736` `FlashSpawn` | same | 4 | 14 | in `ScreenBlit`, gfx.c | 05 |  |  |  |  |  | 18457 |  |
 | `$C760` `FadeOut` | same | 6 | 26 | `FadeOut`, gfx.c | 05 | 3692 | 1101 | 1101 | 1101 | 623 | 1180 |  |
@@ -663,10 +663,10 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$C7CA` `BlitQueueAdd` | near | 10 | 32 | `BlitQueueAdd`, gfx.c | 03 | 2 | 2 | 2 | 2 | 2 | 2 |  |
 | `$C7EA` `BlitQueuePut` | same | 7 | 18 | `BlitQueuePut`, gfx.c | 03 | 2 | 2 | 2 | 2 | 2 | 2 |  |
 | `$C7FC` `BlitQueueWait` | same | 9 | 28 | `BlitQueueWait`, gfx.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
-| `$CB30` | near | 11 | 38 | in `LevelSlideIn`, gfx.c | 12 |  |  |  | 3542 | 2966 | 4451 |  |
+| `$CB30` `LevelSlideIn` | near | 11 | 38 | in `LevelSlideIn`, gfx.c | 12 |  |  |  | 3542 | 2966 | 4451 |  |
 | `$CB56` `TaskScrollIn` | near | 14 | 40 | `TaskScrollIn`, gfx.c | 12 |  |  |  | 3543 | 2967 | 4452 |  |
 | `$CB7E` | near | 12 | 36 | `ScrollRun`, gfx.c | 12 |  |  |  | 3543 | 2967 | 4452 |  |
-| `$CBD4` | near | 7 | 24 | `PlayAreaRestore`, gfx.c | 07 | 1739 |  |  | 3598 | 3022 | 4507 |  |
+| `$CBD4` `PlayAreaRestore` | near | 7 | 24 | `PlayAreaRestore`, gfx.c | 07 | 1739 |  |  | 3598 | 3022 | 4507 |  |
 | `$CBEC` `QueueClearBoth` | new | 5 | 16 |  | 08 | 3703 | 2217 | 2209 | 1981 | 1353 | 2301 |  |
 | `$CC90` `SpriteDraw` | new | 42 | 120 |  | 06 | 1741 | 1643 | 1643 | 1411 | 783 | 1722 |  |
 | `$CE98` `SpriteDrawWide` | new | 224 | 500 |  | 10 | 3818 | 2913 | 2913 | 2213 | 1499 | 2491 | 2 |

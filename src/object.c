@@ -1,5 +1,306 @@
-/* Objects' tasks, from the Amiga port's src/object.c. */
+/* Objects, from the Amiga port's src/object.c. */
 #include "game.h"
+
+/* $5BA2 */
+void ObjectWatch(uint32_t word)
+{
+    if (ORIGINAL(0x5BA2, A0, word))
+        return;
+    charge(0x5BA2, 48);
+    wr32(CurrentTask + OBJ_WATCH, word);
+    wr16(CurrentTask + OBJ_WATCHED, rd16(word));
+}
+
+/* $5B7C */
+bool ObjectExpired(void)
+{
+    if (ORIGINAL(0x5B7C))
+        return !(cpu_reg(SR) & Z);
+    charge(0x5B7C, 52);
+    return rd16(CurrentTask + OBJ_WATCHED) != rd16(rd32(CurrentTask + OBJ_WATCH));
+}
+
+static void copy_long(uint32_t to, uint32_t from, uint32_t field)
+{
+    wr32(to + field, rd32(from + field));
+}
+
+/* $5E4C. A task that isn't an object is shorter than one, and what's copied from past its end is
+   something else's. AllocMemWait never fails, so the way out for that, at $5EBC, isn't here. The
+   same goes for the next two, at $5E3C and $5E10. */
+uint32_t ObjectAlloc(int16_t prio, uint32_t entry)
+{
+    if (ORIGINAL(0x5E4C, D0, (uint16_t)prio, A0, entry))
+        return cpu_reg(A0);
+    uint32_t me = CurrentTask;
+    charge(0x5E4C, 60);
+    IntsOff();
+    uint32_t object = SpawnTaskVbl(prio, OBJ_SIZE, entry);
+    charge(0x5E5C, 12);
+    charge(0x5E60, 364);
+    wr32(object + OBJ_PARENT, 0);
+    wr32(object + OBJ_CHILDREN, 0);
+    wr32(object + OBJ_SIBLING, 0);
+    wr32(object + OBJ_ANIM_START, 0);
+    wr32(object + OBJ_ANIM, 0);
+    wr16(object + OBJ_ANIM_TICKS, 0);
+    wr16(object + OBJ_ANIM_LEFT, 0);
+    copy_long(object, me, OBJ_WATCH);
+    wr16(object + OBJ_WATCHED, rd16(me + OBJ_WATCHED));
+    copy_long(object, me, OBJ_RECORD);
+    copy_long(object, me, 0x160); /* an enemy keeps its A4 there */
+    wr8(object + OBJ_FLAGS, 0);
+    wr8(object + OBJ_ON_LIFT, 0);
+    wr16(object + OBJ_FRAME, rd16(me + OBJ_FRAME));
+    copy_long(object, me, OBJ_X);
+    copy_long(object, me, OBJ_Y);
+    IntsOn(0x5EAE);
+    charge(0x5EB8, 24);
+    return object;
+}
+
+/* $5E34: the original waits until there's memory for it */
+uint32_t ObjectAllocRetry(int16_t prio, uint32_t entry)
+{
+    if (ORIGINAL(0x5E34, D0, (uint16_t)prio, A0, entry))
+        return cpu_reg(A0);
+    charge(0x5E34, 24);
+    charge(0x5E38, 20);
+    uint32_t object = ObjectAlloc(prio, entry);
+    charge(0x5E3A, 12);
+    charge(0x5E46, 24);
+    return object;
+}
+
+/* $5DEE */
+static void object_start(uint32_t object, int before)
+{
+    charge(0x5DEE, before + 88);
+    wr32(object + OBJ_X, 0);
+    wr32(object + OBJ_Y, 0);
+    wr32(object + OBJ_WATCH, ObjectEpoch);
+    wr16(object + OBJ_WATCHED, rd16(ObjectEpoch));
+    IntsOn(0x5E02);
+    charge(0x5E0C, 24);
+}
+
+/* $5DD2 */
+uint32_t ObjectSpawn(uint32_t entry)
+{
+    if (ORIGINAL(0x5DD2, A0, entry))
+        return cpu_reg(A0);
+    charge(0x5DD2, 56);
+    IntsOff();
+    uint32_t object = ObjectAllocRetry(0, entry);
+    charge(0x5DDE, 12);
+    object_start(object, 0);
+    return object;
+}
+
+/* $5DE2 */
+uint32_t ObjectSpawnPrio(int16_t prio, uint32_t entry)
+{
+    if (ORIGINAL(0x5DE2, D0, (uint16_t)prio, A0, entry))
+        return cpu_reg(A0);
+    charge(0x5DE2, 52);
+    IntsOff();
+    uint32_t object = ObjectAlloc(prio, entry);
+    charge(0x5DEC, 12);
+    object_start(object, -4);
+    return object;
+}
+
+/* $606A */
+void ObjectAnim(uint32_t anim, uint16_t ticks)
+{
+    if (ORIGINAL(0x606A, A0, anim, D0, ticks))
+        return;
+    uint32_t object = CurrentTask;
+    charge(0x606A, 76);
+    wr32(object + OBJ_ANIM_START, anim);
+    wr32(object + OBJ_ANIM, anim);
+    wr16(object + OBJ_ANIM_TICKS, ticks);
+    wr16(object + OBJ_ANIM_LEFT, 1);
+}
+
+/* $601C: the next frame, if it's time. After the last one, $FF starts again, $FE stops, and any
+   other byte from $80 on also ends the object. */
+static void ObjectAnimStep(void)
+{
+    uint32_t object = CurrentTask;
+    uint16_t left = (uint16_t)(rd16(object + OBJ_ANIM_LEFT) - 1);
+    charge(0x601C, 28);
+    wr16(object + OBJ_ANIM_LEFT, left);
+    if (!left) {
+        charge(0x6022, -4 + 32);
+        left = rd16(object + OBJ_ANIM_TICKS);
+        wr16(object + OBJ_ANIM_LEFT, left);
+        if (left) {
+            charge(0x602A, -4 + 36);
+            uint32_t at = rd32(object + OBJ_ANIM);
+            uint8_t frame = rd8(at++);
+            if (frame & 0x80) {
+                charge(0x6032, -4 + 16);
+                if (frame != 0xFF) {
+                    charge(0x6036, -4 + 16);
+                    if (frame != 0xFE) {
+                        charge(0x603A, -4 + 20);
+                        ObjectExpire();
+                    }
+                    charge(0x603E, 44);
+                    wr16(object + OBJ_ANIM_LEFT, 0);
+                    wr16(object + OBJ_ANIM_TICKS, 0);
+                    charge(0x6056, 16);
+                    return;
+                }
+                charge(0x6048, 24);
+                at = rd32(object + OBJ_ANIM_START);
+                frame = rd8(at++);
+                charge(0x604E, 28);
+            } else {
+                charge(0x604E, 28);
+            }
+            wr8(object + OBJ_FRAME + 1, frame);
+            wr32(object + OBJ_ANIM, at);
+        }
+    }
+    charge(0x6056, 16);
+}
+
+/* The frame that's to be drawn, or 0. */
+static uint32_t object_frame(uint32_t object)
+{
+    charge(0x5F3A, 24);
+    if (rd8(FrameSkip))
+        return 0;
+    charge(0x5F40, -4 + 28);
+    if (rd8(object + OBJ_FLAGS) & 4)
+        return 0;
+    charge(0x5F48, -4 + 32);
+    uint32_t frame = BankFrame(rd16(object + OBJ_FRAME));
+    charge(0x5F50, 12);
+    if (!frame)
+        return 0;
+    charge(0x5F52, -4 + 28);
+    if (rd8(object + OBJ_FLAGS) & 1) {
+        charge(0x5F5A, -4 + 20);
+        frame = FrameMirrorGet(frame);
+    }
+    return frame;
+}
+
+/* Makes the queue of list longer by so many bytes, and returns where they go. */
+static uint32_t queue_grow(uint32_t list, uint32_t size)
+{
+    uint32_t end = rd32(list + SCREEN_QUEUE_END);
+    wr32(list + SCREEN_QUEUE_END, end + size);
+    return end;
+}
+
+/* $5F3A. With bit 5 of its flags, it's drawn into the background, too, and stays there. What that
+   adds to the background's queue goes to the picture that's shown. With bit 6, the place where it's
+   drawn is put back in all three. */
+static void ObjectDraw(void)
+{
+    uint32_t object = CurrentTask, frame = object_frame(object);
+    if (!frame) {
+        charge(0x5F92, 16);
+        return;
+    }
+    int16_t x = (int16_t)rd16(object + OBJ_X), y = (int16_t)rd16(object + OBJ_Y), bottom = 200;
+    charge(0x5F5E, 60);
+    if (rd8(BossStageOn)) {
+        charge(0x5F72, -4 + 4);
+        bottom = 192;
+    }
+    charge(0x5F74, 40);
+    uint32_t drawn = rd32(CopperListOther), shown = rd32(CopperList), back = rd32(BlitSource);
+    if (rd8(object + OBJ_FLAGS) & 0x20) {
+        charge(0x5F94, 80);
+        SpriteDraw(frame, x, y, bottom, drawn);
+        charge(0x5FA2, 108);
+        uint32_t from = rd32(back + SCREEN_QUEUE_END);
+        SpriteDraw(frame, x, y, bottom, back);
+        charge(0x5FB4, 64);
+        uint32_t size = rd32(back + SCREEN_QUEUE_END) - from;
+        bool any = size != 0;
+        if (any) {
+            charge(0x5FC2, -4 + 84);
+            cpu_set_a3(shown);
+            wr32(back + SCREEN_QUEUE_END, from);
+            wr16(from, 0); /* before it's copied, so the shown picture's queue ends there, too */
+            for (uint32_t to = queue_grow(shown, size); size; size -= 2, from += 2, to += 2) {
+                charge(0x5FD4, 28);
+                wr16(to, rd16(from));
+            }
+        }
+        charge(0x5FDA, any ? -4 + 16 : 16);
+        return;
+    }
+    charge(0x5F82, -4 + 28);
+    if (rd8(object + OBJ_FLAGS) & 0x40) {
+        charge(0x5FDC, 60);
+        uint32_t from = rd32(drawn + SCREEN_QUEUE_END);
+        SpriteDraw(frame, x, y, bottom, drawn);
+        charge(0x5FE8, 64);
+        uint32_t size = rd32(drawn + SCREEN_QUEUE_END) - from;
+        if (!size) {
+            charge(0x5FDA, 16);
+            return;
+        }
+        charge(0x5FF6, -4 + 112);
+        cpu_set_a3(back);
+        uint32_t to = queue_grow(shown, size), to_back = queue_grow(back, size);
+        for (; size; size -= 2, from += 2, to += 2, to_back += 2) {
+            charge(0x600E, 40);
+            wr16(to, rd16(from));
+            wr16(to_back, rd16(from));
+        }
+        charge(0x6016, -4 + 40);
+        wr16(to, 0);
+        wr16(to_back, 0);
+        return;
+    }
+    charge(0x5F8A, -4 + 28);
+    SpriteDraw(frame, x, y, bottom, drawn);
+}
+
+/* $5F10. While ObjectsFrozen is set, it's only drawn. */
+bool ObjectStep(void)
+{
+    uint32_t object = CurrentTask;
+    if (ORIGINAL(0x5F10))
+        return !(cpu_reg(SR) & Z);
+    for (;;) {
+        charge(0x5F10, 24);
+        if (!rd8(ObjectsFrozen))
+            break;
+        charge(0x5F0A, 20);
+        ObjectDraw();
+        charge(0x5F0C, 20);
+        Yield();
+    }
+    charge(0x5F16, -4 + 20);
+    bool expired = ObjectExpired();
+    charge(0x5F1A, 12);
+    if (!expired) {
+        charge(0x5F1C, -4 + 20);
+        ObjectAnimStep();
+        charge(0x5F20, 20);
+        ObjectDraw();
+        charge(0x5F22, 28);
+        if (!(rd8(object + OBJ_FLAGS) & 2)) {
+            charge(0x5F2A, -4 + 20);
+            wr16(object + TASK_PRIO, rd16(object + OBJ_Y));
+        }
+        charge(0x5F30, 20);
+        Yield();
+        charge(0x5F34, 20);
+        expired = ObjectExpired();
+    }
+    charge(0x5F38, 16);
+    return expired;
+}
 
 /* bsr WaitFrame, bsr ObjectExpired and bne TaskExit, from at. */
 static void WaitFrameOrExit(uint32_t at)

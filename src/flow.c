@@ -9,7 +9,9 @@
 
 /* A high score. The list is a ring: the next one is at +0, and the one before at +4. */
 #define HISCORE_SIZE 0x18
+#define HISCORE_NAME 0x8
 #define HISCORE_SCORE 0x12
+#define HISCORE_LEVEL 0x16
 
 typedef struct {
     uint32_t player;
@@ -433,6 +435,308 @@ void HiScoreInit(void)
     HiScoreLoad();
 }
 
+/* $DE04 */
+static void HiScoreLine(uint32_t rank, uint32_t entry)
+{
+    charge(0xDE04, 32);
+    if (rank == 1) {
+        charge(0xDE0C, -4 + 44);
+        wr16(PrintCol, (uint16_t)(rd16(PrintCol) - 1));
+        PrintString(0xDE60); /* Top */
+        charge(0xDE18, 12);
+    } else {
+        charge(0xDE1A, 24);
+        PrintNumber(rank, 2);
+    }
+    charge(0xDE20, 20);
+    PrintSpace();
+    charge(0xDE24, 20);
+    PrintSpace();
+    charge(0xDE28, 52);
+    PrintNumber(rd32(entry + HISCORE_SCORE), 6);
+    charge(0xDE34, 20);
+    PrintSpace();
+    charge(0xDE38, 20);
+    PrintSpace();
+    charge(0xDE3C, 40);
+    PrintString(entry + HISCORE_NAME);
+    charge(0xDE46, 20);
+    PrintSpace();
+    charge(0xDE4A, 20);
+    PrintSpace();
+    charge(0xDE4E, 56);
+    PrintNumber((uint16_t)(rd16(entry + HISCORE_LEVEL) + 1), 2);
+    charge(0xDE5E, 16);
+}
+
+/* $DD9A */
+static void HiScoreText(void)
+{
+    charge(0xDD9A, 68);
+    wr16(PrintDelay, 0);
+    wr32(PrintColours, 0xE156);
+    PrintString(0xDDE6);
+    charge(0xDDAE, 52);
+    wr32(PrintColours, 0xE176);
+    uint32_t rank = 1;
+    for (uint32_t entry = HiScoreList;; rank++) {
+        charge(0xDDDE, 28);
+        entry = rd32(entry);
+        if (entry == HiScoreList)
+            break;
+        charge(0xDDC0, 68);
+        wr16(PrintCol, 4);
+        HiScoreLine(rank, entry);
+        charge(0xDDCC, 84);
+        wr32(PrintColours, 0xE196);
+        wr16(PrintRow, (uint16_t)(rd16(PrintRow) + 2));
+    }
+    charge(0xDDE4, 16);
+}
+
+/* $DD46: the table comes in from the top, a row in each frame, unless it's cut short. Then all of
+   it is there at once, but not if the attract mode goes on. */
+void TaskHiScoreReveal(void)
+{
+    charge(0xDD46, 32);
+    uint32_t row = rd32(Screen) + 200 * 160;
+    charge(0xDD50, 16);
+    wr8(AttractAbort, 0); /* a VBL can set it: a charge of its own */
+    charge(0xDD54, 20);
+    int before = 4;
+    for (int left = 200;; left--) {
+        charge(0xDD72, 24);
+        row -= 160;
+        if (!left)
+            break;
+        charge(0xDD5A, 20);
+        bool cut = AttractAbortCheck();
+        charge(0xDD5E, 12);
+        if (cut) {
+            before = 0;
+            break;
+        }
+        charge(0xDD60, -4 + 48);
+        ScrollDownFrom(1, row);
+        charge(0xDD6A, 20);
+        WaitFrame();
+        charge(0xDD6E, 28);
+    }
+    charge(0xDD7A, before + 24);
+    bool entry = rd8(EntryRunning), all = entry;
+    if (!entry) {
+        charge(0xDD80, -4 + 12);
+        all = !rd8(AttractAbort);
+        charge(0xDD84, 12);
+    }
+    if (all) {
+        charge(0xDD86, (entry ? 0 : -4) + 20);
+        PlayAreaRestore();
+        charge(0xDD8A, 20);
+        WaitFrame();
+        charge(0xDD8E, 20);
+        PlayAreaRestore();
+    }
+    charge(0xDD92, 28);
+    wr8(TableShown, 0xFF);
+    TaskExit();
+}
+
+/* $DD1C: from Screen, where it's written first */
+void HiScoreTable(void)
+{
+    if (ORIGINAL(0xDD1C))
+        return;
+    charge(0xDD1C, 20);
+    TextToScreen();
+    charge(0xDD20, 20);
+    HiScoreText();
+    charge(0xDD24, 20);
+    TextToLists();
+    charge(0xDD28, 56);
+    wr8(TableShown, 0);
+    SpawnTaskVblRetry(0, 0x116, 0xDD46); /* TaskHiScoreReveal */
+    bool shown;
+    do {
+        charge(0xDD3A, 20);
+        Yield();
+        charge(0xDD3E, 12);
+        shown = rd8(TableShown);
+        charge(0xDD42, 12);
+    } while (!shown);
+    charge(0xDD44, -4 + 16);
+}
+
+/* $DAD8: the table, and three that walk around it, unless somebody plays */
+void HiScoreShow(void)
+{
+    if (ORIGINAL(0xDAD8))
+        return;
+    charge(0xDAD8, 20);
+    bool active = AnyPlayerActive();
+    charge(0xDADC, 12);
+    if (!active) {
+        charge(0xDADE, -4 + 20);
+        ScreenClear();
+        charge(0xDAE2, 20);
+        WaitFrame();
+        charge(0xDAE6, 20);
+        WaitFrame();
+        charge(0xDAEA, 28);
+        PaletteSet(0x55B6);
+        charge(0xDAF2, 20);
+        ScreenFill();
+        charge(0xDAF6, 20);
+        HiScoreTable();
+        charge(0xDAFA, 12);
+        bool cut = rd8(AttractAbort);
+        charge(0xDAFE, 12);
+        if (!cut) {
+            charge(0xDB00, -4 + 28);
+            ObjectSpawn(0xE060); /* TaskWalker0 */
+            charge(0xDB08, 28);
+            ObjectSpawn(0xE08A); /* TaskWalker1 */
+            charge(0xDB10, 28);
+            ObjectSpawn(0xE032); /* TaskWalker2 */
+            charge(0xDB18, 28);
+            WaitTicksAbortable(650);
+            charge(0xDB20, 16);
+            wr16(ObjectEpoch, (uint16_t)(rd16(ObjectEpoch) + 1));
+            charge(0xDB24, 20);
+            WaitFrame();
+        }
+    }
+    charge(0xDB28, 16);
+}
+
+/* A walker's, past an object's */
+#define WALK_DX 0x16C     /* 16.16 */
+#define WALK_TARGET 0x170 /* where it stops at the top */
+#define WALK_DELAY 0x172  /* until it goes there */
+
+typedef struct {
+    int16_t x, target, y;
+    int32_t dx;
+    uint16_t delay;
+    uint8_t bank;
+} walk;
+
+static void walk_set(const walk *w)
+{
+    uint32_t object = CurrentTask;
+    wr16(object + OBJ_X, (uint16_t)w->x);
+    wr16(object + WALK_TARGET, (uint16_t)w->target);
+    wr16(object + OBJ_Y, (uint16_t)w->y);
+    wr32(object + WALK_DX, (uint32_t)w->dx);
+    wr16(object + WALK_DELAY, w->delay);
+    wr8(object + OBJ_FRAME, w->bank);
+}
+
+static bool walk_step(uint32_t at, int before)
+{
+    uint32_t object = CurrentTask;
+    charge(at, before + 60);
+    wr32(object + OBJ_X, rd32(object + OBJ_X) + rd32(object + WALK_DX));
+    bool expired = ObjectStep();
+    charge(at + 12, 12);
+    return expired;
+}
+
+/* $E0B6: once across the screen, then again at its top until where it stops. If Space was the last
+   key, the third one drops something there. */
+static void Walk(void)
+{
+    uint32_t object = CurrentTask;
+    int before = 0;
+    int16_t x;
+    charge(0xE0B6, 32);
+    ObjectAnim(0xE146, 6);
+    charge(0xE0C0, 16);
+    uint16_t start = rd16(object + OBJ_X);
+    for (;;) {
+        if (walk_step(0xE0C4, 0))
+            break;
+        charge(0xE0D2, -4 + 32);
+        x = (int16_t)rd16(object + OBJ_X);
+        if (x < -16)
+            break;
+        charge(0xE0DC, -4 + 20);
+        if (x >= 0x150) {
+            before = -4;
+            break;
+        }
+    }
+    charge(0xE0E2, before + 56);
+    wr16(object + OBJ_X, start);
+    wr16(object + OBJ_Y, 0x24);
+    uint16_t delay = rd16(object + WALK_DELAY);
+    if (delay) {
+        charge(0xE0F2, -4 + 20);
+        YieldN(delay);
+    }
+    for (;;) {
+        charge(0xE0F6, 36);
+        x = (int16_t)(rd16(object + OBJ_X) - rd16(object + WALK_TARGET));
+        if (x < 0) {
+            charge(0xE100, -4 + 4);
+            x = (int16_t)-x;
+        }
+        charge(0xE102, 16);
+        before = 0;
+        if (x <= 1)
+            break;
+        before = -4;
+        if (walk_step(0xE106, -4))
+            break;
+    }
+    charge(0xE114, before + 28);
+    if (rd8(object + OBJ_FRAME) == 2) {
+        charge(0xE11C, -4 + 16);
+        uint16_t key = rd16(LastKeyCode);
+        charge(0xE122, 12);
+        if (key == 0x39) {
+            charge(0xE124, -4 + 28);
+            charge(0x5E4A, 4);
+            ObjectAlloc(0, 0xDFEC); /* TaskWalkDrop */
+            charge(0xE12C, 20);
+            ObjectStep();
+            charge(0xE130, 20);
+            ObjectExpire();
+        }
+    }
+    charge(0xE134, 32);
+    ObjectAnim(0xE14B, 10);
+    charge(0xE13E, 20);
+    ObjectStepUntil();
+    charge(0xE142, 12);
+    ObjectExit();
+}
+
+/* $E060, $E08A, $E032 */
+void TaskWalker0(void)
+{
+    charge(0xE060, 136);
+    walk_set(&(walk){-16, 0x80, 0x58, 0x10000, 0, 0});
+    wr8(CurrentTask + OBJ_FLAGS, rd8(CurrentTask + OBJ_FLAGS) | 1);
+    Walk();
+}
+void TaskWalker1(void)
+{
+    charge(0xE08A, 24);
+    YieldN(20);
+    charge(0xE090, 104);
+    walk_set(&(walk){0x150, 0xC0, 0x88, -0x10000, 30, 1});
+    Walk();
+}
+void TaskWalker2(void)
+{
+    charge(0xE032, 28);
+    YieldN(150);
+    charge(0xE03A, 116);
+    walk_set(&(walk){0x14C, 0xA0, 0x88, -0x18000, 0, 2});
+    Walk();
+}
+
 /* $E522 */
 void TitlePictureLoad(void)
 {
@@ -692,6 +996,181 @@ void PictureScreen(uint16_t picture)
 }
 
 #define LEVELS 40
+#define MAP_SIZE 0xE0u /* 14 rows of 16 cells */
+
+/* $52CA: the two banks that a level's record has */
+void LevelBanksRef(uint32_t record)
+{
+    if (ORIGINAL(0x52CA, A0, record))
+        return;
+    charge(0x52CA, 60);
+    BankRef(rd8(record + 0x10));
+    charge(0x52DC, 20);
+    BankRef(rd8(record + 0x11));
+}
+
+static void epoch_ends(uint32_t at, uint32_t epoch)
+{
+    charge(at, 16);
+    wr16(epoch, (uint16_t)(rd16(epoch) + 1));
+}
+
+/* $52FE: a level, from its load until it's over or nobody plays any more. What tasks of the VBL
+   look at has its own charges. */
+void LevelPlay(void)
+{
+    static const uint8_t banks[] = {0x14, 0xF, 0x15, 0x13, 0x10}; /* that every level has */
+    uint16_t first;
+    if (ORIGINAL(0x52FE))
+        return;
+    charge(0x52FE, 20);
+    bool active = AnyPlayerActive();
+    charge(0x5302, 12);
+    if (!active) {
+        charge(0x5486, 16);
+        return;
+    }
+    charge(0x5306, 20);
+    LoadingScreen();
+    charge(0x530A, 20);
+    uint32_t record = LevelRecordSet();
+    charge(0x530E, 20);
+    LevelBanksRef(record);
+    charge(0x5310, 32);
+    uint16_t pack = LevelMapPack(rd16(LevelIndex), &first);
+    charge(0x5318, 32);
+    wr16(MapFirstLevel, first);
+    MapPackRequest(pack);
+    for (uint32_t i = 0; i < sizeof banks; i++) {
+        charge(0x5320 + 6 * i, 24);
+        BankRef(banks[i]);
+    }
+    charge(0x533E, 20);
+    BankFreeUnused();
+    charge(0x5342, 20);
+    MapPackFreeStale();
+    charge(0x5346, 20);
+    BankLoadPending();
+    charge(0x534A, 20);
+    MapPackLoadPending();
+    charge(0x534E, 20);
+    DiskMotorOff();
+    charge(0x5354, 24);
+    BankMirror(0x14);
+    charge(0x535A, 24);
+    BankMirror(0xF);
+    uint16_t map = (uint16_t)(rd16(LevelIndex) - rd16(MapFirstLevel));
+    charge(0x5360, 80 + mulu_cycles(MAP_SIZE, 4));
+    wr32(LevelMap, rd32(MapMaps) + map * MAP_SIZE);
+    wr16(LevelCount, (uint16_t)(rd16(LevelCount) + 1));
+    charge(0x537A, 20);
+    WaitFrame();
+    charge(0x537E, 20);
+    WaitFrame();
+    charge(0x5382, 16);
+    wr8(LevelOver, 0);
+    charge(0x5386, 16);
+    wr8(GameQuit, 0);
+    charge(0x538A, 20);
+    MapDraw();
+    charge(0x538E, 20);
+    LevelFloors();
+    charge(0x5392, 20);
+    LevelFlowers();
+    charge(0x5396, 20);
+    LevelLadders();
+    charge(0x539A, 20);
+    LevelCellPairs();
+    charge(0x539E, 20);
+    LevelLifts();
+    charge(0x53A2, 20);
+    LevelBobbers();
+    charge(0x53A6, 20);
+    EnemiesSpawn();
+    charge(0x53AA, 16);
+    wr16(HurryOn, 0); /* and HurryPaused */
+    charge(0x53AE, 64);
+    wr32(0x1368A, 0);               /* meaning unknown */
+    SpawnTaskVbl(0, 0x116, 0xA552); /* TaskLevelEnd */
+    charge(0x53C0, 40);
+    SpawnTaskVbl(0, 0x116, 0xA50C); /* TaskHurry */
+    charge(0x53CE, 24);
+    if (rd8(ScreenCleared)) {
+        charge(0x53D4, -4 + 20);
+        FadeOut();
+        charge(0x53D8, 36);
+        PaletteSet(rd32(MapPalette));
+        charge(0x53E0, 20);
+        HudPanelDraw();
+        charge(0x53E6, 20);
+        QueueClearBoth();
+        charge(0x53EA, 20);
+        FadeIn();
+        charge(0x53EE, 12);
+    } else { /* the last level is still there */
+        charge(0x53F0, 36);
+        PaletteSet(rd32(MapPalette));
+        charge(0x53F8, 28);
+        if (rd16(LevelIndex) >= 2) {
+            charge(0x5400, -4 + 20);
+            LevelSlideIn();
+            charge(0x5404, 12);
+        } else {
+            charge(0x5406, 20);
+            LevelSlideIn();
+        }
+    }
+    charge(0x540A, 16);
+    wr16(0x1366E, 0); /* meaning unknown */
+    charge(0x540E, 16);
+    wr8(InGame, 0xFF);
+    charge(0x5412, 16);
+    wr8(RenderInGame, 0xFF);
+    charge(0x5416, 24);
+    if (!rd8(DemoMode)) {
+        charge(0x541C, -4 + 20);
+        LevelSong();
+        charge(0x5420, 20);
+        wr16(SongRequest, rd16(SongLevel));
+    }
+    int before = 0;
+    for (bool over = false; !over;) {
+        charge(0x5426, 20);
+        Yield();
+        charge(0x542A, 20);
+        active = AnyPlayerActive();
+        charge(0x542E, 12);
+        if (!active)
+            break;
+        charge(0x5430, -4 + 12);
+        over = rd8(LevelOver);
+        charge(0x5434, 12);
+        before = over ? -4 : 0;
+    }
+    charge(0x5436, before + 24);
+    WaitTicks(30);
+    charge(0x543C, 16);
+    wr8(InGame, 0);
+    epoch_ends(0x5440, ObjectEpoch);
+    epoch_ends(0x5444, ShotEpoch);
+    epoch_ends(0x5448, EnemyEpoch);
+    charge(0x544C, 16);
+    wr8(RenderInGame, 0);
+    charge(0x5450, 20);
+    BlitQueueWait();
+    epoch_ends(0x5454, PlayerEpoch);
+    charge(0x5458, 32);
+    MapPackUnref();
+    charge(0x5460, 20);
+    LevelBanksUnref();
+    for (uint32_t i = 0; i < sizeof banks; i++) {
+        charge(0x5464 + 6 * i, 24);
+        BankUnref(banks[i]);
+    }
+    charge(0x5482, 16);
+    wr8(ScreenCleared, 0);
+    charge(0x5486, 16);
+}
 
 /* $508A: from the first level on, or a demo's one, until nobody plays any more. What tasks of the
    VBL look at has its own charges, here and in RunDemo. */

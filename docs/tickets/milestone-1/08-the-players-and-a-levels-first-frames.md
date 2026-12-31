@@ -6,6 +6,7 @@ Status: ready-for-agent
 
 - **New, and most of the work:** `SpriteDraw16`, `HudPanelDraw` and `TextGlyph`. `SpriteDraw16` is `SpriteDraw32` for a narrower sprite, and it leaves its last `A4` too.
 - The players' code is the Amiga's. `PlayerStep`, `PlayerTerrain` and `FlowerPick` are near.
+- **`PlayerTerrain` (`$B748`) gets what the last task left in `D7`** when `$B5B0` calls it, and only its time depends on that (ADR 0005).
 - `DemoStreamStart` plays a demo's inputs.
 
 **N:** frame 2034 of `every-level`, 2262 of `two-player` and 2270 of `one-player`. `attract-loop` stays at 2235.
