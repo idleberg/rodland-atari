@@ -242,7 +242,7 @@ static void leave_out(const char *name)
         s++;
     for (const trap *t = Traps; s < SymbolCount && t < Traps + TrapCount; t++)
         if (t->kind != TRAP_EXACT && Symbols[s].addr >= t->addr && Symbols[s].addr < t->end)
-            LeftOut = t->addr;
+            LeftOut = trap_whole(t)->addr;
     if (!strcmp(name, "all"))
         LeftOut = EVERYTHING;
     if (!LeftOut)

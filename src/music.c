@@ -13,6 +13,7 @@
 #define CH_PERIOD_HIGH 0x8
 #define CH_PERIOD_LOW 0xA
 #define CH_VOLUME 0xC
+#define SOUND_CHIP 0xFFFF8800 /* in A4, from $8800.w */
 
 /* $EFDE */
 void ChannelStop(uint32_t channel)
@@ -22,7 +23,7 @@ void ChannelStop(uint32_t channel)
     charge(0xEFDE, 20);
     charge(0xEFE6, 16);
     psg_write(rd8(channel + CH_VOLUME), rd8(channel + CH_VOLUME + 1));
-    cpu_set_a4(0xFFFF8800); /* the sound chip, from $8800.w */
+    cpu_set_a4(SOUND_CHIP);
     charge(0xEFEA, 44);
     wr16(channel + CH_PRIORITY, 0);
     wr16(channel + CH_OWNER, 0);
@@ -57,6 +58,87 @@ void AudioInit(void)
         charge(0xEF94, 24);
     }
     charge(0xEF9E, 4 + 16);
+}
+
+/* $EFF2: gives a sound the channel with the lowest priority, without its noise. Or 0, if all of
+   them have a higher one than the sound. */
+uint32_t ChannelAlloc(uint16_t priority, uint16_t owner)
+{
+    if (ORIGINAL(0xEFF2, D0, priority, D1, owner))
+        return cpu_reg(A1);
+    uint32_t channel = AudioChannels, second = channel + 14, third = second + 14;
+    charge(0xEFF2, 68);
+    cpu_set_a4(SOUND_CHIP);
+    if (rd16(second + CH_PRIORITY) < rd16(channel + CH_PRIORITY)) {
+        charge(0xF00C, -4 + 8);
+        channel = second;
+    }
+    charge(0xF00E, 36);
+    if (rd16(third + CH_PRIORITY) < rd16(channel + CH_PRIORITY)) {
+        uint32_t higher = channel;
+        charge(0xF018, -4 + 8);
+        channel = third, third = higher;
+    }
+    cpu_set_a3(third);
+    charge(0xF01A, 24);
+    if (priority < rd16(channel + CH_PRIORITY)) {
+        charge(0xF056, 28);
+        return 0;
+    }
+    charge(0xF020, -4 + 32);
+    wr16(channel + CH_PRIORITY, priority);
+    wr16(channel + CH_OWNER, owner);
+    charge(0xF02A, 28);
+    psg_write(rd8(channel + CH_VOLUME), rd8(channel + CH_VOLUME + 1));
+    charge(0xF032, 28);
+    psg_write(rd8(channel + CH_PERIOD_HIGH), rd8(channel + CH_PERIOD_HIGH + 1));
+    charge(0xF03A, 64);
+    psg_write(rd8(channel + CH_PERIOD_LOW), rd8(channel + CH_PERIOD_LOW + 1));
+    uint8_t on = rd8(PsgMixer + 1) & rd8(channel + CH_TONE_ON);
+    wr8(PsgMixer + 1, on | rd8(channel + CH_NOISE_OFF));
+    charge(0xF04E, 36);
+    psg_write(rd8(PsgMixer), rd8(PsgMixer + 1));
+    return channel;
+}
+
+#define PeriodTable 0xF090u /* a word for each note of the lowest octave */
+#define OCTAVE 0xC0         /* notes, 16 for a semitone */
+
+/* $F05C */
+static void ChannelPeriodSet(uint32_t channel, uint16_t period)
+{
+    charge(0xF05C, 24);
+    cpu_set_a4(SOUND_CHIP);
+    charge(0xF066, 56);
+    psg_write(rd8(channel + CH_PERIOD_LOW), (uint8_t)period);
+    charge(0xF072, 32);
+    psg_write(rd8(channel + CH_PERIOD_HIGH), (uint8_t)(period >> 8));
+}
+
+/* $F078 */
+void ChannelNoteSet(uint32_t channel, uint16_t note)
+{
+    if (ORIGINAL(0xF078, D0, note, A1, channel))
+        return;
+    int octave = 0;
+    charge(0xF078, 12);
+    charge(0xF07E, 20);
+    for (; note >= OCTAVE; note -= OCTAVE, octave++)
+        charge(0xF07E, 20);
+    octave &= 63; /* a shift by a register */
+    charge(0xF084, -4 + 40 + ((2 * octave + 3) & ~3));
+    ChannelPeriodSet(channel, octave < 16 ? rd16(PeriodTable + 2u * note) >> octave : 0);
+}
+
+/* $F210 */
+void ChannelVolumeSet(uint32_t channel, uint8_t volume)
+{
+    if (ORIGINAL(0xF210, D0, volume, A1, channel))
+        return;
+    charge(0xF210, 24);
+    cpu_set_a4(SOUND_CHIP);
+    charge(0xF21A, 32);
+    psg_write(rd8(channel + CH_VOLUME), volume);
 }
 
 #define MusicTempoAcc 0x13910u
@@ -154,6 +236,22 @@ static void MusicSetSong(uint16_t song)
     charge(0xFDA4, 16);
 }
 
+/* A voice lets go of its channel, if that's still its own. Two routines have the same code for it,
+   and at is where they look at the channel. */
+static void leave_channel(uint32_t voice, uint32_t at)
+{
+    uint32_t channel = rd32(voice + V_CHANNEL);
+    if (!channel)
+        return;
+    charge(at, -4 + 36);
+    if (rd16(channel + CH_OWNER) == rd16(voice + V_OWNER)) {
+        charge(at + 10, -4 + 20);
+        ChannelStop(channel);
+        charge(at + 14, 24);
+        wr32(voice + V_CHANNEL, 0);
+    }
+}
+
 /* $101A6: a track's end */
 void MusicCmdEnd(uint32_t voice)
 {
@@ -161,25 +259,113 @@ void MusicCmdEnd(uint32_t voice)
         return;
     charge(0x101A6, 40);
     wr8(voice + V_ON, 0);
-    uint32_t channel = rd32(voice + V_CHANNEL);
-    if (channel) {
-        charge(0x101AE, -4 + 36);
-        if (rd16(channel + CH_OWNER) == rd16(voice + V_OWNER)) {
-            charge(0x101B8, -4 + 20);
-            ChannelStop(channel);
-            charge(0x101BC, 24);
-            wr32(voice + V_CHANNEL, 0);
-        }
-    }
+    leave_channel(voice, 0x101AE);
     charge(0x101C0, 16);
 }
 
-/* $10222 and $10224, which no song has: the second makes the border green */
-void MusicCmdNone(void) { charge(0x10222, 16); }
-void MusicCmdGreen(void)
+/* $10170: a loop from here on, so many times. It's on the voice's stack until MusicCmdLoopEnd. */
+static void MusicCmdLoop(uint32_t voice, uint8_t times, uint32_t at)
 {
-    charge(0x10224, 32);
-    hw_wr16(IO_PALETTE, 0x00F0);
+    charge(0x10170, 28);
+    uint16_t left = (uint16_t)(rd16(voice + V_STACK_LEFT) - 8);
+    wr16(voice + V_STACK_LEFT, left);
+    if (left & 0x8000) {
+        MusicCmdEnd(voice);
+        return;
+    }
+    charge(0x10176, -4 + 88);
+    uint32_t loop = rd32(voice + V_STACK) - 8;
+    wr32(voice + V_STACK, loop);
+    wr16(loop, 0x4C4D);
+    wr16(loop + 2, times);
+    wr32(loop + 4, at);
+}
+
+/* One of MusicCmdTable's, with the track at `at` after it. It returns where that goes on. The
+   others just set something in the voice's record. */
+static uint32_t MusicCmd(uint32_t command, uint32_t voice, uint32_t at, uint8_t arg)
+{
+    switch (command) {
+    case 0x10170:
+        MusicCmdLoop(voice, arg, at);
+        break;
+    case 0x10188:
+        return MusicCmdLoopEnd(voice, at);
+    case 0x101A6:
+        MusicCmdEnd(voice);
+        break;
+    case 0x101C2: /* V_VIBRATO to V_TRILL: off or on */
+    case 0x101C8:
+    case 0x101CE:
+    case 0x101D4:
+    case 0x101DA:
+        charge(command, 32);
+        wr8(voice + V_VIBRATO + (command - 0x101C2) / 6, arg ? 0xFF : 0);
+        break;
+    case 0x101E0: /* V_VOLUME to V_VIBRATO_LENGTH */
+    case 0x101E6:
+    case 0x101EC:
+    case 0x101F2:
+    case 0x101F8:
+    case 0x101FE:
+    case 0x10204:
+        charge(command, 28);
+        wr16(voice + V_VOLUME + (command - 0x101E0) / 3, arg);
+        break;
+    case 0x1020A:
+        charge(command, 28);
+        wr16(voice + V_RELEASE_SHIFT, arg);
+        break;
+    case 0x10210:
+        charge(command, 28);
+        wr16(voice + V_RELEASE_STEP, arg);
+        break;
+    case 0x10216:
+        charge(command, 28);
+        wr8(voice + V_TRANSPOSE, arg);
+        break;
+    case 0x1021C:
+        charge(command, 28);
+        wr16(MusicTempo, arg);
+        break;
+    case 0x10222: /* no song has this one, or the next, which makes the border green */
+        charge(command, 16);
+        break;
+    case 0x10224:
+        charge(command, 32);
+        hw_wr16(IO_PALETTE, 0x00F0);
+        break;
+    default:
+        stop("the music has no command at $%06X", (unsigned)command);
+    }
+    return at;
+}
+
+/* $FF6A: a note starts, on a new channel, or a rest */
+void VoiceNoteOn(uint32_t voice)
+{
+    if (ORIGINAL(0xFF6A, A0, voice))
+        return;
+    charge(0xFF6A, 28);
+    leave_channel(voice, 0xFF70);
+    charge(0xFF82, 24);
+    if (rd16(voice + V_NOTE)) {
+        charge(0xFF88, -4 + 56);
+        uint32_t channel = ChannelAlloc(rd16(voice + V_PRIORITY), rd16(voice + V_OWNER));
+        charge(0xFF98, 28);
+        wr32(voice + V_CHANNEL, channel);
+        if (channel) {
+            int shift = rd16(voice + V_RELEASE_SHIFT) & 63;
+            charge(0xFF9E, -4 + 148 + ((2 * shift + 1) & ~3));
+            wr16(voice + V_VIBRATO_WAITS, rd16(voice + V_VIBRATO_DELAY));
+            wr16(voice + V_VIBRATO_BY, rd16(voice + V_VIBRATO_STEP));
+            wr16(voice + V_VIBRATO_LEFT, (uint16_t)((int16_t)rd16(voice + V_VIBRATO_LENGTH) >> 1));
+            wr16(voice + V_VIBRATO_AT, 0);
+            wr16(voice + V_RELEASE_WAIT, shift < 16 ? rd16(voice + V_WAIT) >> shift : 0);
+            wr16(voice + V_RELEASE_AT, 0);
+        }
+    }
+    charge(0xFFCA, 16);
 }
 
 /* $FF34: the track's commands up to its next note */
@@ -209,6 +395,7 @@ static void VoiceSequence(uint32_t voice)
             }
             charge(0xFF48, -4 + 60);
             at = MusicCmd(rd32(MusicCmdTable + (uint8_t)(4 * next)), voice, at + 2, rd8(at + 1));
+            cpu_set_a3(at);
             charge(0xFF58, 12);
         }
     }

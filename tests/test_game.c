@@ -146,10 +146,27 @@ static void end_program(void)
     memcpy(Before, ram, sizeof ram);
 }
 
-/* Runs the program that's in Before both ways. The routine may be EVERYTHING. */
-static void compare_ended(const char *name, uint32_t routine)
+/* What C leaves: the state at its end is in C, CIo and CPsg, and its checkpoints are Seen[0]. */
+static uint8_t CIo[IO_SIZE], CPsg[16];
+static int CCount;
+
+/* Runs the program that's in Before in C. */
+static void run_in_c(void)
 {
-    static uint8_t io[IO_SIZE], psg[16];
+    memcpy(ram, Before, sizeof ram);
+    Run = 0;
+    run(0);
+    CCount = Count;
+    clear_stacks(ram);
+    memcpy(C, ram, sizeof ram);
+    memset(C + STACK - 0x400, 0, 0x400);
+    memcpy(CIo, Io, sizeof CIo);
+    memcpy(CPsg, Psg, sizeof CPsg);
+}
+
+/* Runs it again with the routine, which may be EVERYTHING, left to the original. */
+static void compare_with_c(const char *name, uint32_t routine)
+{
     bool translated = routine == EVERYTHING;
     for (int i = 0; i < TrapCount; i++)
         translated |= Traps[i].addr == routine;
@@ -158,22 +175,14 @@ static void compare_ended(const char *name, uint32_t routine)
         abort();
     }
     memcpy(ram, Before, sizeof ram);
-    Run = 0;
-    run(0);
-    int count = Count;
-    clear_stacks(ram);
-    memcpy(C, ram, sizeof ram);
-    memcpy(io, Io, sizeof io);
-    memcpy(psg, Psg, sizeof psg);
-    memcpy(ram, Before, sizeof ram);
     Run = 1;
     run(routine);
     clear_stacks(ram);
-    for (int i = 0; i < count || i < Count; i++)
-        if (count != Count || Seen[0][i].clock != Seen[1][i].clock ||
+    for (int i = 0; i < CCount || i < Count; i++)
+        if (CCount != Count || Seen[0][i].clock != Seen[1][i].clock ||
             Seen[0][i].sum != Seen[1][i].sum) {
             printf("%s: checkpoint %d of %d and %d: C %lld %08X, the original %lld %08X\n", name, i,
-                   count, Count, (long long)Seen[0][i].clock, (unsigned)Seen[0][i].sum,
+                   CCount, Count, (long long)Seen[0][i].clock, (unsigned)Seen[0][i].sum,
                    (long long)Seen[1][i].clock, (unsigned)Seen[1][i].sum);
             for (uint32_t a = 0; a < RAM_SIZE; a++)
                 if (C[a] != ram[a] && (a < STACK - 0x400 || a >= STACK)) {
@@ -182,16 +191,16 @@ static void compare_ended(const char *name, uint32_t routine)
                 }
             abort();
         }
-    memset(C + STACK - 0x400, 0, 0x400);
     memset(ram + STACK - 0x400, 0, 0x400);
     assert(memcmp(C, ram, sizeof ram) == 0);
-    assert(memcmp(io, Io, sizeof io) == 0 && memcmp(psg, Psg, sizeof psg) == 0);
+    assert(memcmp(CIo, Io, sizeof CIo) == 0 && memcmp(CPsg, Psg, sizeof CPsg) == 0);
 }
 
 static void compare(const char *name, uint32_t routine)
 {
     end_program();
-    compare_ended(name, routine);
+    run_in_c();
+    compare_with_c(name, routine);
 }
 
 /* With each routine left to the original, and then with everything. So C also calls each of them.
@@ -199,9 +208,10 @@ static void compare(const char *name, uint32_t routine)
 static void compare_each(const char *names, const uint32_t *routines)
 {
     end_program();
+    run_in_c();
     for (; *routines; routines++)
-        compare_ended(names, *routines);
-    compare_ended(names, EVERYTHING);
+        compare_with_c(names, *routines);
+    compare_with_c(names, EVERYTHING);
 }
 
 /* --- The routines --- */
@@ -354,8 +364,8 @@ static void write_splits(void)
    and bytes that the game never gets from it. VBLs come while the last one's ticks still run. */
 static void test_the_interrupts(void)
 {
-    static const uint32_t routines[] = {0xC45A, 0xC528, 0xC55A, 0xC56A, 0xC820,
-                                        0xC8C2, 0xC8D4, 0xEDBC, 0};
+    static const uint32_t routines[] = {0xC45A, 0xC528, 0xC55A, 0xC56A, 0xC820, 0xC8C2,
+                                        0xC8D4, 0xEDA8, 0xEDB6, 0xEDBC, 0xEDF6, 0};
     LastFrame = 20;
     for (int i = 0; i < 20; i++) {
         uint32_t tasks[2];
@@ -387,7 +397,6 @@ static void test_the_interrupts(void)
         }
         set_word(IntsOffNest, 0);
         set_word(FramesPerPicture, rnd(3));
-        set_long(VEC_TIMER_B, 0xEDF6);
         set_d(0, 0);
         call(0xC8C2);
         for (int b = 0; b < 3; b++) /* the third one has to wait */
@@ -403,7 +412,8 @@ static void test_the_interrupts(void)
             set_byte(CheatHelps, rnd(7));
             set_byte(Player1 + P_RECORDING, rnd(3) ? 0 : 0xFF);
             set_byte(Player2 + P_RECORDING, rnd(3) ? 0 : 0xFF);
-            set_long(PaletteSplits, rnd(2) ? SPLITS : 0);
+            set_a(6, Vars), set_a(0, SPLITS);
+            call(rnd(2) ? 0xEDA8 : 0xEDB6); /* PaletteSplitsSet, PaletteSplitsClear */
             set_long(PaletteNext + 4 * rnd(8), rnd(0x1000000));
             /* the MIDI port has a byte, or something that KeyboardInt takes for one more */
             set_byte(IO_START + ACIA_MIDI_CTRL, rnd(3) ? 0 : ONE_OF(0x80, 0x20, 0xA0));
@@ -486,7 +496,7 @@ static void test_the_screens(void)
         }
         LastFrame = 20;
         compare_each("the screens", routines);
-        compare_ended("CopperInit", 0xC648);
+        compare_with_c("CopperInit", 0xC648);
         LastFrame = 2;
         assert(rd32(RESULTS) == 1 && rd16(TaskCount) == 0);
     }
@@ -614,8 +624,9 @@ static void test_a_VBL_in_BlitQueueWait(void)
         op(0x60FE); /* the clock isn't compared: the VBL can come between two instructions that
                        share a cycle */
         memcpy(Before, ram, sizeof ram);
-        compare_ended("a VBL in BlitQueueWait", 0xC7FC);
-        compare_ended("a VBL in BlitQueueWait", EVERYTHING);
+        run_in_c();
+        compare_with_c("a VBL in BlitQueueWait", 0xC7FC);
+        compare_with_c("a VBL in BlitQueueWait", EVERYTHING);
         assert(rd32(RESULTS + 4) > 100 && rd32(RESULTS) == 800);
     }
     LastFrame = 2;
@@ -626,13 +637,14 @@ static void test_a_VBL_in_BlitQueueWait(void)
 #define TEXTS 0x36000
 static void test_the_text(void)
 {
-    static const uint32_t routines[] = {0xC77A, 0xC782, 0xD8DC, 0xD8EC, 0xD9FC, 0xDA20, 0};
+    static const uint32_t routines[] = {0xC760, 0xC77A, 0xC782, 0xD8DC, 0xD8EC,
+                                        0xD986, 0xD9FC, 0xDA20, 0};
     for (int i = 0; i < 10; i++) {
         begin();
         set_screens();
         Code = TASKS;
-        call(0xD972); /* TextToLists */
         for (uint32_t n = 0; n < 8; n++) {
+            call(rnd(2) ? 0xD972 : 0xD986); /* TextToLists, TextToScreen */
             uint32_t text = TEXTS + 0x40 * n, length = rnd(24);
             for (uint32_t c = 0; c < length; c++)
                 wr8(text + c, (uint8_t)(rnd(4) ? 0x20 + rnd(0x60) : 0x80 + rnd(0x80)));
@@ -656,8 +668,13 @@ static void test_the_text(void)
             op_long(0x23CB, RESULTS + 8);
             op_long(0x23CC, RESULTS + 12);
             set_long(PaletteCurrent, PICTURE + 2 * rnd(0x1000));
-            set_word(FadeDark, rnd(3) ? rnd(0x60) : 0x18);
-            call(rnd(2) ? 0xC782 : 0xC77A); /* FadeIn, PaletteRefresh */
+            if (rnd(2)) {
+                set_word(FadeDark, rnd(3) ? rnd(0x60) : 0x18);
+                call(rnd(2) ? 0xC782 : 0xC77A); /* FadeIn, PaletteRefresh */
+            } else {
+                set_word(FadeDark, rnd(3) ? 0xA0 + rnd(0x60) : 0xE8);
+                call(0xC760); /* FadeOut */
+            }
         }
         op_long(0x4EF9, 0x5BD0); /* jmp TaskExit */
         begin_tasks();
@@ -672,6 +689,58 @@ static void test_the_text(void)
     }
 }
 
+/* Pictures of all sizes and places, also those that start above the screen, and then a flash.
+   Another task empties the queues, which the next picture waits for. */
+static void test_PictureBlit(void)
+{
+    static const uint32_t routines[] = {0xC5BA, 0xC5E8, 0xC63A, 0xC736, 0};
+    for (int i = 0; i < 20; i++) {
+        begin();
+        set_screens();
+        Code = TASKS;
+        for (int n = 0; n < 4; n++) {
+            uint32_t words = 1 + rnd(20), rows = rnd(rnd(4) ? 40 : 201);
+            set_d(0, 160 * rnd(217 - rows) + 8 * rnd(21 - words));
+            set_d(1, 16 * words + rnd(16));
+            set_d(2, rows);
+            set_a(2, rnd(4) ? 2 * words * rows : rnd(0x4000));
+            set_a(3, PICTURE + 2 * rnd(0x8000));
+            set_a(0, 0);
+            call(0xC5E8);             /* PictureBlit */
+            op_long(0x23CB, RESULTS); /* move.l A3,RESULTS, and A4 */
+            op_long(0x23CC, RESULTS + 4);
+            if (rnd(2))
+                call(0xC63A);
+            set_d(1, rnd(6)), set_d(2, rnd(30)), set_d(3, rnd(0x4000)), set_d(6, rnd(200));
+            set_a(0, PICTURE + 2 * rnd(0x8000)), set_a(4, PICTURE + 2 * rnd(0x8000));
+            call(0xC5BA);
+            op_long(0x23CB, RESULTS + 8);
+            op_long(0x23CC, RESULTS + 12);
+        }
+        call(0xC736);
+        op_long(0x23CB, RESULTS + 16);
+        op_long(0x23CC, RESULTS + 20);
+        op_long(0x4EF9, 0x5BD0); /* jmp TaskExit */
+        uint32_t other = Code;
+        for (int n = 0; n < 8; n++) {
+            set_d(0, 1 + rnd(3));
+            call(0x5C12); /* YieldN */
+            set_a(0, n & 1 ? CopperListA : CopperListB);
+            call(0xD7A8); /* QueueInit */
+        }
+        op_long(0x4EF9, 0x5BD0);
+        begin_tasks();
+        spawn(0x5C60, 0, TASKS); /* SpawnTaskMain */
+        spawn(0x5C60, 1, other);
+        for (int turn = 0; turn < 30; turn++) {
+            call(0x5BAC); /* RunTaskListMain */
+            checkpoint_here();
+        }
+        compare_each("PictureBlit", routines);
+        assert(rd16(TaskCount) == 1); /* TaskFlash */
+    }
+}
+
 /* A task that keeps what the one before it leaves in A3 and A4. */
 static void spawn_recorder(uint32_t in, uint32_t at, uint32_t kept)
 {
@@ -683,6 +752,42 @@ static void spawn_recorder(uint32_t in, uint32_t at, uint32_t kept)
     op_long(0x4EF9, at);
     Code = program;
     spawn(in, 1, at);
+}
+
+/* Waits that fire, a player or AttractAbort cuts short, and what they look at. */
+static void test_the_waits(void)
+{
+    static const uint32_t routines[] = {0x511A, 0x54D8, 0x5586, 0x5592, 0};
+    for (int i = 0; i < 10; i++) {
+        begin();
+        Code = TASKS;
+        for (uint32_t n = 0; n < 16; n++) {
+            call(0x5592);                 /* FireEdge */
+            op_long(0x56F9, RESULTS + n); /* sne RESULTS+n */
+            call(0x511A);                 /* AttractAbortCheck */
+            op_long(0x56F9, RESULTS + 0x10 + n);
+            set_byte(AbortOnFire, rnd(2) ? 0xFF : 0);
+            set_d(0, rnd(16) - 1);
+            call(rnd(6) ? 0x54D8 : 0x54D6); /* WaitTicksAbortable, and 50 frames */
+            call(0x5586);
+        }
+        op_long(0x4EF9, 0x5BD0); /* jmp TaskExit */
+        begin_tasks();
+        spawn(0x5C60, 0, TASKS); /* SpawnTaskMain */
+        for (int turn = 0; turn < 250; turn++) {
+            set_word(JoyPort0, rnd(4) ? rnd(16) : 0x80);
+            set_word(JoyPort1, rnd(4) ? rnd(16) : 0x80);
+            if (!rnd(4))
+                set_byte(FireReleased, rnd(256));
+            set_byte(AttractAbort, rnd(16) ? 0 : 0xFF);
+            set_byte(rnd(2) ? Player1 : Player2, rnd(16) ? 0 : 0xFF);
+            op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
+            call(0x5BAC);                /* RunTaskListMain */
+            checkpoint_here();
+        }
+        compare_each("the waits", routines);
+        assert(rd16(TaskCount) == 0);
+    }
 }
 
 /* All that the HUD can show. Sometimes its last step before a Yield lets a VBL in. */
@@ -723,16 +828,33 @@ static void test_the_HUD(void)
     LastFrame = 2;
 }
 
-/* One player comes and goes, with fire, the demos and a game that only just starts. In between, it
-   reads its input in all three ways. */
+/* The object of a player, which ends its life after a while, with a score. */
+static void write_player_object(void)
+{
+    uint32_t program = Code;
+    Code = 0xB27A;
+    set_d(0, 1 + rnd(8));
+    call(0x5C12);                 /* YieldN */
+    op(0x206D), op(0x15C);        /* movea.l OBJ_RECORD(A5),A0 */
+    op_long(0x06A8, rnd(100000)); /* addi.l #n,P_SCORE(A0) */
+    op(P_SCORE);
+    op(0x50E8), op(P_DEAD);  /* st P_DEAD(A0) */
+    op_long(0x4EF9, 0x5BD0); /* jmp TaskExit */
+    Code = program;
+}
+
+/* One player comes and goes, with fire and the demos, and lives until a game is over. In between,
+   it reads its input in all three ways. */
 static void test_the_player(void)
 {
-    static const uint32_t routines[] = {0xBD4E, 0xBE9E, 0};
+    static const uint32_t routines[] = {0xBD4E, 0xBD76, 0xBE9E, 0};
     for (int i = 0; i < 10; i++) {
         uint32_t player = i & 1 ? Player2 : Player1, joystick = i & 1 ? JoyPort0 : JoyPort1;
         begin();
         for (uint32_t a = PICTURE; a < PICTURE + 0x1000; a++)
             wr8(a, (uint8_t)rnd(rnd(2) ? 4 : 256));
+        write_player_object();
+        wr32(player + P_STREAMS, PICTURE + 0x100);
         wr32(player + P_JOY, joystick);
         begin_tasks();
         set_byte(InGame, 0);
@@ -747,7 +869,14 @@ static void test_the_player(void)
             }
             set_byte(JoinBlocked, rnd(4) ? 0 : 0xFF);
             set_byte(DemoMode, rnd(8) ? 0 : 0xFF);
-            set_byte(AbortOnFire, rnd(2) ? 0 : 0xFF); /* a game starts, and ends */
+            set_byte(AbortOnFire, rnd(12) ? 0xFF : 0); /* a game starts, and ends */
+            set_byte(InGame, rnd(4) ? 0xFF : 0);
+            set_byte(LevelOver, rnd(4) ? 0 : 0xFF);
+            set_byte(AttractAbort, rnd(12) ? 0 : 0xFF);
+            set_byte(GameWon, rnd(12) ? 0 : 0xFF);
+            set_byte(CheatOn, rnd(3) ? 0 : 0xFF);
+            if (!rnd(12))
+                set_word(player + P_LIVES, 0); /* Esc */
             set_word(joystick, (rnd(3) ? 0 : 0x80) | rnd(4) | rnd(256) << 8);
             set_byte(player + P_INPUT_PREV, rnd(4));
             set_byte(player + P_PLAYBACK, rnd(3) ? 0 : 0xFF);
@@ -769,6 +898,8 @@ static void test_the_player(void)
 static uint32_t write_track(uint32_t at)
 {
     uint32_t start = at;
+    for (uint32_t n = rnd(6) ? 0 : 24; n; n--, at += 2)
+        wr16(at, 0x8001); /* more loops than there is room for: that ends it, too */
     for (uint32_t n = 10 + rnd(40); n; n--) {
         uint32_t what = rnd(rnd(4) ? 0x27 : 0x80);
         if (what < 0x13) {
@@ -791,7 +922,7 @@ static uint32_t write_track(uint32_t at)
    chip is a checkpoint. */
 static void test_the_music(void)
 {
-    static const uint32_t routines[] = {0xFD0A, 0xFFCC, 0x101A6, 0x10222, 0x10224, 0};
+    static const uint32_t routines[] = {0xEFF2, 0xF078, 0xF210, 0xFD0A, 0xFF6A, 0xFFCC, 0x101A6, 0};
     for (int i = 0; i < 8; i++) {
         begin();
         for (uint32_t t = 0; i % 2 && t < 40; t++)
@@ -827,7 +958,7 @@ static void test_the_music(void)
 /* What no song has, too. */
 static void test_a_voice(void)
 {
-    static const uint32_t routines[] = {0xFFCC, 0x101A6, 0};
+    static const uint32_t routines[] = {0xFF6A, 0xFFCC, 0x101A6, 0};
     for (int i = 0; i < 300; i++) {
         uint32_t voice = MusicVoices + 0xC2 * rnd(4), channel = AudioChannels + 14 * rnd(3);
         begin();
@@ -837,15 +968,19 @@ static void test_a_voice(void)
         wr8(voice + 1, rnd(3) ? 0xFF : 0); /* vibrato */
         wr8(voice + 5, rnd(2) ? 0xFF : 0); /* an octave up, every other frame */
         wr16(voice + 8, (uint16_t)rnd(8));
-        wr16(voice + 0x94, (uint16_t)((0x18 + rnd(0x40)) << 8));
+        wr16(voice + 0x94, (uint16_t)(rnd(8) ? (0x18 + rnd(0x40)) << 8 : 0));
         wr16(voice + 0x96, (uint16_t)(rnd(4) << 8));
         wr16(voice + 0x98, (uint16_t)rnd(rnd(4) ? 0x41 : 0x100));
+        wr16(voice + 0x9A, (uint16_t)rnd(4));
         wr16(voice + 0x9C, rnd(8) ? 5 : 4);
+        wr16(voice + 0xA0, (uint16_t)rnd(8));
+        wr16(voice + 0xA2, (uint16_t)(rnd(0x200) - 0x100));
         wr16(voice + 0xA4, (uint16_t)rnd(8));
         wr16(voice + 0xA6, (uint16_t)(rnd(2) * rnd(4)));
         wr16(voice + 0xA8, (uint16_t)(rnd(0x200) - 0x100));
         wr16(voice + 0xAA, (uint16_t)(1 + rnd(2)));
         wr16(voice + 0xAC, (uint16_t)(rnd(0x400) - 0x200));
+        wr16(voice + 0xAE, (uint16_t)rnd(rnd(4) ? 4 : 256)); /* a shift */
         wr16(voice + 0xB0, (uint16_t)rnd(16));
         wr16(voice + 0xB2, (uint16_t)rnd(8));
         wr16(voice + 0xB4, (uint16_t)rnd(0x50));
@@ -853,10 +988,42 @@ static void test_a_voice(void)
         wr16(MusicVolume, (uint16_t)rnd(rnd(4) ? 201 : 0x10000));
         wr16(VblCount, (uint16_t)rnd(2));
         set_a(0, voice), set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
-        call(rnd(4) ? 0xFFCC : 0x101A6);
+        call(ONE_OF(0xFF6A, 0xFFCC, 0xFFCC, 0x101A6));
         op_long(0x23CB, RESULTS); /* move.l A3,RESULTS, and A4 */
         op_long(0x23CC, RESULTS + 4);
         compare_each("a voice", routines);
+    }
+}
+
+/* A channel for a sound of any priority, and then a note and a volume. */
+static void test_a_channel(void)
+{
+    static const uint32_t routines[] = {0xEFF2, 0xF078, 0xF210, 0};
+    for (int i = 0; i < 300; i++) {
+        begin();
+        call(0xEF80);
+        for (uint32_t c = 0; c < 3; c++) {
+            set_word(AudioChannels + 14 * c, rnd(3));
+            set_word(AudioChannels + 14 * c + 2, rnd(rnd(4) ? 4 : 0x10000));
+        }
+        set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+        set_d(0, rnd(rnd(4) ? 4 : 0x10000)), set_d(1, rnd(0x10000));
+        call(0xEFF2);             /* ChannelAlloc */
+        op_long(0x56F9, RESULTS); /* sne RESULTS */
+        op_long(0x23C9, RESULTS + 4);
+        op_long(0x23CB, RESULTS + 8); /* move.l A3,RESULTS+8, and A4 */
+        op_long(0x23CC, RESULTS + 12);
+        set_a(4, rnd(0x80000));
+        set_a(1, AudioChannels + 14 * rnd(3));
+        set_d(0, rnd(rnd(4) ? 0x800 : 0x10000));
+        call(0xF078); /* ChannelNoteSet */
+        op_long(0x23CC, RESULTS + 16);
+        set_a(4, rnd(0x80000));
+        set_d(0, rnd(16));
+        call(0xF210); /* ChannelVolumeSet */
+        op_long(0x23CC, RESULTS + 20);
+        compare_each("a channel", routines);
+        assert(rd8(RESULTS) == (rd32(RESULTS + 4) ? 0xFF : 0));
     }
 }
 
@@ -967,8 +1134,8 @@ static bool has_a_wide_mirror(void)
    room for all of the others together. */
 static void test_the_banks(void)
 {
-    static const uint32_t routines[] = {0x5B24, 0xBF16, 0xBF38, 0xBF76, 0xBFBC, 0xC12C,
-                                        0xC148, 0xCBFC, 0xF4EA, 0xFA22, 0xFB8E, 0};
+    static const uint32_t routines[] = {0x5B24, 0xBF16, 0xBF38, 0xBF44, 0xBF76, 0xBFBC, 0xC12C,
+                                        0xC148, 0xC3E4, 0xCBFC, 0xF4EA, 0xFA22, 0xFB8E, 0};
     LoadEndHook = no_wait;
     for (int i = 0; i < 4; i++) {
         begin();
@@ -983,8 +1150,11 @@ static void test_the_banks(void)
                 uint32_t bank = turn || n ? ONE_OF(0, 1, 4, 0xF, 0x11, 0x14, 0x1A) : 0x17;
                 set_d(0, bank);
                 call(0xBF38); /* BankRef */
-                if (turn && rnd(2))
-                    set_word(BankRefs + 2 * bank, 0);
+                if (turn && rnd(2)) {
+                    set_word(BankRefs + 2 * bank, 1);
+                    set_d(0, bank);
+                    call(0xBF44); /* BankUnref */
+                }
             }
             call(0xBF76); /* BankFreeUnused */
             checkpoint_here();
@@ -1011,6 +1181,139 @@ static void test_the_banks(void)
             assert(Io[IO_PALETTE] == 0x0F && Io[IO_PALETTE + 1] == 0x0F);
         else
             assert(has_a_wide_mirror());
+    }
+    LoadEndHook = NULL;
+}
+
+/* Maps are freed when others are wanted. */
+static void test_the_maps(void)
+{
+    static const uint32_t routines[] = {0x6A14, 0};
+    for (int i = 0; i < 20; i++) {
+        uint32_t pack = 1 + rnd(PACK_COUNT - 1);
+        begin();
+        wr16(IntsOffNest, 1); /* no VBL gets in */
+        interrupts(0x2700);
+        add_heap(BIG_HEAP, 0x40000);
+        set_d(0, rd32(PackTable + 8 * pack + 4) + 0x110);
+        call(0x5A74);             /* AllocMemWait */
+        op_long(0x23C8, 0x1335C); /* move.l A0,MapPackPtr */
+        set_word(MapPackLoaded, rnd(4) ? pack : 0);
+        set_word(MapPackWanted, rnd(3) ? rnd(PACK_COUNT) : pack);
+        call(0x6A14); /* MapPackFreeStale */
+        compare_each("the maps", routines);
+    }
+}
+
+/* The screens and a big heap for what shows pictures, and then the tasks that draw and the one at
+   TASK, which is the program's own. */
+#define TASK 0x70000
+#define PICTURES_HEAP 0x28000
+static void begin_pictures(void)
+{
+    Code = PROGRAM + 10;
+    wr16(IntsOffNest, 1); /* no VBL gets in */
+    interrupts(0x2700);
+    add_heap(BIG_HEAP, PICTURES_HEAP);
+    call(0x5C1E);                   /* TaskListsInit */
+    spawn(0x5C84, -0x7FFF, 0x551E); /* SpawnTaskVbl: TaskRender, TaskCopperSwap */
+    spawn(0x5C84, 0x7FFF, 0x5556);
+    spawn(0x5C60, 0, TASK); /* SpawnTaskMain */
+    spawn_recorder(0x5C60, TASK + 0x1000, TASK + 0x2000);
+}
+
+/* Some frames go by, and then it's every task's turn. */
+static void some_frames(void)
+{
+    op_long(0x06B9, 1 + rnd(9)); /* addi.l #n,FrameCount */
+    op(FrameCount >> 16), op((uint16_t)FrameCount);
+    set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+    call(0x5BB4); /* RunTaskListVbl, RunTaskListMain */
+    call(0x5BAC);
+    checkpoint_here();
+}
+
+/* The title, and all pictures of the story. Fire, a player or AttractAbort cuts them short, but not
+   in every fourth round. A few frames pass at a time. */
+static void test_the_title_and_the_story(void)
+{
+    static const uint32_t routines[] = {0x5166, 0xE554, 0xE560, 0xE5BC, 0xE6BE, 0xE72A, 0xE73A, 0};
+    LoadEndHook = no_wait;
+    for (uint32_t i = 0; i < 6; i++) {
+        begin();
+        set_screens();
+        Code = TASK;
+        call(0xE522); /* TitlePictureLoad, AttractTitle, TitlePictureFree */
+        call(0xE560);
+        call(0xE554);
+        set_byte(Player1, i % 4 == 1 ? 0xFF : 0); /* then there is no picture */
+        set_d(0, i % 6);
+        call(0xE6BE); /* PictureLoad, PictureShow, PictureFree */
+        call(0xE73A);
+        call(0xE72A);
+        set_byte(AbortOnFire, 0xFF);
+        set_d(0, (i + 1) % 6);
+        call(0x5166);            /* PictureScreen */
+        op_long(0x4EF9, 0x5BD0); /* jmp TaskExit */
+        begin_pictures();
+        for (int turn = 0; turn < (i % 4 ? 500 : 1500); turn++) {
+            if (i % 4) {
+                set_byte(JoyPort1 + 1, rnd(20) ? 0 : 0x80);
+                set_byte(AttractAbort, rnd(40) ? 0 : 0xFF);
+                set_byte(Player2, rnd(20) ? 0 : 0xFF);
+            }
+            some_frames();
+        }
+        compare_each("the title and the story", routines);
+        assert(rd16(TaskCount) == 3); /* it got to its end */
+    }
+    LoadEndHook = NULL;
+}
+
+/* Demos and games, with two players. What's still the original's in them is one that only counts,
+   and LevelPlay lets the players in for some frames. */
+static void test_the_games(void)
+{
+    static const uint32_t routines[] = {0x501A, 0x508A, 0x5166, 0xBD76, 0};
+    static const uint32_t counts[] = {0x5132, 0x518A, 0x54A2, 0x57C2, 0x52FE};
+    LoadEndHook = no_wait;
+    for (uint32_t i = 0; i < 8; i++) {
+        begin();
+        set_screens();
+        write_player_object();
+        for (uint32_t n = 0; n < 5; n++) {
+            Code = counts[n];
+            op_long(0x52B9, TASK + 0x3000 + 4 * n); /* addq.l #1,TASK++4n */
+            op(0x4E75);                             /* rts */
+        }
+        Code -= 2;
+        set_byte(InGame, 0xFF);
+        set_d(0, 5 + rnd(10));
+        call(0x5C12); /* YieldN */
+        set_byte(InGame, 0);
+        op_long(0x33F9, LevelIndex); /* move.w LevelIndex,TASK+ */
+        op((TASK + 0x3020) >> 16), op((uint16_t)(TASK + 0x3020));
+        op(0x4E75);
+        Code = TASK;
+        set_byte(Player1, 0xFF);
+        call(0x501A); /* RunDemo, but not with a player */
+        set_byte(Player1, 0);
+        for (int n = 0; n < 3; n++)
+            call(rnd(2) ? 0x501A : 0x508A); /* RunDemo, PlayGame */
+        op_long(0x4EF9, 0x5BD0);            /* jmp TaskExit */
+        wr16(DemoIndex, (uint16_t)rnd(4));
+        begin_pictures();
+        call(0xBCAE); /* PlayersInit */
+        set_byte(HudOn, 0xFF);
+        for (int turn = 0; turn < 500; turn++) {
+            set_byte(JoyPort1 + 1, rnd(12) ? rnd(16) : 0x80);
+            set_byte(JoyPort0 + 1, rnd(12) ? rnd(16) : 0x80);
+            set_byte(GameWon, rnd(40) ? 0 : 0xFF);
+            if (!rnd(40))
+                set_word(LevelIndex, 0x27);
+            some_frames();
+        }
+        compare_each("the games", routines);
     }
     LoadEndHook = NULL;
 }
@@ -1070,9 +1373,10 @@ static void test_from_the_entry_point(void)
     LastFrame = 10;
     LoadEndHook = at_a_load;
     memcpy(Before, Image, sizeof Before);
+    run_in_c();
     for (const uint32_t *r = routines; *r; r++)
-        compare_ended("from the entry point", *r);
-    compare_ended("from the entry point", EVERYTHING);
+        compare_with_c("from the entry point", *r);
+    compare_with_c("from the entry point", EVERYTHING);
     assert(Load.on && Count == 4); /* the three channels are off, too */
     LoadEndHook = NULL;
     Entry = PROGRAM;
@@ -1271,13 +1575,19 @@ int main(void)
     test_a_VBL_in_BlitQueueWait();
     test_the_render_tasks();
     test_the_text();
+    test_PictureBlit();
+    test_the_waits();
     test_the_HUD();
     test_the_player();
     test_the_music();
     test_a_voice();
+    test_a_channel();
     test_the_start();
     test_the_packs();
     test_the_banks();
+    test_the_maps();
+    test_the_title_and_the_story();
+    test_the_games();
     test_the_first_loads();
     test_from_the_entry_point();
     test_the_scheduler();

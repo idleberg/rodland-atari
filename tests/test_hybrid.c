@@ -14,7 +14,7 @@
 #include "mem.h"
 #include "video.h"
 
-#define PROGRAM 0x5000 /* nothing is in C there */
+#define PROGRAM 0x4000 /* data in the game, so nothing is ever in C there */
 #define FRAMES_SEEN 0x7000
 #define LINES_SEEN 0x7002
 #define RESULT 0x7004

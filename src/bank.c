@@ -438,6 +438,15 @@ void BankRef(uint16_t bank)
     wr16(BankRefs + 2u * bank, (uint16_t)(rd16(BankRefs + 2u * bank) + 1));
 }
 
+/* $BF44 */
+void BankUnref(uint16_t bank)
+{
+    if (ORIGINAL(0xBF44, D0, bank))
+        return;
+    charge(0xBF44, 48);
+    wr16(BankRefs + 2u * bank, (uint16_t)(rd16(BankRefs + 2u * bank) - 1));
+}
+
 /* $BF16: index has the bank and the frame, a byte each */
 uint32_t BankFrame(uint16_t index)
 {
@@ -451,6 +460,46 @@ uint32_t BankFrame(uint16_t index)
     }
     charge(0xBF36, 16);
     return frame;
+}
+
+/* The size of a frame, and of the four planes after it */
+static uint32_t frame_size(uint32_t frame)
+{
+    return F_DATA + (uint32_t)(int16_t)(4 * rd16(frame + F_PLANE));
+}
+
+/* $C428: its mask, and the mirrored one, which has that at its own end */
+static void FrameFree(uint32_t frame)
+{
+    charge(0xC428, 64);
+    FreeMem(rd32(frame + F_MASK), (uint32_t)(int16_t)rd16(frame + F_PLANE));
+    charge(0xC438, 44);
+    uint32_t mirror = rd32(frame + F_MIRROR);
+    if (mirror != frame) {
+        charge(0xC442, 60);
+        FreeMem(mirror, (uint32_t)(int16_t)(F_DATA + 5 * rd16(mirror + F_PLANE)));
+    }
+    charge(0xC458, 16);
+}
+
+/* $C3E4 */
+void BankFree(uint16_t bank, uint32_t at)
+{
+    if (ORIGINAL(0xC3E4, D0, bank, A0, at))
+        return;
+    charge(0xC3E4, 32);
+    uint32_t size = BANK_DATA + PackLookup(bank).size, frame = at + BANK_DATA;
+    charge(0xC3EA, 72);
+    for (;; frame += frame_size(frame)) {
+        charge(0xC410, 16);
+        if (frame >= at + size)
+            break;
+        charge(0xC3FA, 44);
+        FrameFree(frame);
+        charge(0xC400, 64);
+    }
+    charge(0xC414, 72);
+    FreeMem(at, size + PACK_SPACE);
 }
 
 /* From the cmpi.l at at: whether there's little memory. Then all banks go, and the border shows
@@ -525,7 +574,7 @@ static uint32_t BankLoad(uint16_t i)
         charge(0xC078, 56);
         FrameInterleave(frame);
         charge(0xC080, 72);
-        frame += F_DATA + (uint32_t)(int16_t)(4 * rd16(frame + F_PLANE));
+        frame += frame_size(frame);
     }
     charge(0xC094, 32);
     return bank;

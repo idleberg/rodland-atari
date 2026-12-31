@@ -67,21 +67,25 @@
 0000508A PlayGame code
 0000511A AttractAbortCheck code
 00005122 AnyPlayerActive code
+00005132 LevelPictures code
 00005166 PictureScreen code
 0000518A LevelAfter code
 000051AC BossStage code
 000052CA LevelBanksRef code
 000052FE LevelPlay code
 00005488 LevelSong code
+000054A2 ExtraCheck code
 000054D8 WaitTicksAbortable code
 00005508 RandomNext code
 0000551E TaskRender code
 00005556 TaskCopperSwap code
+00005586 WaitFireUp code
 00005592 FireEdge code
 000055D6 VarsClear code
 000055EE BossClear code
 000056F6 BossClearText data
 00005718 TitleScreen code
+000057C2 GameOverScreen code
 000058A8 LoadingScreen code
 00005914 TaskLoading code
 000059AA HardwareInit code
@@ -184,6 +188,7 @@
 0000ACA0 TaskBonus5 code
 0000ADB0 TaskBonusSpread code
 0000AE28 TaskBonusHalf code
+0000B27A TaskPlayerObject code
 0000B3DE PlayerDie code
 0000B4E8 PlayerRod code
 0000B5EC PlayerSmash code
@@ -204,6 +209,7 @@
 0000BD4E TaskPlayer code
 0000BD76 PlayerGame code
 0000BDCE PlayerLife code
+0000BE56 PlayerStreamsOff code
 0000BE60 DemoStreamStart code
 0000BE9E PlayerReadInput code
 0000BF16 BankFrame code
@@ -229,7 +235,9 @@
 0000C528 KeyboardInit code
 0000C55A KeyboardSend code
 0000C56A ReadJoysticks code
+0000C5BA PlanesCopy code
 0000C5E8 PictureBlit code
+0000C63A TextErase code
 0000C648 CopperInit code
 0000C676 ScreenInit code
 0000C6A2 BossScreenAlloc code
@@ -237,6 +245,7 @@
 0000C6CA PaletteSet code
 0000C6E8 ColorToSte code
 0000C704 ScreenClear code
+0000C736 FlashSpawn code
 0000C744 TaskFlash code
 0000C760 FadeOut code
 0000C77A PaletteRefresh code
@@ -348,6 +357,7 @@
 0000FFCC VoiceUpdate code
 00010070 MusicCmdTable data
 00010170 MusicCmdLoop code
+00010188 MusicCmdLoopEnd code
 000101A6 MusicCmdEnd code
 00010222 MusicCmdNone code
 00010224 MusicCmdGreen code
@@ -385,6 +395,7 @@
 00013358 MapPackLoaded data
 0001335A MapPackWanted data
 0001335C MapPackPtr data
+000133CA Trails data
 0001358C Player1 data
 000135DC Player2 data
 00013670 HurryOn data
@@ -406,6 +417,10 @@
 000136B0 TextColours data
 000136B4 HiScoreList data
 000136BE HiScoreBuf data
+000136C2 PictureEntry data
+000136C8 PictureSize data
+000136CC PictureBlock data
+000136D0 PictureStrip data
 000136D4 TitlePictureSize data
 000136D8 TitlePicture data
 000136E4 ColorCycleCount data
@@ -434,6 +449,7 @@
 0001381E FramesPerPicture data
 00013820 JoyPort0Reply data
 00013822 PaletteNext data
+00013842 TimerBRegSave data
 00013882 KeyboardRegSave data
 000138C2 PaletteSplits data
 000138C6 PaletteSplitNext data

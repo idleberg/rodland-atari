@@ -306,6 +306,73 @@ void ScreenClear(void)
     BlitQueueWait();
 }
 
+/* $C5BA: words of each of the four planes, which are plane bytes apart, to so many rows of a
+   screen. skip is what's left of a line there. */
+void PlanesCopy(uint16_t words, uint16_t rows, uint16_t plane, uint16_t skip, uint32_t from,
+                uint32_t to)
+{
+    uint32_t next = (uint32_t)(int16_t)plane, screen = to;
+    if (ORIGINAL(0xC5BA, D1, words, D2, rows, D3, plane, D6, skip, A0, from, A4, to))
+        return;
+    charge(0xC5BA, 100);
+    for (; rows; rows--) {
+        charge(0xC5DE, 12);
+        charge(0xC5CC, 16);
+        charge(0xC5D8, words ? 12 : 16);
+        for (uint32_t left = words; left; left--, from += 2, to += 8) {
+            charge(0xC5D0, 48 + (left > 1 ? 12 : 16));
+            for (uint32_t i = 0; i < 4; i++)
+                wr16(to + 2 * i, rd16(from + i * next));
+        }
+        charge(0xC5DC, 8);
+        to += (uint32_t)(int16_t)skip;
+    }
+    charge(0xC5DE, 16);
+    charge(0xC5E2, 60);
+    cpu_set_a3(from + 3 * next), cpu_set_a4(screen);
+}
+
+#define ABOVE 0xA00 /* 16 lines */
+
+/* $C5E8 */
+void PictureBlit(uint16_t at, uint16_t width, uint16_t rows, uint16_t plane, uint32_t from,
+                 bool text)
+{
+    if (ORIGINAL(0xC5E8, D0, at, D1, width, D2, rows, A2, plane, A3, from, A0, text ? 0xE5BC : 0))
+        return;
+    charge(0xC5E8, 76);
+    cpu_set_a3(from);
+    BlitQueueWait();
+    charge(0xC5F0, 164);
+    uint16_t words = width >> 4, skip = (uint16_t)(SCREEN_BYTES - (width >> 1));
+    at -= ABOVE;
+    if (at & 0x8000) {
+        charge(0xC612, -4 + 60);
+        at += ABOVE;
+        from += 16 * (uint32_t)(width >> 3);
+    }
+    charge(0xC61C, 28);
+    PlanesCopy(words, rows, plane, skip, from, rd32(Screen + SCREEN_AT) + at);
+    charge(0xC620, 56);
+    if (text) {
+        charge(0xC62C, -4 + 36);
+        TitleText();
+        charge(0xC632, 24);
+    }
+    charge(0xC636, 12);
+    BlitQueueAdd((uint16_t)(rows << 6 | words), skip, at);
+}
+
+/* $C63A: the picture goes back over a text that was only on the other two, 24 rows from the 144th
+ * on */
+void TextErase(void)
+{
+    if (ORIGINAL(0xC63A))
+        return;
+    charge(0xC63A, 32);
+    BlitQueueAdd(24 << 6 | 20, 0, 144 * SCREEN_BYTES);
+}
+
 /* --- Colours --- */
 
 /* $C7B4: the lowest digit of colour, times (256 - by) / 256. It goes in from the left. */
@@ -406,6 +473,49 @@ void FadeIn(void)
     charge(0xC790, -4 + 28);
     wr16(FadeDark, 0);
     PaletteRefresh();
+}
+
+/* $C760: from FadeDark on to black */
+void FadeOut(void)
+{
+    uint16_t dark;
+    if (ORIGINAL(0xC760))
+        return;
+    do {
+        charge(0xC760, 20);
+        PaletteRefresh();
+        charge(0xC762, 20);
+        WaitFrame();
+        charge(0xC766, 48);
+        dark = (uint16_t)(rd16(FadeDark) + 0x18);
+        wr16(FadeDark, dark);
+    } while (dark < 0x100);
+    charge(0xC774, -4 + 16);
+    wr16(FadeDark, 0x100);
+    PaletteRefresh();
+}
+
+/* $C736: all colours get lighter, and come back */
+void FlashSpawn(void)
+{
+    if (ORIGINAL(0xC736))
+        return;
+    charge(0xC736, 32);
+    SpawnTaskVbl(0, 0x116, 0xC744); /* TaskFlash */
+}
+
+/* $E66C: seven colours, of which this is the last one */
+static void ColorRotate(uint32_t at)
+{
+    charge(0xE66C, 12);
+    uint16_t last = rd16(at);
+    for (int i = 0; i < 6; i++) {
+        charge(0xE670, i < 5 ? 36 : 40);
+        at -= 2;
+        wr16(at + 2, rd16(at));
+    }
+    charge(0xE67A, 24);
+    wr16(at, last);
 }
 
 /* $E652: every 8th time, some of the colours move on */
@@ -522,6 +632,18 @@ void TextToLists(void)
     wr32(PrintBack, rd32(Screen + SCREEN_AT));
     wr32(PrintPlanesB, rd32(CopperListB + SCREEN_AT));
     wr32(PrintPlanesA, rd32(CopperListA + SCREEN_AT));
+}
+
+/* $D986 */
+void TextToScreen(void)
+{
+    if (ORIGINAL(0xD986))
+        return;
+    charge(0xD986, 80);
+    uint32_t screen = rd32(Screen + SCREEN_AT);
+    wr32(PrintBack, screen);
+    wr32(PrintPlanesB, screen);
+    wr32(PrintPlanesA, screen);
 }
 
 #define FONT 0x2804u /* 16 bytes for a letter: its rows, and a mask with each */

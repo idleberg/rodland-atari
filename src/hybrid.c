@@ -508,7 +508,7 @@ static void replace_garbage(void)
 
 static bool left_out(const trap *t)
 {
-    return LeftOut == t[t->kind == TRAP_PART].addr || LeftOut == EVERYTHING;
+    return LeftOut == trap_whole(t)->addr || LeftOut == EVERYTHING;
 }
 
 /* The one that has the original's instruction at pc in C, or NULL. */

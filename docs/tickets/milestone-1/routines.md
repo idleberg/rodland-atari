@@ -190,7 +190,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$4FAE` `Attract` | same | 27 | 108 | `Attract`, flow.c | 04 | 389 | 389 | 389 | 389 | 389 | 389 |  |
 | `$501A` `RunDemo` | near | 28 | 104 | `RunDemo`, flow.c | 05 | 3152 | 855 | 855 | 855 |  | 929 |  |
 | `$508A` `PlayGame` | same | 40 | 144 | `PlayGame`, flow.c | 05 | 3153 | 855 | 855 | 855 | 389 | 929 |  |
-| `$5132` | same | 19 | 52 | `LevelPictures`, flow.c | 12 | 4133 |  |  | 3536 | 2960 | 4445 |  |
+| `$5132` `LevelPictures` | same | 19 | 52 | `LevelPictures`, flow.c | 12 | 4133 |  |  | 3536 | 2960 | 4445 |  |
 | `$5166` `PictureScreen` | same | 8 | 36 | `PictureScreen`, flow.c | 05 |  | 855 | 855 | 855 | 389 | 929 |  |
 | `$518A` `LevelAfter` | near | 11 | 34 | `LevelAfter`, flow.c | 12 | 4133 |  |  | 3536 | 2960 | 4445 |  |
 | `$51AC` `BossStage` | near | 72 | 286 | `BossStage`, flow.c | 12 | 4133 |  |  | 3536 | 2960 | 4445 |  |
@@ -198,13 +198,13 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$52E2` | same | 9 | 28 | `LevelBanksUnref`, flow.c | 12 | 4133 |  |  | 3536 | 2960 | 4445 |  |
 | `$52FE` `LevelPlay` | near | 109 | 394 | `LevelPlay`, flow.c | 06 | 3153 | 1637 | 1637 | 1405 | 777 | 1716 |  |
 | `$5488` `LevelSong` | same | 5 | 18 | `LevelSong`, flow.c | 08 |  | 2230 | 2222 | 1994 | 1366 | 2314 |  |
-| `$54A2` | same | 9 | 26 | `ExtraCheck`, flow.c | 12 | 4133 |  |  | 3536 | 2960 | 4445 |  |
+| `$54A2` `ExtraCheck` | same | 9 | 26 | `ExtraCheck`, flow.c | 12 | 4133 |  |  | 3536 | 2960 | 4445 |  |
 | `$54BC` | same | 7 | 26 | in `ExtraCheck`, flow.c | 12 |  |  |  | 3536 | 2960 | 4445 |  |
 | `$54D6` | same | 1 | 2 | in `ExtraCheck`, flow.c | 05 | 2501 | 1206 | 1206 | 1202 | 708 | 1285 |  |
 | `$55EE` `BossClear` | same | 33 | 154 | `BossClear`, flow.c | 13 |  |  |  | 10152 |  | 21635 |  |
 | `$5688` | same | 4 | 14 | in `BossClear`, flow.c | 13 |  |  |  | 10222 |  | 21705 |  |
 | `$5718` `TitleScreen` | same | 10 | 46 | `TitleScreen`, flow.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
-| `$57C2` | near | 19 | 86 | `GameOverScreen`, flow.c | 12 | 4150 |  |  | 33325 | 6790 | 100068 |  |
+| `$57C2` `GameOverScreen` | near | 19 | 86 | `GameOverScreen`, flow.c | 12 | 4150 |  |  | 33325 | 6790 | 100068 |  |
 | `$5D5C` `ObjectLinkChild` | same | 10 | 28 | `ObjectLinkChild`, flow.c | 21 |  |  |  |  |  |  | all |
 | `$5D78` `ObjectUnlinkParent` | same | 13 | 38 | `ObjectUnlinkParent`, flow.c | 07 | 2391 | 2201 | 2193 | 1965 | 1337 | 2285 | 10 |
 | `$5DBA` `ObjectUnlinkChildren` | same | 9 | 24 | `ObjectUnlinkChildren`, flow.c | 07 | 2391 | 2201 | 2193 | 1965 | 1337 | 2285 | 4 |
@@ -218,7 +218,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$BD4E` `TaskPlayer` | same | 14 | 40 | `TaskPlayer`, flow.c | 03 | 2 | 2 | 2 | 2 | 2 | 2 |  |
 | `$BD76` `PlayerGame` | near | 25 | 88 | `PlayerGame`, flow.c | 05 | 3153 | 851 | 851 | 851 | 82 | 925 |  |
 | `$BDCE` `PlayerLife` | same | 35 | 136 | `PlayerLife`, flow.c | 05 | 3155 | 856 | 856 | 856 | 390 | 930 |  |
-| `$BE56` | same | 3 | 10 | `PlayerStreamsOff`, flow.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
+| `$BE56` `PlayerStreamsOff` | same | 3 | 10 | `PlayerStreamsOff`, flow.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
 | `$BE60` `DemoStreamStart` | same | 19 | 62 | `DemoStreamStart`, flow.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 | 2 |
 | `$BE9E` `PlayerReadInput` | same | 25 | 76 | `PlayerReadInput`, flow.c | 03 | 4 | 4 | 4 | 4 | 4 | 4 | 9 |
 | `$DA6C` `HiScoreInit` | same | 14 | 44 | `HiScoreInit`, flow.c | 04 | 276 | 276 | 276 | 276 | 276 | 276 |  |
@@ -335,7 +335,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$B10E` | same | 21 | 72 | `TaskScorePopup`, player.c | 11 | 3814 | 3151 | 2971 | 3234 | 1437 | 2553 |  |
 | `$B180` | same | 2 | 6 | `TaskLadderDown`, player.c | 10 |  |  |  |  | 2492 | 3340 |  |
 | `$B186` | same | 47 | 164 | `TaskLadder`, player.c | 10 | 7313 | 2791 | 2792 | 2694 | 1395 | 2511 |  |
-| `$B27A` | same | 30 | 126 | `TaskPlayerObject`, player.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
+| `$B27A` `TaskPlayerObject` | same | 30 | 126 | `TaskPlayerObject`, player.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
 | `$B2F8` | same | 8 | 18 | `PlayerSteps`, player.c | 10 | 3807 | 2901 | 2901 | 2201 | 1488 | 2479 |  |
 | `$B30A` | near | 30 | 98 | `PlayerStep`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
 | `$B36C` | same | 24 | 76 | `PlayerControl`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
@@ -613,7 +613,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$FF6A` `VoiceNoteOn` | near | 28 | 98 | `VoiceNoteOn`, music.c | 05 | 707 | 707 | 707 | 707 | 1368 | 707 |  |
 | `$FFCC` `VoiceUpdate` | near | 49 | 164 | `VoiceUpdate`, music.c | 03 | 3 | 3 | 3 | 3 | 3 | 3 | 1 |
 | `$10170` `MusicCmdLoop` | same | 8 | 24 | `MusicCmdLoop`, music.c | 05 | 711 | 711 | 711 | 711 | 1368 | 711 |  |
-| `$10188` | same | 10 | 30 | `MusicCmdLoopEnd`, music.c | 07 | 1863 | 2616 | 2608 | 2380 | 1752 | 2700 |  |
+| `$10188` `MusicCmdLoopEnd` | same | 10 | 30 | `MusicCmdLoopEnd`, music.c | 07 | 1863 | 2616 | 2608 | 2380 | 1752 | 2700 |  |
 | `$101A6` `MusicCmdEnd` | same | 10 | 28 | `MusicCmdEnd`, music.c | 03 | 3 | 3 | 3 | 3 | 3 | 3 |  |
 | `$101C2` | same | 2 | 6 | in `MusicCmdEnd`, music.c | 05 |  | 2232 | 2224 | 1996 | 1368 | 2316 |  |
 | `$101C8` | same | 2 | 6 | in `MusicCmdEnd`, music.c | 05 |  |  |  |  |  |  | all |
@@ -638,12 +638,12 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `$551E` `TaskRender` | same | 14 | 56 | `TaskRenderLoop`, gfx.c | 03 | 2 | 2 | 2 | 2 | 2 | 2 |  |
 | `$5556` `TaskCopperSwap` | near | 14 | 48 | `TaskCopperSwapLoop`, gfx.c | 03 | 2 | 2 | 2 | 2 | 2 | 2 |  |
-| `$5586` | same | 5 | 12 | in `TaskCopperSwapLoop`, gfx.c | 05 | 3153 | 855 | 855 | 855 | 389 | 929 |  |
+| `$5586` `WaitFireUp` | same | 5 | 12 | in `TaskCopperSwapLoop`, gfx.c | 05 | 3153 | 855 | 855 | 855 | 389 | 929 |  |
 | `$5D18` `TaskListSort` | same | 24 | 68 | `TaskListSort`, gfx.c | 03 | 2 | 2 | 2 | 2 | 2 | 2 |  |
 | `$A4E6` | new | 9 | 38 |  | 18 |  |  |  |  | 1960 | 3128 |  |
-| `$C5BA` | new | 16 | 46 |  | 05 | 710 | 710 | 710 | 710 | 643 | 710 |  |
+| `$C5BA` `PlanesCopy` | new | 16 | 46 |  | 05 | 710 | 710 | 710 | 710 | 643 | 710 |  |
 | `$C5E8` `PictureBlit` | new | 30 | 82 |  | 05 | 710 | 710 | 710 | 710 | 643 | 710 |  |
-| `$C63A` | near | 4 | 14 | in `PictureBlit`, gfx.c | 05 |  |  |  |  | 5011 | 6291 |  |
+| `$C63A` `TextErase` | near | 4 | 14 | in `PictureBlit`, gfx.c | 05 |  |  |  |  | 5011 | 6291 |  |
 | `$C648` `CopperInit` | same | 11 | 46 | `CopperInit`, gfx.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$C676` `ScreenInit` | new | 14 | 44 |  | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$C6A2` `BossScreenAlloc` | same | 4 | 16 | `BossScreenAlloc`, gfx.c | 13 |  |  |  | 9807 |  | 17988 |  |
@@ -652,7 +652,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$C6E8` `ColorToSte` | new | 9 | 20 |  | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$C6FC` | new | 3 | 8 |  | 06 | 1527 |  |  | 33325 | 4973 | 5995 |  |
 | `$C704` `ScreenClear` | new | 16 | 50 |  | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
-| `$C736` | same | 4 | 14 | in `ScreenBlit`, gfx.c | 05 |  |  |  |  |  | 18457 |  |
+| `$C736` `FlashSpawn` | same | 4 | 14 | in `ScreenBlit`, gfx.c | 05 |  |  |  |  |  | 18457 |  |
 | `$C760` `FadeOut` | same | 6 | 26 | `FadeOut`, gfx.c | 05 | 3692 | 1101 | 1101 | 1101 | 623 | 1180 |  |
 | `$C77A` `PaletteRefresh` | same | 2 | 8 | `PaletteRefresh`, gfx.c | 03 | 7 | 7 | 7 | 7 | 7 | 7 |  |
 | `$C782` `FadeIn` | same | 6 | 20 | `FadeInFrom`, gfx.c | 03 | 7 | 7 | 7 | 7 | 7 | 7 |  |

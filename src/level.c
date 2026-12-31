@@ -23,3 +23,20 @@ void TileMasksBuild(void)
     }
     charge(0x693C, 4 + 16);
 }
+
+/* $6A14 */
+void MapPackFreeStale(void)
+{
+    if (ORIGINAL(0x6A14))
+        return;
+    charge(0x6A14, 24);
+    uint16_t loaded = rd16(MapPackLoaded);
+    if (loaded) {
+        charge(0x6A1A, -4 + 24);
+        if (loaded != rd16(MapPackWanted)) {
+            charge(0x6A20, -4 + 20);
+            MapPackFree();
+        }
+    }
+    charge(0x6A22, 16);
+}

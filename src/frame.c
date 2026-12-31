@@ -272,6 +272,55 @@ void VblPalette(void)
         hw_wr8(IO_PALETTE + i, rd8(PaletteNext + i));
 }
 
+/* $EDA8: from the next frame on */
+void PaletteSplitsSet(uint32_t splits)
+{
+    if (ORIGINAL(0xEDA8, A0, splits))
+        return;
+    charge(0xEDA8, 56);
+    wr32(PaletteSplits, splits);
+    wr32(VEC_TIMER_B, 0xEDF6);
+}
+
+/* $EDB6 */
+void PaletteSplitsClear(void)
+{
+    if (ORIGINAL(0xEDB6))
+        return;
+    charge(0xEDB6, 40);
+    wr32(PaletteSplits, 0);
+}
+
+/* $EDF6: the end of a line after which colours change. What the next line gets depends on when
+   each of them is written, and so does the line that Timer B counts from. */
+void TimerBInt(void)
+{
+    charge(0xEDF6, 112);
+    cpu_store(TimerBRegSave, 0x4383); /* D0-D1, D7, A0-A1 and A6 */
+    uint32_t at = rd32(PaletteSplitNext);
+    for (uint16_t left = rd16(PaletteSplitsLeft); left; left--, at += 4) {
+        charge(0xEE20, 12);
+        charge(0xEE0C, 56);
+        uint16_t colour = rd16(at + 2), low = colour & 0x111;
+        charge(0xEE1E, 8);
+        hw_wr16(rd16(at) & 0x7FFF, (uint16_t)((colour ^ low) >> 1 | low << 3)); /* STE */
+    }
+    charge(0xEE20, 16);
+    charge(0xEE24, 44);
+    hw_wr8(MFP_TBCR, 0);
+    uint16_t next = rd16(at);
+    wr16(PaletteSplitsLeft, next);
+    if (next) {
+        charge(0xEE2E, -4 + 20);
+        hw_wr8(MFP_TBDR, rd8(at + 3));
+        charge(0xEE34, 32);
+        hw_wr8(MFP_TBCR, 8);
+        wr32(PaletteSplitNext, at + 4);
+    }
+    charge(0xEE3E, 104);
+    hw_clear(MFP_ISRA, TIMER_B);
+}
+
 /* $C8A6: what every frame has, also while the last one's ticks still run */
 static void VblFrame(void)
 {

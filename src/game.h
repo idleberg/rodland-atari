@@ -49,6 +49,9 @@
 #define BankPtrs 0x1328Au         /* each of the 32 banks that's loaded, or 0 */
 #define BankRefs 0x1330Au         /* and how much refers to it: words */
 #define DiskTrackBuf 0x1334Eu
+#define MapPackLoaded 0x13358u /* the maps in memory, or 0 */
+#define MapPackWanted 0x1335Au
+#define Trails 0x133CAu /* for each cell of the map, the way that the last enemy left it */
 #define Player1 0x1358Cu
 #define Player2 0x135DCu
 #define HurryOn 0x13670u      /* enemies are in a hurry (TaskHurry) */
@@ -73,6 +76,10 @@
 #define HiScoreList 0x136B4u /* a ring: its first entry and its last */
 #define HiScoreBuf 0x136BEu  /* a sector, while they're loaded or saved */
 #define HISCORE_SECTOR 0x31Fu
+#define PictureEntry 0x136C2u /* where the story's picture that's loaded is in the table */
+#define PictureSize 0x136C8u
+#define PictureBlock 0x136CCu /* or 0 */
+#define PictureStrip 0x136D0u /* its next image */
 #define TitlePictureSize 0x136D4u
 #define TitlePicture 0x136D8u
 #define ColorCycleCount 0x136E4u /* 0 to 7. Below 0 there is no ColorCycle */
@@ -83,20 +90,25 @@
 #define PaletteCurrent 0x136F6u  /* the last one of PaletteSet */
 #define TextBuf 0x136FAu         /* what TextNumber prints */
 #define DemoMode 0x13706u
+#define FireReleased 0x13707u /* bit 7: fire has been up since this was cleared */
 #define AttractAbort 0x13708u
 #define AbortOnFire 0x13709u
 #define InGame 0x1370Au
+#define GameWon 0x1370Cu
 #define LevelOver 0x1370Du
 #define GameQuit 0x1370Eu
 #define PrintFireCuts 0x1370Fu /* fire ends the next PrintString */
 #define JoinBlocked 0x13710u
 #define ScreenCleared 0x13712u
+#define RandomSeed 0x13714u
 #define LevelIndex 0x13718u
 #define DemoIndex 0x1371Cu /* the next demo */
+#define DemoLevels 0x5082u /* the level of each demo, as a word */
 #define MainStack 0x1371Eu /* MainLoop's own, $100 bytes */
 #define FramesPerPicture 0x1381Eu
 #define JoyPort0Reply 0x13820u /* what the joystick itself says, without the keys */
 #define PaletteNext 0x13822u
+#define TimerBRegSave 0x13842u
 #define KeyboardRegSave 0x13882u
 #define PaletteSplits 0x138C2u    /* the table of the colours that change on the way down, or 0 */
 #define PaletteSplitNext 0x138C6u /* where TimerBInt is in that */
@@ -130,8 +142,9 @@
 #define OBJ_X 0x122 /* 16.16 */
 #define OBJ_Y 0x126
 #define OBJ_DX 0x12A
-#define OBJ_FLAGS 0x145 /* bit 0: mirrored */
-#define OBJ_FRAME 0x146 /* a word: the bank, then the frame */
+#define OBJ_FLAGS 0x145  /* bit 0: mirrored */
+#define OBJ_FRAME 0x146  /* a word: the bank, then the frame */
+#define OBJ_RECORD 0x15C /* a player's: that player */
 
 /* A frame in a bank: this header, and then the picture. The pack has it in four planes, one after
    the other. */
@@ -151,14 +164,18 @@
 #define P_SMASH 0x1 /* set for a frame when a smash lands */
 #define P_OUT 0x3   /* its lives aren't shown */
 #define P_BANK 0x4
+#define P_DEAD 0x5         /* its object ended a life */
+#define P_HIT 0x6          /* enemies can touch it */
 #define P_LADDER_FRAME 0x9 /* the frame that its ladders have */
 #define P_EXTRA 0xA        /* the letters of EXTRA that it has, as bits */
 #define P_PLAYBACK 0xB     /* its input comes from a demo */
 #define P_RECORDING 0xC
+#define P_INPUT 0xD /* this frame's joystick */
 #define P_INPUT_PREV 0xE
 #define P_START_FLAGS 0xF /* its object's OBJ_FLAGS at a life's start */
 #define P_START_X 0x10
-#define P_JOY 0x16 /* where its joystick is: JoyPort0 or JoyPort1 */
+#define P_COMBO 0x12 /* flowers in a row */
+#define P_JOY 0x16   /* where its joystick is: JoyPort0 or JoyPort1 */
 #define P_SCORE 0x28
 #define P_HISCORE 0x2C
 #define P_HUD_ROW 0x36
@@ -290,6 +307,9 @@ void VblHandler(void);
 void InstallVblHandler(void);
 void VblKeyCommands(void);
 void VblPalette(void);
+void TimerBInt(void);
+void PaletteSplitsSet(uint32_t splits);
+void PaletteSplitsClear(void);
 
 /* --- bank.c --- */
 
@@ -303,6 +323,8 @@ void DiskReadRetry(uint16_t sector, uint16_t count, uint16_t flags, uint32_t to)
 void DiskMotorOff(void);
 uint32_t Unpack(uint32_t at); /* its size, or 0 if there's no pack */
 void BankRef(uint16_t bank);
+void BankUnref(uint16_t bank);
+void BankFree(uint16_t bank, uint32_t at);
 uint32_t BankFrame(uint16_t index); /* or 0 */
 void BankFreeUnused(void);
 void BankLoadPending(void);
@@ -339,20 +361,38 @@ void TitleScreen(void);
 void PlayersInit(void);
 void TaskPlayer(void);
 bool AnyPlayerActive(void);
+void WaitTicksAbortable(int16_t ticks); /* or until fire, with AbortOnFire, or AttractAbortCheck */
+bool AttractAbortCheck(void);           /* a player is there, or AttractAbort is set */
+bool FireEdge(void);                    /* fire is pressed, and wasn't before */
+void WaitFireUp(void);
 void HiScoreInit(void);
 void TitlePictureLoad(void);
 void Attract(void);
+void AttractTitle(void);
+void TitleText(void); /* PictureBlit can end with it */
+void TitlePictureFree(void);
+void PictureLoad(uint16_t picture); /* of the story, from 0 to 5 */
+void PictureShow(void);
+void PictureFree(void);
+void PictureScreen(uint16_t picture); /* loads, shows and frees it */
+void RunDemo(void);
+void PlayGame(void);
+void PlayerGame(void);
 uint16_t PlayerReadInput(uint32_t player);
 
-void TileMasksBuild(void); /* level.c */
+/* level.c */
+void TileMasksBuild(void);
+void MapPackFreeStale(void);
 /* music.c */
 void AudioInit(void);
 void ChannelStop(uint32_t channel);
+uint32_t ChannelAlloc(uint16_t priority, uint16_t owner); /* or 0 */
+void ChannelNoteSet(uint32_t channel, uint16_t note);
+void ChannelVolumeSet(uint32_t channel, uint8_t volume);
 void TaskMusic(void);
+void VoiceNoteOn(uint32_t voice);
 void VoiceUpdate(uint32_t voice);
 void MusicCmdEnd(uint32_t voice);
-void MusicCmdNone(void);
-void MusicCmdGreen(void);
 
 /* gfx.c */
 void TaskRender(void);
@@ -367,13 +407,24 @@ void ScreenInit(uint32_t list, uint32_t size);
 void QueueInit(uint32_t list);
 void ScreenClear(void);   /* waits until the pictures that are shown are clear, too */
 void BlitQueueWait(void); /* waits until all of the blits are done */
+/* Copies a picture to Screen, and from there to the others. from has it in four planes, one every
+   so many bytes. at counts from 16 lines above the screen, and one that starts there has its first
+   16 rows left out. TitleText may go on top of it. */
+void PictureBlit(uint16_t at, uint16_t width, uint16_t rows, uint16_t plane, uint32_t from,
+                 bool text);
+void PlanesCopy(uint16_t words, uint16_t rows, uint16_t plane, uint16_t skip, uint32_t from,
+                uint32_t to);
+void TextErase(void);
 void PaletteSet(uint32_t palette);
 uint16_t ColorTint(uint16_t colour);  /* by FadeTint */
 uint16_t ColorScale(uint16_t colour); /* by FadeDark */
 void PaletteRefresh(void);            /* for a new FadeTint or FadeDark */
 void FadeIn(void);                    /* and waits until it's over */
+void FadeOut(void);
+void FlashSpawn(void);
 void TextInit(void);
-void TextToLists(void); /* PrintString's letters go where the screens are now */
+void TextToLists(void);  /* PrintString's letters go where the screens are now */
+void TextToScreen(void); /* or only to Screen */
 void BigGlyph(uint8_t c, uint16_t col, uint16_t row);
 void HudGlyph(uint8_t c, uint16_t col, uint16_t row);
 void PrintString(uint32_t text); /* at PrintDelay, in PrintColours */
@@ -392,34 +443,28 @@ void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
 bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at);
 void VblKeyEnd(uint32_t at, uint16_t key);        /* one of VblKeyCommands' */
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
+uint32_t ObjectSpawn(uint32_t entry);             /* its block */
 void ObjectWatch(uint32_t word);
 bool ObjectExpired(void); /* the word that it watches has changed */
 void ObjectAnim(uint32_t anim, uint16_t ticks);
-bool ObjectStep(void); /* a frame. True once it has expired */
-void ObjectExit(void); /* doesn't return */
-void PlayerGame(void);
-void ChannelNoteSet(uint32_t channel, uint16_t note);
-void ChannelVolumeSet(uint32_t channel, uint8_t volume);
-void VoiceNoteOn(uint32_t voice);
-/* One of MusicCmdTable's, with the track at `at` after it. It returns where that goes on. */
-uint32_t MusicCmd(uint32_t command, uint32_t voice, uint32_t at, uint8_t arg);
+bool ObjectStep(void);                                 /* a frame. True once it has expired */
+void ObjectExit(void);                                 /* doesn't return */
+uint32_t MusicCmdLoopEnd(uint32_t voice, uint32_t at); /* where the track goes on */
 void FlowersAnimate(void);
-void ColorRotate(uint32_t last); /* six colours, of which this is the last one */
-void BankFree(uint16_t bank, uint32_t at);
-void BankUnref(uint16_t bank);
 void BankFreeAll(void);
+void MapPackFree(void);
 void MirrorPlaneWide(uint32_t frame, uint32_t from, uint32_t to); /* every fourth word */
 void HiScoreSave(void);
 void HiScoreShow(void);
-void AttractTitle(void);
-void TitlePictureFree(void);
-void PictureLoad(uint16_t picture);
-void PictureShow(void);
-void PictureFree(void);
-void RunDemo(void);
-void PlayGame(void);
+/* PlayGame's: a level, the extra life for it, a picture of the story, and a boss */
+void LevelPlay(void);
+void ExtraCheck(void);
+void LevelPictures(void);
+void LevelAfter(void);
+void GameOverScreen(void);
 void GameOver(void);
-bool FireEdge(void); /* fire is pressed, and wasn't before */
+void DemoStreamStart(uint32_t player); /* its input, if it's in a demo */
+void PlayerStreamsOff(uint32_t player);
 void TextNumber(uint32_t value, uint16_t digits);
 void TextPrint(uint32_t text);
 

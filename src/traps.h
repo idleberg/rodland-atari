@@ -11,13 +11,21 @@ typedef struct {
         TRAP_EXACT,     /* the registers and the stack are the original's all the way */
         TRAP_TASK,      /* a task from its start to its end, and so are MainInit and MainLoop */
         TRAP_INTERRUPT, /* a handler, up to its rte. It leaves every register as it was */
-        TRAP_PART,      /* more of the code of the next one in the table, which only that gets to */
+        TRAP_PART, /* more of the code of the next one that isn't a part, from somewhere else */
     } kind;
     void (*fn)(void);          /* or, with parameters or results: */
     void (*with)(uint32_t *r); /* r has D0-D7, A0-A6 and SR */
 } trap;
 extern const trap Traps[];
 extern const int TrapCount;
+
+/* The one that t is a part of, or t itself. */
+static inline const trap *trap_whole(const trap *t)
+{
+    while (t->kind == TRAP_PART)
+        t++;
+    return t;
+}
 
 /* Runs a routine of the original for C, from the registers and on the stack that are there. */
 void call_original(uint32_t addr);
