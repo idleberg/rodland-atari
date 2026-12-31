@@ -10,17 +10,6 @@
 #define FALL 0x10
 #define FIRE 0x80
 
-static int16_t obj_x(void) { return (int16_t)rd16(CurrentTask + OBJ_X); }
-static int16_t obj_y(void) { return (int16_t)rd16(CurrentTask + OBJ_Y); }
-static void set_flags(uint8_t bits)
-{
-    wr8(CurrentTask + OBJ_FLAGS, rd8(CurrentTask + OBJ_FLAGS) | bits);
-}
-static void clear_flags(uint8_t bits)
-{
-    wr8(CurrentTask + OBJ_FLAGS, (uint8_t)(rd8(CurrentTask + OBJ_FLAGS) & ~bits));
-}
-
 /* The object's player, in A4 too. */
 static uint32_t record(void)
 {

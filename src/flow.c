@@ -1129,7 +1129,7 @@ void LevelPlay(void)
     charge(0x53AA, 16);
     wr16(HurryOn, 0); /* and HurryPaused */
     charge(0x53AE, 64);
-    wr32(0x1368A, 0);               /* meaning unknown */
+    wr32(Shot, 0);
     SpawnTaskVbl(0, 0x116, 0xA552); /* TaskLevelEnd */
     charge(0x53C0, 40);
     SpawnTaskVbl(0, 0x116, 0xA50C); /* TaskHurry */

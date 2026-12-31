@@ -7,10 +7,13 @@
 #define E_TIMER 0x136  /* frames until it looks where to go */
 #define E_CHARGE 0x138 /* and until it may get faster */
 #define E_WAIT 0x13A
-#define E_DIR 0x13C    /* 0: left, 1: up, 2: right, 3: down */
-#define E_HITS 0x140   /* how many smashes it still takes */
-#define E_TARGET 0x160 /* the player that it's after */
-#define E_KIND 0x16A   /* its bank, when it's as it should be */
+#define E_DIR 0x13C     /* 0: left, 1: up, 2: right, 3: down */
+#define E_BLOCKED 0x13D /* a direction that it may not take, or $FF */
+#define E_HITS 0x140    /* how many smashes it still takes */
+#define E_TARGET 0x160  /* the player that it's after */
+#define E_FALLING 0x168
+#define E_KIND 0x16A /* its bank, when it's as it should be */
+#define E_PULL 0x16C /* what bank 8 gets faster by in each tick of a dive: 16.16 */
 
 /* $BF00 */
 uint32_t PlayerOther(uint32_t player)
@@ -121,6 +124,1367 @@ void EnemyAppear(void)
     charge(0xB26A, expired ? 56 : -4 + 56);
     wr8(object + OBJ_FRAME, bank);
     wr16(object + OBJ_Y, (uint16_t)(rd16(object + OBJ_Y) - 1));
+}
+
+/* $96AA: whether a or b has a cell at so far from the object, 6 pixels to its left or its right.
+   btst looks at a long word, so for a column outside of the level it finds what is left in the
+   upper half of D2. Only EnemyChooseDir gets there, 16 pixels to the left of an X of 8 or 9. By
+   then there is floor in the first column, which counts as well, so all that depends on D2 is 8
+   cycles (ADR 0005). C has 0 there. */
+static bool cells_near(uint32_t a, uint32_t b, int16_t x, int16_t y)
+{
+    charge(0x96AA, 104);
+    uint32_t row = (uint32_t)(((int16_t)(obj_y() + y) >> 4) * 2);
+    uint32_t cells = rd16(a + row) | rd16(b + row);
+    int16_t right = (int16_t)(obj_x() + x + 6), left = (int16_t)(obj_x() + x - 6);
+    if (right >= 256) {
+        charge(0x96C8, -4 + 8);
+        right = 255;
+    }
+    charge(0x96CC, 16);
+    if (left < 0) {
+        charge(0x96D0, -4 + 4);
+        left = 0;
+    }
+    charge(0x96D2, 48);
+    bool there = cells >> (right >> 4 & 31) & 1;
+    if (!there) {
+        charge(0x96DA, 8);
+        there = cells >> (left >> 4 & 31) & 1;
+    }
+    charge(0x96DC, 16);
+    return there;
+}
+
+/* $9692 */
+bool LadderNear(int16_t x, int16_t y)
+{
+    if (ORIGINAL(0x9692, D0, (uint16_t)x, D1, (uint16_t)y))
+        return !(cpu_reg(SR) & Z);
+    charge(0x9692, 24);
+    return cells_near(LadderMap, LadderMap, x, y);
+}
+
+/* $969A */
+bool FloorNear(int16_t x, int16_t y)
+{
+    if (ORIGINAL(0x969A, D0, (uint16_t)x, D1, (uint16_t)y))
+        return !(cpu_reg(SR) & Z);
+    charge(0x969A, 24);
+    return cells_near(FloorMap, FloorMap, x, y);
+}
+
+/* $96A2 */
+bool FloorLadderNear(int16_t x, int16_t y)
+{
+    if (ORIGINAL(0x96A2, D0, (uint16_t)x, D1, (uint16_t)y))
+        return !(cpu_reg(SR) & Z);
+    charge(0x96A2, 16);
+    return cells_near(FloorMap, LadderMap, x, y);
+}
+
+/* $963E */
+bool EnemyFall(void)
+{
+    if (ORIGINAL(0x963E))
+        return !(cpu_reg(SR) & Z);
+    uint32_t object = CurrentTask;
+    charge(0x963E, 40);
+    wr8(object + E_FALLING, 0);
+    if (!rd8(object + OBJ_ON_LIFT)) {
+        charge(0x9648, -4 + 28);
+        if (obj_y() < 0xC0) {
+            charge(0x9650, -4 + 28);
+            bool falls = FloorNear(0, 15); /* it's in the floor */
+            int before = 0;
+            charge(0x9656, 12);
+            if (!falls) {
+                charge(0x9658, -4 + 28);
+                falls = !FloorLadderNear(0, 16);
+                before = -4;
+                charge(0x965E, 12);
+            }
+            if (falls) {
+                charge(0x9660, before + 52);
+                wr16(object + OBJ_Y, (uint16_t)(obj_y() + 1));
+                wr8(object + E_FALLING, 0xFF);
+                return true;
+            }
+        }
+    }
+    charge(0x966C, 20);
+    return false;
+}
+
+/* How far a is from b, as a word. The block at is the original's neg.w. */
+static uint16_t distance(uint32_t at, uint16_t a, uint16_t b)
+{
+    int16_t d = (int16_t)(a - b);
+    if (d < 0) {
+        charge(at, -4 + 4);
+        d = (int16_t)-d;
+    }
+    return (uint16_t)d;
+}
+
+/* $98F0: whether the object's feet are at a lift. It's the same test as in on_lift in object.c. */
+static bool lift_under(uint32_t lift)
+{
+    cpu_set_a3(lift);
+    charge(0x98F0, 20);
+    if (rd8(lift)) {
+        charge(0x98F4, -4 + 28);
+        uint16_t top = rd16(lift + 4);
+        if ((int16_t)top > 16) {
+            charge(0x98FC, -4 + 36);
+            uint16_t off = distance(0x9908, (uint16_t)(obj_y() + 24), top);
+            charge(0x990A, 20);
+            if (off < 5) {
+                charge(0x9910, -4 + 28);
+                off = distance(0x9918, (uint16_t)obj_x(), rd16(lift + 2));
+                charge(0x991A, 20);
+                if (off < 10) {
+                    charge(0x9920, -4 + 4);
+                    charge(0x9922, 16);
+                    return true;
+                }
+            }
+        }
+    }
+    charge(0x9924, 20);
+    return false;
+}
+
+/* $98DC: that lift, or 0 */
+static uint32_t LiftUnder(void)
+{
+    charge(0x98DC, 52);
+    bool under = lift_under(Lifts);
+    charge(0x98EA, 12);
+    if (under) {
+        charge(0x9922, 16);
+        return Lifts;
+    }
+    charge(0x98EC, -4 + 8);
+    return lift_under(Lifts + 6) ? Lifts + 6 : 0;
+}
+
+/* $9670: the enemies' ObjectOnLift */
+static bool EnemyLifts(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x9670, 36);
+    wr8(object + OBJ_ON_LIFT, 0);
+    uint32_t lift = LiftUnder();
+    charge(0x9678, 12);
+    if (!lift) {
+        charge(0x968E, 20);
+        return false;
+    }
+    charge(0x967A, -4 + 76);
+    wr16(object + OBJ_Y, (uint16_t)(rd16(lift + 4) - 28));
+    wr8(object + OBJ_ON_LIFT, 0xFF);
+    return true;
+}
+
+/* The end of the next three, from at on: whether the X and Y at place are closer than dx and dy to
+   the object. */
+static bool within(uint32_t at, uint32_t place, uint16_t dx, uint16_t dy)
+{
+    charge(at, -4 + 28);
+    uint16_t off = distance(at + 0x8, (uint16_t)obj_y(), rd16(place + 2));
+    charge(at + 0xA, 16);
+    if (off < dy) {
+        charge(at + 0xE, -4 + 28);
+        off = distance(at + 0x16, (uint16_t)obj_x(), rd16(place));
+        charge(at + 0x18, 16);
+        if (off < dx) {
+            charge(at + 0x1C, -4 + 4);
+            charge(at + 0x1E, 16);
+            return true;
+        }
+    }
+    charge(at + 0x20, 20);
+    return false;
+}
+
+/* $9810 */
+static bool holding(uint32_t player, uint16_t dx, uint16_t dy)
+{
+    charge(0x9810, 20);
+    if (rd8(player)) {
+        charge(0x9814, -4 + 28);
+        if (rd32(player + P_HOLD))
+            return within(0x981A, player + P_HOLD, dx, dy);
+    }
+    charge(0x983A, 20);
+    return false;
+}
+
+/* $9852 */
+static bool swinging(uint32_t player, uint16_t dx, uint16_t dy)
+{
+    charge(0x9852, 20);
+    if (rd8(player)) {
+        charge(0x9856, -4 + 24);
+        if (rd8(player + P_SWING)) {
+            charge(0x985C, -4 + 28);
+            if (rd32(player + P_CARRY))
+                return within(0x9862, player + P_CARRY, dx, dy);
+        }
+    }
+    charge(0x9882, 20);
+    return false;
+}
+
+/* $9970 */
+static bool touching(uint32_t player, uint16_t dx, uint16_t dy)
+{
+    charge(0x9970, 24);
+    if (rd8(player + P_HIT))
+        return within(0x9976, player + P_X, dx, dy);
+    charge(0x9996, 20);
+    return false;
+}
+
+/* The start of the three, at at: the first player that is what it asks for, or 0. A4 has the last
+   one that it asked for. end is the rts for the first. */
+static uint32_t first_player(uint32_t at, uint32_t end, bool (*is)(uint32_t, uint16_t, uint16_t),
+                             uint16_t dx, uint16_t dy)
+{
+    charge(at, 52);
+    cpu_set_a4(Player1);
+    bool first = is(Player1, dx, dy);
+    charge(at + 0xE, 12);
+    if (first) {
+        charge(end, 16);
+        return Player1;
+    }
+    charge(at + 0x10, -4 + 8);
+    cpu_set_a4(Player2);
+    return is(Player2, dx, dy) ? Player2 : 0;
+}
+
+/* $97FC */
+uint32_t PlayerHolding(uint16_t dx, uint16_t dy)
+{
+    if (ORIGINAL(0x97FC, D0, dx, D1, dy))
+        return cpu_reg(SR) & Z ? 0 : cpu_reg(A4);
+    return first_player(0x97FC, 0x9838, holding, dx, dy);
+}
+
+/* $983E: the enemy that a player swings */
+static uint32_t PlayerSwinging(uint16_t dx, uint16_t dy)
+{
+    return first_player(0x983E, 0x9880, swinging, dx, dy);
+}
+
+/* $995C */
+uint32_t PlayerTouching(uint16_t dx, uint16_t dy)
+{
+    if (ORIGINAL(0x995C, D0, dx, D1, dy))
+        return cpu_reg(SR) & Z ? 0 : cpu_reg(A4);
+    return first_player(0x995C, 0x9994, touching, dx, dy);
+}
+
+/* $9892: the place of a beam that's at the object, or 0. It has four. */
+static uint32_t beam_at(uint32_t beam)
+{
+    cpu_set_a3(beam);
+    charge(0x9892, 20);
+    if (!rd8(beam)) {
+        charge(0x98CA, 16);
+        return 0;
+    }
+    charge(0x9896, -4 + 60);
+    uint16_t dx = rd16(beam + 6), dy = rd16(beam + 8);
+    for (uint32_t at = beam + 10;; at += 4) {
+        bool last = at == beam + 22;
+        charge(0x98AC, 24);
+        uint16_t off = distance(0x98B2, (uint16_t)obj_x(), rd16(at));
+        charge(0x98B4, 16);
+        if (off >= dx) {
+            charge(0x98CC, 20);
+            if (last) {
+                charge(0x98D2, 4 + 20);
+                return 0;
+            }
+            continue;
+        }
+        charge(0x98B8, -4 + 24);
+        off = distance(0x98BE, (uint16_t)obj_y(), rd16(at + 2));
+        charge(0x98C0, 16);
+        if (off < dy) {
+            charge(0x98D6, 28);
+            return at;
+        }
+        charge(0x98C4, -4 + 12);
+        if (last) {
+            charge(0x98C8, 4 + 4);
+            charge(0x98CA, 16);
+            return 0;
+        }
+    }
+}
+
+/* $9886 */
+static uint32_t BeamOn(void)
+{
+    charge(0x9886, 28);
+    uint32_t at = beam_at(Beams);
+    charge(0x988C, 12);
+    if (at) {
+        charge(0x98CA, 16);
+        return at;
+    }
+    charge(0x988E, -4 + 8);
+    return beam_at(Beams + 0x1A);
+}
+
+static void set_state(uint16_t state, uint16_t frames)
+{
+    wr16(CurrentTask + E_STATE, state);
+    wr16(CurrentTask + E_TIMER, frames);
+}
+
+/* $97D8: a beam ends it. It leaves its pieces and a bonus. */
+static bool EnemyHitBeam(void)
+{
+    charge(0x97D8, 20);
+    uint32_t at = BeamOn();
+    charge(0x97DC, 12);
+    if (at) {
+        charge(0x97DE, -4 + 48);
+        wr32(at, 0);
+        ObjectSpawnChild(0xA630); /* TaskSmashPieces */
+        charge(0x97E8, 28);
+        ObjectSpawnChild(0xB03E); /* TaskBonusPoints */
+        charge(0x97F0, 20);
+        ObjectExpire();
+        charge(0x97F4, 20);
+        wr16(CurrentTask + E_STATE, 0);
+    }
+    charge(0x97FA, 16);
+    return at != 0;
+}
+
+/* $96E8 and $9766: it flies up and away from the player. */
+static void knock(uint32_t at, int before, uint32_t player)
+{
+    uint32_t object = CurrentTask;
+    uint16_t way = 1;
+    charge(at, before + 56);
+    wr32(object + OBJ_RECORD, player);
+    if ((int16_t)rd16(player + P_X) > obj_x()) {
+        charge(at + 0x10, -4 + 4);
+        way = (uint16_t)-1;
+    }
+    charge(at + 0x12, 60);
+    wr16(object + OBJ_DX, way);
+    wr16(object + OBJ_Y, (uint16_t)(obj_y() - 8));
+    set_state(10, 50);
+    charge(at + 0x26, 16);
+}
+
+/* $9710: a rod gets it. If the player is close, it's on the rod from then on. */
+static bool EnemyHitHeld(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x9710, 28);
+    uint32_t player = PlayerHolding(32, 16);
+    charge(0x9718, 12);
+    if (!player) {
+        charge(0x9764, 16);
+        return false;
+    }
+    charge(0x971A, -4 + 68);
+    wr16(object + E_CHARGE, 50);
+    wr32(object + OBJ_RECORD, player);
+    uint16_t off = distance(0x972E, rd16(player + P_X), (uint16_t)obj_x());
+    charge(0x9730, 20);
+    if (off > 56) {
+        knock(0x9766, 0, player);
+        return true;
+    }
+    charge(0x9736, -4 + 92);
+    wr32(player + P_CARRY, rd32(player + P_HOLD));
+    wr32(player + P_HOLD, 0);
+    int16_t away = 10;
+    if ((int16_t)rd16(player + P_X) > obj_x()) {
+        charge(0x974C, -4 + 4);
+        away = -10;
+    }
+    charge(0x974E, 60);
+    wr16(player + P_CARRY, (uint16_t)(rd16(player + P_CARRY) + away));
+    wr16(object + OBJ_X, (uint16_t)(obj_x() + away));
+    ObjectSpawnChild(0x99D6); /* TaskCaughtGlow */
+    charge(0x975E, 16);
+    wr16(object + E_STATE, 4);
+    charge(0x9764, 16);
+    return true;
+}
+
+/* $96DE: another enemy, which a player swings, hits it. */
+static bool EnemyHitSwung(void)
+{
+    charge(0x96DE, 28);
+    uint32_t player = PlayerSwinging(32, 16);
+    charge(0x96E6, 12);
+    if (!player) {
+        charge(0x970E, 16);
+        return false;
+    }
+    knock(0x96E8, -4, player);
+    return true;
+}
+
+/* $9928: a player who touches it dies, and it's glad. But not on a rod, or right after a smash. */
+bool EnemyTouch(void)
+{
+    if (ORIGINAL(0x9928))
+        return !(cpu_reg(SR) & Z);
+    uint32_t object = CurrentTask;
+    charge(0x9928, 28);
+    uint32_t player = PlayerTouching(14, 12);
+    charge(0x992E, 12);
+    if (!player) {
+        charge(0x9954, 16);
+        return false;
+    }
+    charge(0x9930, -4 + 28);
+    bool held = rd16(object + E_STATE) == 5;
+    if (!held) {
+        charge(0x9938, -4 + 28);
+        held = rd16(object + E_STATE) == 4;
+    }
+    if (held) {
+        charge(0x9956, 32);
+        wr8(player + P_DYING, 0xFF);
+        return false;
+    }
+    charge(0x9940, -4 + 64);
+    wr32(object + OBJ_RECORD, player);
+    wr8(player + P_DYING, 0xFF);
+    set_state(6, 84);
+    charge(0x9954, 16);
+    return true;
+}
+
+/* What an enemy asks for, one after the other from at on, until one of them has hit it. */
+typedef bool hit(void);
+static hit *const Hits[] = {EnemyHitBeam, EnemyHitHeld, EnemyTouch, EnemyHitSwung};
+static hit *const HitsStunned[] = {EnemyHitBeam, EnemyHitHeld, EnemyHitSwung};
+static bool any_hit(uint32_t at, hit *const *hits, int n)
+{
+    for (int i = 0; i < n; i++, at += 6) {
+        charge(at, i ? -4 + 20 : 20);
+        bool is = hits[i]();
+        charge(at + 4, 12);
+        if (is)
+            return true;
+    }
+    return false;
+}
+
+/* $978E: the bank that it should have, with a cloud if that's another one: its own, 15 when it's in
+   a hurry, and 20 while the time to that isn't counted */
+static void EnemyLook(void)
+{
+    uint32_t object = CurrentTask, at = 0x97D0;
+    uint8_t bank = rd8(object + E_KIND);
+    int cycles = 24;
+    charge(0x978E, 24);
+    if (!rd16(HurryOn)) { /* and HurryPaused */
+        charge(0x97C6, 36);
+    } else {
+        charge(0x9794, -4 + 24);
+        if (rd8(HurryPaused)) {
+            charge(0x97B4, 28);
+            bank = 20, at = 0x97BC, cycles = 28;
+        } else {
+            charge(0x979A, -4 + 28);
+            bank = 15, at = 0x97A2, cycles = 36;
+        }
+    }
+    if (rd8(object + OBJ_FRAME) == bank) {
+        charge(0x97B2, 16);
+        return;
+    }
+    charge(at, -4 + cycles);
+    wr8(object + OBJ_FRAME, bank);
+    EnemyAppear();
+    if (at == 0x97A2) {
+        charge(0x97AC, 16);
+        wr16(object + E_SPEED, 18);
+        charge(0x97B2, 16);
+    }
+}
+
+/* A row of cmpi.b and beq.b with a bank each, whose second one is at next: whether the enemy's is
+   one of them. The caller charges the first, which loads it, too. */
+static bool bank_in(uint32_t next, const uint8_t *banks, int n)
+{
+    uint8_t bank = rd8(CurrentTask + OBJ_FRAME);
+    for (int i = 0; bank != banks[i]; next += 6) {
+        if (++i == n)
+            return false;
+        charge(next, -4 + 20);
+    }
+    return true;
+}
+
+/* $9B9E and $9B6C, how the next four end */
+static bool seen(bool is, int before)
+{
+    charge(is ? 0x9B9E : 0x9B6C, before + 20);
+    return is;
+}
+
+/* How far a player is in front of the enemy. Behind it that's below 0, which is a large word. */
+static uint16_t ahead(uint32_t at, uint32_t player)
+{
+    charge(at, -4 + 52);
+    uint16_t off = (uint16_t)(rd16(player + P_X) - obj_x());
+    if (!(rd8(CurrentTask + OBJ_FLAGS) & 1)) {
+        charge(at + 0x10, -4 + 4);
+        off = (uint16_t)-off;
+    }
+    charge(at + 0x12, 20);
+    return off;
+}
+
+/* $9B4A: above it, and not far to the side */
+static bool sees_above(uint32_t player)
+{
+    charge(0x9B4A, 24);
+    if (!rd8(player + P_HIT))
+        return seen(false, 0);
+    charge(0x9B50, -4 + 36);
+    if ((int16_t)rd16(player + P_Y) >= obj_y())
+        return seen(false, 0);
+    charge(0x9B5A, -4 + 36);
+    uint16_t off = distance(0x9B64, rd16(player + P_X), (uint16_t)obj_x());
+    charge(0x9B66, 20);
+    bool is = off <= 32;
+    return seen(is, is ? 0 : -4);
+}
+
+/* $9B70: in front of it, but not close, and not above */
+static bool sees_below(uint32_t player)
+{
+    charge(0x9B70, 24);
+    if (!rd8(player + P_HIT))
+        return seen(false, 0);
+    charge(0x9B76, -4 + 36);
+    if ((int16_t)rd16(player + P_Y) < obj_y())
+        return seen(false, 0);
+    uint16_t off = ahead(0x9B80, player);
+    if (off > 64)
+        return seen(false, 0);
+    charge(0x9B98, -4 + 20);
+    bool is = off >= 32;
+    return seen(is, is ? -4 : 0);
+}
+
+/* $9BA2: in front of it, at the same height */
+static bool sees_level(uint32_t player)
+{
+    charge(0x9BA2, 24);
+    if (!rd8(player + P_HIT))
+        return seen(false, 0);
+    charge(0x9BA8, -4 + 36);
+    if ((int16_t)rd16(player + P_Y) != obj_y())
+        return seen(false, 0);
+    if (ahead(0x9BB2, player) > 64)
+        return seen(false, 0);
+    charge(0x9BCA, -4 + 12);
+    return seen(true, 0);
+}
+
+/* $9BCC: the same, but twice as far, and not while there's a shot */
+static bool sees_far(uint32_t player)
+{
+    charge(0x9BCC, 28);
+    if (rd32(Shot))
+        return seen(false, 0);
+    charge(0x9BD2, -4 + 24);
+    if (!rd8(player + P_HIT))
+        return seen(false, 0);
+    charge(0x9BD8, -4 + 36);
+    if ((int16_t)rd16(player + P_Y) != obj_y())
+        return seen(false, 0);
+    if (ahead(0x9BE2, player) > 128)
+        return seen(false, 0);
+    charge(0x9BFC, 12);
+    return seen(true, 0);
+}
+
+/* $9B3C: whether it sees one of the players, and then it attacks for that many ticks. at is its
+   bank's part of EnemyWaitTick, and to where that goes on. */
+static bool attack_if(uint32_t at, bool (*sees)(uint32_t player), uint32_t to, int cycles,
+                      uint16_t frames)
+{
+    charge(at, 28);
+    charge(0x9B3C, 24);
+    cpu_set_a4(Player1);
+    bool is = sees(Player1);
+    charge(0x9B42, 12);
+    if (is) {
+        charge(0x9B0E, 16);
+    } else {
+        charge(0x9B44, -4 + 16);
+        cpu_set_a4(Player2);
+        is = sees(Player2);
+    }
+    charge(at + 0x8, 12);
+    if (is) {
+        charge(to, cycles);
+        set_state(7, frames);
+    } else if (at + 0xA != 0x9A94) { /* the last one is right before that */
+        charge(at + 0xA, -4 + 12);
+        charge(0x9A94, 20);
+    } else {
+        charge(0x9A94, -4 + 20);
+    }
+    return is;
+}
+
+/* $9A1A: once it has waited long enough, it attacks as soon as its bank's condition is there. */
+static bool EnemyWaitTick(void)
+{
+    static const uint8_t banks[] = {3, 7, 14, 10, 13, 2};
+    uint32_t object = CurrentTask;
+    uint16_t wait = rd16(object + E_WAIT);
+    uint8_t bank = rd8(object + OBJ_FRAME);
+    charge(0x9A1A, 24);
+    if (wait) {
+        charge(0x9A20, -4 + 36);
+        wr16(object + E_WAIT, (uint16_t)(wait - 1));
+        return false;
+    }
+    charge(0x9A28, 32);
+    if (!bank_in(0x9A32, banks, sizeof banks)) {
+        charge(0x9A52, 20);
+        if (bank != 8) {
+            charge(0x9A58, -4 + 12);
+            charge(0x9A94, 20);
+            return false;
+        }
+    }
+    bool is;
+    switch (bank) {
+    case 10:
+        return attack_if(0x9A5A, sees_above, 0x9A98, 48, 50);
+    case 3:
+        return attack_if(0x9A66, sees_below, 0x9A98, 48, 50);
+    case 13:
+        is = attack_if(0x9A72, sees_far, 0x9AA6, 64, 150);
+        if (is)
+            wr8(Shot, 0xFF);
+        return is;
+    case 7:
+    case 14:
+        is = attack_if(bank == 7 ? 0x9A7E : 0x9A8A, sees_level, 0x9B02, 32, 100);
+        if (is)
+            charge(0x9B0E, 16);
+        return is;
+    case 2: /* lets another one out, unless there are many already */
+        charge(0x9B10, 28);
+        if (rd16(LevelIndex) < 2)
+            break;
+        charge(0x9B1A, 56);
+        wr16(object + E_WAIT, 100);
+        if ((int16_t)(rd16(EnemiesLeft) + rd16(BonusesOut)) >= 6)
+            break;
+        charge(0x9B2E, 48);
+        set_state(7, 116);
+        return true;
+    default: { /* 8 dives at its player, or up to it */
+        charge(0x9AB8, 112);
+        wr16(object + E_WAIT, 100);
+        wr32(object + OBJ_DY, 0);
+        uint32_t player = rd32(object + E_TARGET), pull = 0x1000;
+        cpu_set_a4(player);
+        clear_flags(1);
+        if ((int16_t)rd16(player + P_X) > obj_x()) {
+            charge(0x9AD6, -4 + 20);
+            set_flags(1);
+        }
+        charge(0x9ADC, 48);
+        int16_t y = (int16_t)rd16(player + P_Y);
+        if (y == obj_y())
+            break;
+        charge(0x9AEC, -4 + 12);
+        if (y < obj_y()) {
+            charge(0x9AEE, -4 + 8);
+            pull = (uint32_t)-0x1000;
+        }
+        charge(0x9AF0, 64);
+        wr32(object + E_PULL, pull);
+        set_state(7, 100);
+        return true;
+    }
+    }
+    charge(0x9A94, 20);
+    return false;
+}
+
+/* $9BFE: once its time is up, or if it's the last one, it stops to get faster, if its bank does
+   that. 13 does it when its shot comes back. */
+static bool EnemyChargeTick(void)
+{
+    static const uint8_t banks[] = {4, 6, 12, 11, 9, 14, 3, 10};
+    uint32_t object = CurrentTask;
+    bool is = false;
+    int before = 0;
+    charge(0x9BFE, 28);
+    if (rd8(object + OBJ_FRAME) == 13) {
+        charge(0x9C6A, 28);
+        uint32_t shot = rd32(Shot);
+        if (shot) {
+            charge(0x9C70, -4 + 24);
+            uint16_t off = distance(0x9C76, (uint16_t)shot, (uint16_t)obj_y());
+            charge(0x9C78, 20);
+            if (off < 12) {
+                charge(0x9C7E, -4 + 28);
+                off = distance(0x9C86, (uint16_t)(shot >> 16), (uint16_t)obj_x());
+                charge(0x9C88, 20);
+                is = off < 12;
+            }
+        }
+        if (is) {
+            charge(0x9C8E, -4 + 44);
+            clear_flags(1);
+            if (!(rd8(Shot + 4) & 0x80)) {
+                charge(0x9C9A, -4 + 32);
+                set_flags(1);
+            }
+        }
+    } else {
+        charge(0x9C06, -4 + 28);
+        uint16_t speed = rd16(object + E_SPEED);
+        if (speed < 24) {
+            charge(0x9C0E, -4 + 28);
+            is = rd16(EnemiesLeft) == 1;
+            if (!is) {
+                charge(0x9C16, -4 + 28);
+                uint16_t left = (uint16_t)(rd16(object + E_CHARGE) - 1);
+                wr16(object + E_CHARGE, left);
+                if (!left) {
+                    charge(0x9C1C, -4 + 28);
+                    is = speed < 16;
+                    before = -4;
+                }
+            }
+        }
+        if (is) {
+            charge(0x9C24, before + 32);
+            is = bank_in(0x9C2E, banks, sizeof banks);
+            before = -4;
+        } else {
+            before = 0;
+        }
+    }
+    if (!is) {
+        charge(0x9C58, before + 20);
+        return false;
+    }
+    charge(0x9C5C, 48);
+    set_state(8, 100);
+    return true;
+}
+
+/* $9E12 and $9E4E: to the right or to the left, but not to the edge of the level, and not into
+   floor from outside */
+static bool go_along(bool right)
+{
+    uint32_t at = right ? 0x9E12 : 0x9E4E;
+    charge(at, 32);
+    if (right ? obj_x() < 0xF0 : obj_x() > 0x10) {
+        charge(at + 0xA, -4 + 28);
+        bool can = FloorNear(0, 15);
+        int before = 0;
+        charge(at + 0x12, 12);
+        if (!can) {
+            charge(at + 0x14, -4 + 28);
+            can = !FloorNear(right ? 16 : -16, 15);
+            before = -4;
+            charge(at + 0x1C, 12);
+        }
+        if (can) {
+            charge(at + 0x1E, before + 84);
+            wr8(CurrentTask + E_DIR, right ? 2 : 0);
+            if (right)
+                set_flags(1);
+            else
+                clear_flags(1);
+            set_state(0, 4);
+            return true;
+        }
+    }
+    charge(0x9E4A, 20);
+    return false;
+}
+
+/* $9DEC and $9DC6: down or up a ladder. Bank 8 flies. */
+static bool go_ladder(bool down)
+{
+    uint32_t at = down ? 0x9DEC : 0x9DC6;
+    charge(at, 28);
+    if (rd8(CurrentTask + OBJ_FRAME) != 8) {
+        charge(at + 0x8, -4 + 28);
+        bool ladder = LadderNear(0, down ? 16 : 15);
+        charge(at + 0x10, 12);
+        if (ladder) {
+            charge(at + 0x12, -4 + 64);
+            wr8(CurrentTask + E_DIR, down ? 3 : 1);
+            set_state(down ? 2 : 1, 4);
+            return true;
+        }
+    }
+    charge(0x9E4A, 20);
+    return false;
+}
+
+/* $9DB4: a direction as in E_DIR, if it can go there */
+static bool EnemyGo(uint8_t dir, int before)
+{
+    dir &= 3;
+    charge(0x9DB4, before + 20);
+    if (dir == 0)
+        return go_along(false);
+    charge(0x9DBC, 16);
+    if (dir == 1)
+        return go_ladder(false);
+    charge(0x9DC0, -4 + 16);
+    if (dir == 2)
+        return go_along(true);
+    charge(0x9DC4, -4 + 12);
+    return go_ladder(true);
+}
+
+/* $9D9E: the same, but not to E_BLOCKED, and not back */
+static bool EnemyTry(uint8_t dir)
+{
+    dir &= 3;
+    charge(0x9D9E, 32);
+    if (dir != rd8(CurrentTask + E_BLOCKED)) {
+        charge(0x9DA8, -4 + 36);
+        if (dir != (rd8(CurrentTask + E_DIR) ^ 2))
+            return EnemyGo(dir, -4);
+    }
+    charge(0x9D9C, 16);
+    return false;
+}
+
+/* $9D0C: the first way after the one that the last enemy went from here, or else back. 3 and 11
+   don't leave their floor, and 15, 9 and 12 don't climb away from their player. */
+static void EnemyChooseDir(uint8_t last)
+{
+    static const uint8_t climbers[] = {15, 9, 12};
+    uint32_t object = CurrentTask;
+    uint8_t bank = rd8(object + OBJ_FRAME);
+    bool stays = bank == 3;
+    int before = 0;
+    charge(0x9D0C, 56);
+    wr8(object + E_BLOCKED, 0xFF);
+    if (!stays) {
+        charge(0x9D1C, -4 + 20);
+        stays = bank == 11;
+        before = -4;
+    }
+    if (stays) {
+        charge(0x9D22, before + 28);
+        bool floor = FloorNear(16, 16);
+        charge(0x9D2A, 12);
+        if (!floor) {
+            charge(0x9D2C, -4 + 16);
+            wr8(object + E_BLOCKED, 2);
+        }
+        charge(0x9D32, 28);
+        floor = FloorNear(-16, 16);
+        charge(0x9D3A, 12);
+        if (!floor) {
+            charge(0x9D3C, -4 + 16);
+            wr8(object + E_BLOCKED, 0);
+        }
+    }
+    charge(0x9D40, 32);
+    if (bank_in(0x9D4A, climbers, sizeof climbers)) {
+        charge(0x9D56, (bank == 12 ? -4 : 0) + 60); /* the last one is a bne */
+        uint32_t player = rd32(object + E_TARGET);
+        cpu_set_a4(player);
+        int16_t y = (int16_t)rd16(player + P_Y);
+        if (y != obj_y()) {
+            charge(0x9D68, -4 + 12);
+            if (y < obj_y())
+                charge(0x9D6A, -4 + 4);
+            charge(0x9D6C, 12);
+            wr8(object + E_BLOCKED, y < obj_y() ? 3 : 1);
+        }
+    }
+    bool went = false;
+    for (uint32_t i = 0; i < 4 && !went; i++) {
+        charge(0x9D70 + 8 * i, i ? -4 + 40 : 40);
+        went = EnemyTry((uint8_t)(last + 1 + i));
+        charge(0x9D76 + 8 * i, 12);
+    }
+    if (!went) {
+        charge(0x9D90, -4 + 40);
+        EnemyGo(rd8(object + E_DIR) ^ 2, 0);
+    }
+    charge(0x9D9A, 8);
+    charge(0x9D9C, 16);
+}
+
+/* $9F74: where its player is. 3 would be above it, and 10 below. */
+static int16_t EnemyTargetY(void)
+{
+    uint32_t object = CurrentTask, player = rd32(object + E_TARGET);
+    charge(0x9F74, 68);
+    cpu_set_a4(player);
+    int16_t y = (int16_t)rd16(player + P_Y);
+    if (rd8(object + OBJ_FRAME) == 3) {
+        charge(0x9F88, -4 + 8);
+        y -= 48;
+    }
+    charge(0x9F8C, 28);
+    if (rd8(object + OBJ_FRAME) == 10) {
+        charge(0x9F94, -4 + 8);
+        y += 48;
+    }
+    charge(0x9F98, 16);
+    return y;
+}
+
+/* $9E84: at its player's height, it goes there. 20 flees, and 7, 9, 15 and 5 turn back for it. */
+static bool EnemyLevelWith(void)
+{
+    static const uint8_t banks[] = {7, 9, 15, 5, 20};
+    uint32_t object = CurrentTask, player = rd32(object + E_TARGET);
+    int16_t x = (int16_t)rd16(player + P_X);
+    charge(0x9E84, 56);
+    cpu_set_a4(player);
+    if ((int16_t)rd16(player + P_Y) != obj_y()) {
+        charge(0x9F08, 20);
+        return false;
+    }
+    charge(0x9E92, -4 + 36);
+    if (!bank_in(0x9E9E, banks, sizeof banks)) {
+        charge(0x9EB6, -4 + 28);
+        if (x <= obj_x())
+            return EnemyTry(0);
+        charge(0x9EC0, 16);
+        return EnemyTry(2);
+    }
+    if (rd8(object + OBJ_FRAME) == 20) {
+        charge(0x9EC6, 28);
+        if (x >= obj_x())
+            return EnemyTry(0);
+        charge(0x9ED0, 16);
+        return EnemyTry(2);
+    }
+    charge(0x9ED6, 24);
+    if (x <= obj_x())
+        return go_along(false);
+    charge(0x9EDE, 12);
+    return go_along(true);
+}
+
+/* $9F20: whether a lift is up to 64 pixels below the object, and not farther to the side */
+static bool lift_below(uint32_t lift)
+{
+    cpu_set_a3(lift);
+    charge(0x9F20, 20);
+    if (rd8(lift)) {
+        charge(0x9F24, -4 + 36);
+        uint16_t down = (uint16_t)(rd16(lift + 4) - obj_y());
+        if (down <= 64) {
+            charge(0x9F30, -4 + 28);
+            int16_t off = (int16_t)distance(0x9F38, rd16(lift + 2), (uint16_t)obj_x());
+            charge(0x9F3A, 16);
+            if (off <= (int16_t)down) {
+                charge(0x9F42, 20);
+                return true;
+            }
+            charge(0x9F3E, -4 + 20);
+            return false;
+        }
+    }
+    charge(0x9F3E, 20);
+    return false;
+}
+
+/* $9F0C: that lift, or 0 */
+static uint32_t LiftBelow(void)
+{
+    charge(0x9F0C, 52);
+    bool below = lift_below(Lifts);
+    charge(0x9F1A, 12);
+    if (below) {
+        charge(0x9F42, 20);
+        return Lifts;
+    }
+    charge(0x9F1C, -4 + 8);
+    return lift_below(Lifts + 6) ? Lifts + 6 : 0;
+}
+
+/* $9EE2: if its player is above it, it goes to a lift. */
+static bool EnemyLiftChase(void)
+{
+    charge(0x9EE2, 20);
+    int16_t y = EnemyTargetY();
+    charge(0x9EE6, 24);
+    if (y >= obj_y()) {
+        charge(0x9F08, 20);
+        return false;
+    }
+    charge(0x9EEC, -4 + 20);
+    uint32_t lift = LiftBelow();
+    charge(0x9EEE, 12);
+    if (lift) {
+        charge(0x9EF0, -4 + 44);
+        int16_t off = (int16_t)(obj_x() - rd16(lift + 2));
+        if (off <= -16)
+            return go_along(true);
+        charge(0x9F00, 20);
+        if (off >= 16)
+            return go_along(false);
+    }
+    charge(0x9F08, 20);
+    return false;
+}
+
+/* $9CA2: in the middle of a cell with floor below it, it looks where to go, but only 4 ticks after
+   the last time. */
+static void EnemyTurn(void)
+{
+    uint32_t object = CurrentTask;
+    int left = (int16_t)rd16(object + E_TIMER) - 1;
+    charge(0x9CA2, 28);
+    wr16(object + E_TIMER, (uint16_t)left);
+    if (left >= 0) {
+        charge(0x9D0A, 16);
+        return;
+    }
+    int16_t y = obj_y();
+    charge(0x9CA8, -4 + 32);
+    if (y >= 15) {
+        charge(0x9CB2, -4 + 20);
+        if (y <= 0xF1) {
+            charge(0x9CB8, -4 + 20);
+            if (y & 15) {
+                charge(0x9D0A, 16);
+                return;
+            }
+        }
+    }
+    charge(0x9CC0, 28);
+    bool floor = FloorNear(0, 16);
+    charge(0x9CC8, 12);
+    if (!floor) {
+        charge(0x9D0A, 16);
+        return;
+    }
+    charge(0x9CCC, 36);
+    if ((obj_x() + 8) & 14) {
+        charge(0x9D0A, 16);
+        return;
+    }
+    charge(0x9CD8, -4 + 20);
+    bool went = EnemyLiftChase();
+    charge(0x9CDC, 12);
+    if (!went) {
+        charge(0x9CDE, -4 + 20);
+        went = EnemyLevelWith();
+        charge(0x9CE2, 12);
+    }
+    /* The original writes to A0, which it has only set for the other way. Here it's from FloorNear,
+       so the direction goes to the level's first row. */
+    uint32_t cell = FloorMap;
+    if (!went) {
+        charge(0x9CE4, -4 + 116);
+        cell = Trails + (uint32_t)((int16_t)(obj_x() + 8) >> 4) + ((obj_y() + 8) & 0xF0);
+        EnemyChooseDir(rd8(cell));
+        charge(0x9D04, 12);
+    }
+    charge(0x9D06, 16);
+    wr8(cell, rd8(object + E_DIR));
+    charge(0x9D0A, 16);
+}
+
+/* lea, cmpa.l, beq, and ObjectAnim if it's another animation than it has */
+static void animate(uint32_t at, int before, uint32_t anim, uint16_t ticks)
+{
+    charge(at, before + 36);
+    if (rd32(CurrentTask + OBJ_ANIM_START) != anim) {
+        charge(at + 0xA, 24);
+        ObjectAnim(anim, ticks);
+    }
+}
+
+/* How far it gets in a tick, as 16.16 */
+static uint32_t enemy_step(void) { return (uint32_t)rd16(CurrentTask + E_SPEED) << 12; }
+
+/* $8EF6: on a lift, with its player not below it. Now and then it turns. */
+static void enemy_rides(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x8EF6, 28);
+    if (rd8(object + OBJ_FRAME) == 15) {
+        animate(0x8EFE, -4, 0x8F2F, 2);
+        charge(0x8F0E, 12);
+    } else {
+        charge(0x8F10, 20);
+        ObjectAnimStop();
+        charge(0x8F14, 16);
+        wr8(object + OBJ_FRAME + 1, 3);
+    }
+    charge(0x8F1A, 20);
+    uint32_t random = RandomNext();
+    charge(0x8F1E, 20);
+    if (!(random & 0x7F)) {
+        charge(0x8F24, -4 + 20);
+        wr8(object + OBJ_FLAGS, rd8(object + OBJ_FLAGS) ^ 1);
+    }
+    charge(0x8F2A, 16);
+}
+
+/* $8E5A: state 0 */
+static void EnemyWalk(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x8E5A, 20);
+    EnemyLook();
+    if (any_hit(0x8E5E, Hits, 4)) {
+        charge(0x8ECE, 16);
+        return;
+    }
+    charge(0x8E76, -4 + 20);
+    bool lift = EnemyLifts();
+    charge(0x8E7A, 12);
+    if (lift) {
+        charge(0x8E7C, -4 + 20);
+        int16_t y = (int16_t)(EnemyTargetY() - 16);
+        charge(0x8E80, 32);
+        if (y <= obj_y()) {
+            enemy_rides();
+            return;
+        }
+    }
+    charge(0x8E8A, lift ? -4 + 20 : 20);
+    bool is = EnemyFall();
+    charge(0x8E8E, 12);
+    if (is) {
+        charge(0x8ED0, 28);
+        if (rd8(object + OBJ_FRAME) != 8) {
+            charge(0x8ED8, -4 + 20);
+            ObjectAnimStop();
+            charge(0x8EDC, 32);
+            wr8(object + OBJ_FRAME + 1, 14);
+            return;
+        }
+        animate(0x8EE4, 0, 0x8F2C, 2);
+        charge(0x8EF4, 16);
+        return;
+    }
+    charge(0x8E90, -4 + 20);
+    is = EnemyWaitTick();
+    charge(0x8E94, 12);
+    if (!is) {
+        charge(0x8E96, -4 + 20);
+        is = EnemyChargeTick();
+        charge(0x8E9A, 12);
+    }
+    if (is) {
+        charge(0x8ECE, 16);
+        return;
+    }
+    charge(0x8E9C, -4 + 64);
+    uint32_t d = enemy_step();
+    if (!(rd8(object + OBJ_FLAGS) & 1)) {
+        charge(0x8EAE, -4 + 8);
+        d = -d;
+    }
+    charge(0x8EB0, 60);
+    wr32(object + OBJ_X, rd32(object + OBJ_X) + d);
+    if (rd32(object + OBJ_ANIM_START) != 0x8F2F) {
+        charge(0x8EBE, 44);
+        ObjectAnim(0x8F2F, (uint16_t)((int16_t)(36 - rd16(object + E_SPEED)) >> 2));
+    }
+    charge(0x8ECA, 20);
+    EnemyTurn();
+    charge(0x8ECE, 16);
+}
+
+/* $8F34 and $8FAE: states 1 and 2, up and down a ladder. It turns to the other side every 4 pixels.
+ */
+static void enemy_climb(bool down)
+{
+    uint32_t object = CurrentTask, at = down ? 0x8FAE : 0x8F34;
+    charge(at, 20);
+    EnemyLook();
+    if (any_hit(at + 0x4, Hits, 4)) {
+        charge(at + 0x66, 16);
+        return;
+    }
+    charge(at + 0x1C, -4 + 44);
+    wr8(object + OBJ_ON_LIFT, 0);
+    bool ladder = false;
+    if (rd8(object + OBJ_FRAME) != 8) {
+        charge(at + 0x28, -4 + 28);
+        ladder = LadderNear(0, down ? 16 : 15);
+        charge(at + 0x30, 12);
+    }
+    if (!ladder) {
+        charge(at + 0x68, 20);
+        EnemyFaceRandom();
+        charge(at + 0x6C, 48);
+        set_state(0, 4);
+        return;
+    }
+    charge(at + 0x32, -4 + 80);
+    uint32_t d = enemy_step();
+    wr32(object + OBJ_Y, rd32(object + OBJ_Y) + (down ? d : -d));
+    ObjectAnimStop();
+    charge(at + 0x44, 72);
+    wr8(object + OBJ_FRAME + 1, 10);
+    clear_flags(1);
+    if ((obj_y() + 2) & 4) {
+        charge(at + 0x5C, -4 + 20);
+        set_flags(1);
+    }
+    charge(at + 0x62, 20);
+    EnemyTurn();
+    charge(at + 0x66, 16);
+}
+
+/* $903E and $9092: a tick in which it does nothing. The ticks that are left, or -1. */
+static int enemy_stunned(uint32_t at)
+{
+    uint32_t object = CurrentTask;
+    charge(at, -4 + 20);
+    EnemyLifts();
+    charge(at + 0x4, 20);
+    EnemyFall();
+    charge(at + 0x8, 20);
+    ObjectAnimStop();
+    charge(at + 0xC, 44);
+    wr8(object + OBJ_FRAME + 1, 13);
+    int left = rd16(object + E_TIMER) - 1;
+    wr16(object + E_TIMER, (uint16_t)left);
+    return left;
+}
+
+/* $9074 and $90CE */
+static void walk_again(uint32_t at)
+{
+    charge(at, 32);
+    set_state(0, 4);
+    charge(at + 0xC, 16);
+}
+
+/* $9028: state 3, right after a rod has let go of it. It shakes its head, slower and slower. */
+static void EnemyDropped(void)
+{
+    charge(0x9028, 20);
+    EnemyLook();
+    if (any_hit(0x902C, HitsStunned, 3)) {
+        charge(0x9080, 16);
+        return;
+    }
+    int left = enemy_stunned(0x903E);
+    if (left < 0) {
+        walk_again(0x9074);
+        return;
+    }
+    charge(0x9056, -4 + 72);
+    clear_flags(1);
+    if (!((left - ((int16_t)left >> 2)) & 4)) {
+        charge(0x906C, 20);
+        set_flags(1);
+    }
+    charge(0x9072, 16);
+}
+
+/* $9082: state 10, after knock */
+static void EnemyKnockedBack(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x9082, 20);
+    EnemyLook();
+    if (any_hit(0x9086, HitsStunned, 2)) {
+        charge(0x90DA, 16);
+        return;
+    }
+    int left = enemy_stunned(0x9092);
+    if (left < 0) {
+        walk_again(0x90CE);
+        return;
+    }
+    charge(0x90AA, -4 + 32);
+    if (!(left & 3)) {
+        charge(0x90B4, -4 + 20);
+        wr8(object + OBJ_FLAGS, rd8(object + OBJ_FLAGS) ^ 1);
+    }
+    charge(0x90BA, 20);
+    int16_t d = (int16_t)(left - 40);
+    if (d >= 0) {
+        charge(0x90C0, -4 + 24);
+        if (rd8(object + OBJ_DX) & 0x80) {
+            charge(0x90C6, -4 + 4);
+            d = (int16_t)-d;
+        }
+        charge(0x90C8, 16);
+        wr16(object + OBJ_X, (uint16_t)(obj_x() + d));
+    }
+    charge(0x90CC, 16);
+}
+
+/* $8E04: a tick of it, by E_STATE */
+void EnemyThink(void)
+{
+    if (ORIGINAL(0x8E04))
+        return;
+    static const uint8_t states[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 10};
+    uint16_t state = rd16(CurrentTask + E_STATE);
+    charge(0x8E04, 32);
+    for (uint32_t i = 0; state != states[i];) {
+        if (++i == sizeof states) {
+            charge(0x8E58, 16);
+            return;
+        }
+        charge(0x8E08 + 8 * i, 20);
+    }
+    switch (state) {
+    case 0:
+        EnemyWalk();
+        break;
+    case 1:
+    case 2:
+        enemy_climb(state == 2);
+        break;
+    case 3:
+        EnemyDropped();
+        break;
+    case 4:
+        EnemyThinkOn(0x90DC); /* EnemyCaught */
+        break;
+    case 5:
+        EnemyThinkOn(0x91A4); /* EnemySmashed */
+        break;
+    case 6:
+        EnemyThinkOn(0x91C6);
+        break;
+    case 7:
+        EnemyThinkOn(0x920E);
+        break;
+    case 8:
+        EnemyThinkOn(0x942C);
+        break;
+    default:
+        EnemyKnockedBack();
+    }
 }
 
 /* $8D2A. In a game with two players, it goes for the other one every 256 frames. */

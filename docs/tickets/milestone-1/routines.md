@@ -353,7 +353,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 
 | Address | Group | Instructions | Bytes | Amiga port | Ticket | `attract-loop` | `one-player` | `two-player` | `every-level` | `extra` | `whole-game-p1` | Never run |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `$5E4A` | same | 1 | 2 | `EnemyShoot`, enemy.c | 11 | 3813 | 3121 | 2938 | 2886 | 2030 | 2815 |  |
+| `$5E4A` `ObjectSpawnChild` | same | 1 | 2 | `EnemyShoot`, enemy.c | 11 | 3813 | 3121 | 2938 | 2886 | 2030 | 2815 |  |
 | `$6B5C` `TaskBoss19` | same | 33 | 150 | `TaskBoss19`, enemy.c | 16 |  |  |  | 32517 |  | 91358 |  |
 | `$6BF2` | same | 81 | 290 | `Boss19Think`, enemy.c | 16 |  |  |  | 32681 |  | 91522 | 1 |
 | `$6D14` | same | 13 | 44 | `Boss19Hit`, enemy.c | 16 |  |  |  | 32781 |  | 91622 |  |
@@ -450,22 +450,22 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$91A4` `EnemySmashed` | same | 299 | 1000 | `EnemySmashed`, enemy.c | 11 | 3875 | 3151 | 2971 | 3003 | 2055 | 2835 | 2 |
 | `$9608` `EnemyChargeTimer` | same | 9 | 24 | `EnemyChargeTimer`, enemy.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
 | `$9620` `EnemyWaitTimer` | same | 10 | 30 | `EnemyWaitTimer`, enemy.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
-| `$963E` | same | 19 | 50 | `EnemyFall`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
-| `$9670` | same | 10 | 34 | `EnemyLifts`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
+| `$963E` `EnemyFall` | same | 19 | 50 | `EnemyFall`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
+| `$9670` `EnemyLifts` | same | 10 | 34 | `EnemyLifts`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
 | `$9692` `LadderNear` | same | 3 | 8 | in `EnemyLifts`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1407 | 2473 |  |
-| `$969A` | same | 3 | 8 | in `EnemyLifts`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
-| `$96A2` | same | 22 | 60 | in `EnemyLifts`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
+| `$969A` `FloorNear` | same | 3 | 8 | in `EnemyLifts`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
+| `$96A2` `FloorLadderNear` | same | 22 | 60 | in `EnemyLifts`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
 | `$96DE` `EnemyHitSwung` | same | 15 | 50 | `EnemyHitSwung`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
 | `$9710` `EnemyHitHeld` | same | 36 | 126 | `EnemyHitHeld`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
-| `$978E` | same | 19 | 74 | `EnemyLook`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 | 2 |
-| `$97D8` | same | 11 | 36 | `EnemyHitBeam`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
+| `$978E` `EnemyLook` | same | 19 | 74 | `EnemyLook`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 | 2 |
+| `$97D8` `EnemyHitBeam` | same | 11 | 36 | `EnemyHitBeam`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
 | `$97FC` `PlayerHolding` | same | 6 | 20 | `PlayerHolding`, enemy.c | 09 | 3718 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
 | `$9810` | same | 20 | 46 | in `PlayerHolding`, enemy.c | 09 | 3718 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
 | `$983E` `PlayerSwinging` | same | 6 | 20 | `PlayerSwinging`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
 | `$9852` | same | 22 | 52 | in `PlayerSwinging`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
-| `$9886` | same | 4 | 12 | `BeamOn`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
+| `$9886` `BeamOn` | same | 4 | 12 | `BeamOn`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
 | `$9892` | same | 30 | 74 | in `BeamOn`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
-| `$98DC` | same | 6 | 20 | in `BeamOn`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
+| `$98DC` `LiftUnder` | same | 6 | 20 | in `BeamOn`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
 | `$98F0` | same | 21 | 56 | in `BeamOn`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
 | `$9928` `EnemyTouch` | same | 15 | 52 | `EnemyTouch`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
 | `$995C` `PlayerTouching` | same | 6 | 20 | `PlayerTouching`, enemy.c | 09 | 3747 | 2271 | 2263 | 2035 | 1407 | 2355 |  |
@@ -473,23 +473,23 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$999A` | same | 6 | 20 | `PlayerNear`, enemy.c | 11 |  | 3237 | 3057 | 8901 | 2119 | 3301 |  |
 | `$99AE` | same | 18 | 40 | in `PlayerNear`, enemy.c | 11 |  | 3237 | 3057 | 8901 | 2119 | 3301 |  |
 | `$99D6` | same | 15 | 58 | `TaskCaughtGlow`, enemy.c | 11 | 4016 | 3122 | 2939 | 2887 | 2031 | 2816 |  |
-| `$9A1A` | same | 80 | 290 | `EnemyWaitTick`, enemy.c | 09 | 3782 | 2305 | 2297 | 2069 | 1441 | 2461 |  |
+| `$9A1A` `EnemyWaitTick` | same | 80 | 290 | `EnemyWaitTick`, enemy.c | 09 | 3782 | 2305 | 2297 | 2069 | 1441 | 2461 |  |
 | `$9B3C` | same | 5 | 14 | `SeenBy`, enemy.c | 12 | 3874 |  |  | 5054 | 5995 | 7786 |  |
 | `$9B4A` | same | 13 | 38 | `SeenAbove`, enemy.c | 12 | 3896 |  |  | 5054 | 5995 | 7786 |  |
 | `$9B70` | same | 16 | 50 | `SeenAheadBelow`, enemy.c | 12 | 3874 |  |  | 5054 | 5995 | 7786 |  |
 | `$9BA2` | same | 13 | 42 | `SeenLevel`, enemy.c | 12 | 7331 |  |  | 11613 |  | 22803 |  |
 | `$9BCC` | same | 15 | 50 | `SeenFar`, enemy.c | 14 | 14347 |  |  | 22029 |  | 52257 |  |
-| `$9BFE` | same | 50 | 164 | `EnemyChargeTick`, enemy.c | 09 | 3782 | 2305 | 2297 | 2069 | 1441 | 2461 |  |
-| `$9CA2` | near | 36 | 106 | `EnemyTurn`, enemy.c | 09 | 3782 | 2305 | 2297 | 2069 | 1441 | 2461 |  |
-| `$9D0C` | same | 54 | 146 | `EnemyChooseDir`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1453 | 2473 |  |
-| `$9D9E` | same | 7 | 22 | `EnemyTry`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1453 | 2473 |  |
-| `$9DB4` | same | 61 | 208 | `EnemyGo`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1453 | 2473 |  |
-| `$9E84` | same | 29 | 94 | `EnemyLevelWith`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1453 | 2473 |  |
-| `$9EE2` | same | 13 | 42 | `EnemyLiftChase`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1453 | 2473 |  |
-| `$9F0C` | same | 6 | 20 | `LiftBelow`, enemy.c | 11 | 4006 | 2876 | 2932 | 3093 | 1739 | 2759 |  |
+| `$9BFE` `EnemyChargeTick` | same | 50 | 164 | `EnemyChargeTick`, enemy.c | 09 | 3782 | 2305 | 2297 | 2069 | 1441 | 2461 |  |
+| `$9CA2` `EnemyTurn` | near | 36 | 106 | `EnemyTurn`, enemy.c | 09 | 3782 | 2305 | 2297 | 2069 | 1441 | 2461 |  |
+| `$9D0C` `EnemyChooseDir` | same | 54 | 146 | `EnemyChooseDir`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1453 | 2473 |  |
+| `$9D9E` `EnemyTry` | same | 7 | 22 | `EnemyTry`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1453 | 2473 |  |
+| `$9DB4` `EnemyGo` | same | 61 | 208 | `EnemyGo`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1453 | 2473 |  |
+| `$9E84` `EnemyLevelWith` | same | 29 | 94 | `EnemyLevelWith`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1453 | 2473 |  |
+| `$9EE2` `EnemyLiftChase` | same | 13 | 42 | `EnemyLiftChase`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1453 | 2473 |  |
+| `$9F0C` `LiftBelow` | same | 6 | 20 | `LiftBelow`, enemy.c | 11 | 4006 | 2876 | 2932 | 3093 | 1739 | 2759 |  |
 | `$9F20` | same | 16 | 38 | in `LiftBelow`, enemy.c | 11 | 4006 | 2876 | 2932 | 3093 | 1739 | 2759 |  |
-| `$9F5E` | same | 6 | 22 | in `LiftBelow`, enemy.c | 12 | 3883 |  | 3452 | 6156 | 3243 | 3099 |  |
-| `$9F74` | near | 10 | 38 | `EnemyTargetY`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1453 | 2473 |  |
+| `$9F5E` `EnemyFaceRandom` | same | 6 | 22 | in `LiftBelow`, enemy.c | 12 | 3883 |  | 3452 | 6156 | 3243 | 3099 |  |
+| `$9F74` `EnemyTargetY` | near | 10 | 38 | `EnemyTargetY`, enemy.c | 09 | 3791 | 2317 | 2309 | 2081 | 1453 | 2473 |  |
 | `$9F9A` | same | 10 | 26 | `EnemyClampX`, enemy.c | 15 |  |  |  | 20173 |  | 45474 | 2 |
 | `$9FB4` | same | 35 | 142 | `TaskThrow`, enemy.c | 12 | 3915 |  |  | 5165 | 6201 | 10079 |  |
 | `$A046` | same | 22 | 82 | `TaskShotUp`, enemy.c | 15 |  |  |  |  |  |  |  |

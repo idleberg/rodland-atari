@@ -181,9 +181,29 @@ static void player_terrain(uint32_t *r)
 {
     r[D7] = (r[D7] & ~0xFFu) | PlayerTerrain((uint8_t)r[D7]);
 }
-/* Both have their result in A4. */
+/* These have their result in A4, and the original looks at Z after the last two. */
 static void player_pick(void) { PlayerPick(); }
 static void player_other(uint32_t *r) { PlayerOther(r[A4]); }
+static void player_holding(uint32_t *r)
+{
+    answer(r, PlayerHolding((uint16_t)r[D0], (uint16_t)r[D1]) != 0);
+}
+static void player_touching(uint32_t *r)
+{
+    answer(r, PlayerTouching((uint16_t)r[D0], (uint16_t)r[D1]) != 0);
+}
+static void enemy_fall(uint32_t *r) { answer(r, EnemyFall()); }
+static void enemy_touch(uint32_t *r) { answer(r, EnemyTouch()); }
+static void ladder_near(uint32_t *r) { answer(r, LadderNear((int16_t)r[D0], (int16_t)r[D1])); }
+static void floor_near(uint32_t *r)
+{
+    answer(r, FloorNear((int16_t)r[D0], (int16_t)r[D1]));
+    r[A0] = FloorMap; /* EnemyTurn writes there */
+}
+static void floor_ladder_near(uint32_t *r)
+{
+    answer(r, FloorLadderNear((int16_t)r[D0], (int16_t)r[D1]));
+}
 static void wait_ticks_abortable(uint32_t *r) { WaitTicksAbortable((int16_t)r[D0]); }
 
 const trap Traps[] = {
@@ -240,7 +260,8 @@ const trap Traps[] = {
     {0x5ECA, 0x5ED6, TRAP_ROUTINE, ObjectExit, NULL},
     {0x5EF2, 0x5F04, TRAP_ROUTINE, NULL, object_steps},
     {0x5F0A, 0x5F10, TRAP_PART, NULL, NULL},
-    {0x5F10, 0x606A, TRAP_ROUTINE, NULL, object_step},
+    {0x5F10, 0x6058, TRAP_ROUTINE, NULL, object_step},
+    {0x6058, 0x606A, TRAP_ROUTINE, ObjectAnimStop, NULL},
     {0x606A, 0x607E, TRAP_ROUTINE, NULL, object_anim},
     {0x58A8, 0x58E8, TRAP_ROUTINE, LoadingScreen, NULL},
     {0x5914, 0x598C, TRAP_TASK, TaskLoading, NULL},
@@ -257,8 +278,21 @@ const trap Traps[] = {
     {0x6A74, 0x6AE6, TRAP_ROUTINE, LevelFlowers, NULL},
     {0x6AE6, 0x6B5C, TRAP_ROUTINE, LevelLadders, NULL},
     {0x8D2A, 0x8E04, TRAP_TASK, TaskEnemy, NULL},
+    {0x9670, 0x9692, TRAP_PART, NULL, NULL},
+    {0x96DE, 0x97FC, TRAP_PART, NULL, NULL},
+    {0x983E, 0x9928, TRAP_PART, NULL, NULL},
+    {0x9A1A, 0x9F46, TRAP_PART, NULL, NULL},
+    {0x9F74, 0x9F9A, TRAP_PART, NULL, NULL},
+    {0x8E04, 0x90DC, TRAP_ROUTINE, EnemyThink, NULL},
     {0x9608, 0x9620, TRAP_ROUTINE, EnemyChargeTimer, NULL},
     {0x9620, 0x963E, TRAP_ROUTINE, EnemyWaitTimer, NULL},
+    {0x963E, 0x9670, TRAP_ROUTINE, NULL, enemy_fall},
+    {0x9692, 0x969A, TRAP_ROUTINE, NULL, ladder_near},
+    {0x969A, 0x96A2, TRAP_ROUTINE, NULL, floor_near},
+    {0x96A2, 0x96DE, TRAP_ROUTINE, NULL, floor_ladder_near},
+    {0x97FC, 0x983E, TRAP_ROUTINE, NULL, player_holding},
+    {0x9928, 0x995C, TRAP_ROUTINE, NULL, enemy_touch},
+    {0x995C, 0x999A, TRAP_ROUTINE, NULL, player_touching},
     {0xA50C, 0xA552, TRAP_TASK, TaskHurry, NULL},
     {0xA552, 0xA594, TRAP_TASK, TaskLevelEnd, NULL},
     {0xA594, 0xA59E, TRAP_ROUTINE, NULL, player_input},
@@ -453,14 +487,6 @@ void CellPairEnd(uint16_t cell, uint32_t to)
 
 void ObjectExpire(void) { call_original(0x5B88); }
 void ObjectStepUntil(void) { call_original(0x5F04); }
-void ObjectAnimStop(void) { call_original(0x6058); }
-
-bool LadderNear(int16_t x, int16_t y)
-{
-    set(D0, (uint16_t)x), set(D1, (uint16_t)y);
-    call_original(0x9692);
-    return !(cpu_reg(SR) & Z);
-}
 
 bool CellPairHere(uint32_t pair, uint16_t to[2])
 {
@@ -480,7 +506,20 @@ void PlayerRod(void) { call_original(0xB4E8); }
 void PlayerDie(void) { call_original(0xB3DE); }
 void PlayerLevelOver(void) { call_original(0xB486); }
 
-void EnemyThink(void) { call_original(0x8E04); }
+/* The original branches there. So if it has called EnemyThink itself, as an enemy does that bank 2
+   has let out, the return address is on the stack already. TaskEnemy in C has nothing there. */
+void EnemyThinkOn(uint32_t at)
+{
+    uint32_t sp = cpu_sp();
+    if (sp == CurrentTask + TASK_PRIO) {
+        call_original(at);
+        return;
+    }
+    leave_garbage();
+    jump_original(at, sp + 4);
+    cpu_set_sp(sp);
+}
+void EnemyFaceRandom(void) { call_original(0x9F5E); }
 void EnemyBoss(uint32_t at)
 {
     leave_garbage();

@@ -16,7 +16,7 @@
  */
 
 #define Vars 0x12470u
-/* What's in the level, with a word for each row and its leftmost column in bit 15 */
+/* What's in the level, with a word for each row and its leftmost column in bit 0 */
 #define LadderMap 0x12472u
 #define FlowerMap 0x12490u
 #define FloorMap 0x124AEu
@@ -74,6 +74,7 @@
 #define Player1 0x1358Cu
 #define Player2 0x135DCu
 #define PlayersAlive 0x1362Cu /* how many have an object */
+#define Beams 0x1362Eu        /* two records of 26 bytes, of a bonus */
 #define Lifts 0x13662u        /* two records of 6 bytes */
 #define HurryOn 0x13670u      /* enemies are in a hurry (TaskHurry) */
 #define HurryPaused 0x13671u  /* the time to that isn't counted */
@@ -84,6 +85,8 @@
 /* objects are drawn, and that's all */
 #define ObjectsFrozen 0x13676u
 #define Paused 0x13677u
+/* Where the shot of bank 13 is, as X and Y, or 0. And then which way it goes, as a word */
+#define Shot 0x1368Au
 #define PrintCol 0x13690u   /* where the next letter goes. A text sets it with $80 on top... */
 #define PrintRow 0x13692u   /* ...and this with $A0 */
 #define PrintDelay 0x13696u /* frames from one letter to the next */
@@ -177,6 +180,7 @@
 #define OBJ_X 0x122 /* 16.16 */
 #define OBJ_Y 0x126
 #define OBJ_DX 0x12A
+#define OBJ_DY 0x12E
 #define OBJ_WAY 0x13E /* the last one that it went: a direction as in P_INPUT, or $12 */
 /* bit 0: mirrored, 1: OBJ_Y isn't its priority, 2: not drawn, 3: it falls. For 5 and 6 see
    ObjectDraw */
@@ -218,6 +222,7 @@
 
 /* A player's record. */
 #define P_SMASH 0x1 /* set for a frame when a smash lands */
+#define P_SWING 0x2 /* it swings the enemy that's on its rod */
 #define P_OUT 0x3   /* its lives aren't shown */
 #define P_BANK 0x4
 #define P_DEAD 0x5 /* its object ended a life */
@@ -238,7 +243,8 @@
 #define P_LADDERS 0x1A /* goes up to end the ladder that it built */
 #define P_X 0x1C
 #define P_Y 0x1E
-#define P_CARRY 0x24 /* where the enemy on its rod is, as X and Y, or 0 */
+#define P_HOLD 0x20  /* where the end of its rod is, as X and Y, or 0 */
+#define P_CARRY 0x24 /* and the enemy on it */
 #define P_SCORE 0x28
 #define P_HISCORE 0x2C
 #define P_HUD_ROW 0x36
@@ -413,6 +419,17 @@ uint32_t SpawnTaskMain(int16_t prio, uint16_t size, uint32_t entry);
 uint32_t SpawnTaskVbl(int16_t prio, uint16_t size, uint32_t entry);
 uint32_t SpawnTaskFrame(int16_t prio, uint16_t size, uint32_t entry);
 uint32_t SpawnTaskVblRetry(int16_t prio, uint16_t size, uint32_t entry);
+/* CurrentTask's, if it's an object */
+static inline int16_t obj_x(void) { return (int16_t)rd16(CurrentTask + OBJ_X); }
+static inline int16_t obj_y(void) { return (int16_t)rd16(CurrentTask + OBJ_Y); }
+static inline void set_flags(uint8_t bits)
+{
+    wr8(CurrentTask + OBJ_FLAGS, rd8(CurrentTask + OBJ_FLAGS) | bits);
+}
+static inline void clear_flags(uint8_t bits)
+{
+    wr8(CurrentTask + OBJ_FLAGS, (uint8_t)(rd8(CurrentTask + OBJ_FLAGS) & ~bits));
+}
 
 /* --- The other translated routines --- */
 
@@ -426,9 +443,11 @@ uint32_t ObjectSpawn(uint32_t entry); /* at 0, 0, until ObjectEpoch changes */
 uint32_t ObjectSpawnPrio(int16_t prio, uint32_t entry);
 uint32_t ObjectAlloc(int16_t prio, uint32_t entry); /* where CurrentTask is, and as long as that */
 uint32_t ObjectAllocRetry(int16_t prio, uint32_t entry);
+uint32_t ObjectSpawnChild(uint32_t entry); /* the same with priority 0 */
 void ObjectWatch(uint32_t word);
 bool ObjectExpired(void); /* the word that it watches has changed */
 void ObjectAnim(uint32_t anim, uint16_t ticks);
+void ObjectAnimStop(void);
 bool ObjectStep(void);        /* a frame. True once it has expired */
 bool ObjectSteps(uint16_t n); /* or until then */
 void ObjectOnLift(void);      /* sets OBJ_ON_LIFT, and Y with it */
@@ -440,6 +459,18 @@ bool PlayerStep(void);             /* a frame. True once its object has expired 
 uint8_t PlayerTerrain(uint8_t in); /* what the level leaves of an input */
 /* enemy.c */
 void TaskEnemy(void);
+void EnemyThink(void);
+bool EnemyFall(void);  /* a pixel down, if there's nothing under it */
+bool EnemyTouch(void); /* whether it has just touched a player */
+/* Whether there's a ladder, a floor or one of them that far from the object, 6 pixels to both sides
+ */
+bool LadderNear(int16_t x, int16_t y);
+bool FloorNear(int16_t x, int16_t y);
+bool FloorLadderNear(int16_t x, int16_t y);
+/* The first player that has something closer than dx and dy to the object, or 0: the end of a rod
+   that's out, and the player itself, if enemies can touch it. */
+uint32_t PlayerHolding(uint16_t dx, uint16_t dy);
+uint32_t PlayerTouching(uint16_t dx, uint16_t dy);
 void EnemyChargeTimer(void);
 void EnemyWaitTimer(void);
 void EnemyAppear(void);
@@ -580,15 +611,14 @@ void VblKeyEnd(uint32_t at, uint16_t key);        /* one of VblKeyCommands' */
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
 void ObjectExpire(void);
 void ObjectStepUntil(void); /* steps until it has expired */
-void ObjectAnimStop(void);
-bool LadderNear(int16_t x, int16_t y); /* from the object */
 /* Whether the object is at an end of the pair. Then to has the other end. */
 bool CellPairHere(uint32_t pair, uint16_t to[2]);
 void PlayerLadderBuild(uint8_t in);
 void PlayerRod(void);
 void PlayerDie(void);
 void PlayerLevelOver(void);
-void EnemyThink(void);
+void EnemyThinkOn(uint32_t at);   /* EnemyThink's end for a state from 4 to 8 */
+void EnemyFaceRandom(void);       /* left or right */
 void EnemyBoss(uint32_t at);      /* goes on there, and doesn't return */
 void ScorePopup(uint16_t points); /* the player gets them, too */
 void PlaySfx(uint16_t sound);

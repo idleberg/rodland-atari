@@ -59,6 +59,13 @@ uint32_t ObjectAlloc(int16_t prio, uint32_t entry)
     return object;
 }
 
+/* $5E4A */
+uint32_t ObjectSpawnChild(uint32_t entry)
+{
+    charge(0x5E4A, 4);
+    return ObjectAlloc(0, entry);
+}
+
 /* $5E34: the original waits until there's memory for it */
 uint32_t ObjectAllocRetry(int16_t prio, uint32_t entry)
 {
@@ -121,6 +128,19 @@ void ObjectAnim(uint32_t anim, uint16_t ticks)
     wr32(object + OBJ_ANIM, anim);
     wr16(object + OBJ_ANIM_TICKS, ticks);
     wr16(object + OBJ_ANIM_LEFT, 1);
+}
+
+/* $6058 */
+void ObjectAnimStop(void)
+{
+    if (ORIGINAL(0x6058))
+        return;
+    uint32_t object = CurrentTask;
+    charge(0x6058, 96);
+    wr32(object + OBJ_ANIM_START, 0);
+    wr32(object + OBJ_ANIM, 0);
+    wr16(object + OBJ_ANIM_TICKS, 0);
+    wr16(object + OBJ_ANIM_LEFT, 0);
 }
 
 /* $601C: the next frame, if it's time. After the last one, $FF starts again, $FE stops, and any
