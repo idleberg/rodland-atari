@@ -27,19 +27,23 @@ static bool at_right(uint32_t at, int16_t x, int16_t before)
     return x >= (hud ? 256 : 320) - before;
 }
 
-/* Puts what's drawn on the list, for the background to be put back there, and returns where that is
-   in the picture. */
-static uint32_t strip_start(const strip *s, uint16_t rows, uint32_t list, uint32_t at)
+/* Puts what's drawn on the list, for the background to be put back there. */
+static void queue_blit(uint32_t list, uint16_t rows, int words, uint32_t at)
 {
-    int words = s->last - s->first + 1;
     uint32_t entry = rd32(list + SCREEN_QUEUE_END);
-    charge(s->setup, s->cycles);
-    at += 8 * (uint32_t)s->first;
     wr16(entry, (uint16_t)(rows << 6 | words));
     wr16(entry + 2, (uint16_t)(SCREEN_BYTES - 8 * words));
     wr16(entry + 4, (uint16_t)at);
     wr16(entry + 6, 0);
     wr32(list + SCREEN_QUEUE_END, entry + 6);
+}
+
+/* Queues a strip, and returns where that is in the picture. */
+static uint32_t strip_start(const strip *s, uint16_t rows, uint32_t list, uint32_t at)
+{
+    charge(s->setup, s->cycles);
+    at += 8 * (uint32_t)s->first;
+    queue_blit(list, rows, s->last - s->first + 1, at);
     return at + rd32(list + SCREEN_AT);
 }
 
@@ -183,6 +187,103 @@ void SpriteDraw16(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
     }
     charge(s->end, 12);
     charge(s->end + 4, 4 + 16);
+    cpu_set_a3(data), cpu_set_a4(at);
+}
+
+/* $CE98: a sprite of three words or more. The original has one loop for all of them, which draws
+   word by word, and also the two at the edges that aren't seen: their masks are 0. What's further
+   out is left out of the loop. Left of -16, the last word's mask stays as the last sprite had it.
+ */
+void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uint32_t list,
+                    uint32_t mask, uint32_t data, uint32_t at)
+{
+    if (ORIGINAL(0xCE98, D0, (uint16_t)x, D3, words, D4, (uint16_t)spare, D7, rows, A1, list, A2,
+                 mask, A3, data, A4, at))
+        return;
+    int shift = x & 15, spill = shift > spare; /* it falls on one more word */
+    int width = (int16_t)words, skipped = 0;
+    charge(0xCE98, 40);
+    if (spill)
+        charge(0xCEA4, -4 + 16);
+    wr16(SpriteSpill, (uint16_t)spill);
+    charge(0xCEA8, 40);
+    if (x >= 0)
+        charge(0xCEB4, -4 + 20);
+    wr16(SpriteMaskFirst, x < 0 ? 0 : 0xFFFF);
+    wr16(SpriteUnseen, x < 0);
+    wr16(SpriteUnseenLeft, x < 0 ? 8 : 0);
+    charge(0xCEBA, 56);
+    if (x < -16) {
+        charge(0xCECA, -4 + 80);
+        skipped = -((x + 16) >> 4);
+        mask += 2 * (uint32_t)skipped, data += 8 * (uint32_t)skipped;
+        at += 8 * (uint32_t)skipped;
+    } else {
+        charge(0xCEE2, 60);
+        wr16(SpriteMaskLast, 0xFFFF);
+        bool hud = rd8(HudOn) != 0;
+        charge(hud ? 0xCEF8 : 0xCEF2, hud ? 8 : -4 + 20);
+        charge(0xCEFC, 16);
+        int past = (x >> 4) + width - (hud ? 16 : 20);
+        if (past >= 0) {
+            charge(0xCF00, -4 + 56);
+            wr16(SpriteMaskLast, 0);
+            skipped = past;
+            wr16(SpriteUnseen, (uint16_t)(rd16(SpriteUnseen) + spill));
+        }
+    }
+    width -= skipped;
+    charge(0xCF12, 16);
+    if (width <= 0) {
+        charge(0xD08A, 16);
+        cpu_set_a3(data), cpu_set_a4(at);
+        return;
+    }
+
+    charge(0xCF18, 236);
+    int drawn = width + spill;
+    uint32_t skip = SCREEN_BYTES - 8 * (uint32_t)drawn;
+    queue_blit(list, rows, drawn - rd16(SpriteUnseen), at + rd16(SpriteUnseenLeft));
+    at += rd32(list + SCREEN_AT);
+    int shifts = 5 * ((2 * shift + 3) & ~3); /* five ror.l */
+    for (int16_t left = (int16_t)rows;;) {
+        uint16_t last[5] = {0}; /* the last word of the four planes and of the mask */
+        charge(0xD082, 24);
+        if (--left < 0)
+            break;
+        for (int word = 0; word < drawn; word++) {
+            bool more = word < width;
+            uint16_t now[5];
+            if (more)
+                charge(word ? 0xCFD0 : 0xCF5C, (word ? 272 : 320) + shifts);
+            else
+                charge(0xD040, -4 + 144);
+            for (uint32_t i = 0; i < 5; i++) {
+                uint16_t next = more ? rd16(i < 4 ? data + 2 * i : mask) : 0;
+                now[i] = (uint16_t)(((uint32_t)last[i] << 16 | next) >> shift);
+                last[i] = next;
+            }
+            if (!word)
+                now[4] &= rd16(SpriteMaskFirst);
+            if (!more)
+                now[4] &= rd16(SpriteMaskLast);
+            for (uint32_t i = 0; i < 4; i++, at += 2) {
+                uint16_t was = rd16(at);
+                wr16(at, (uint16_t)(was ^ ((was ^ now[i]) & now[4])));
+            }
+            if (more) {
+                mask += 2, data += 8;
+                charge(0xD034, 24);
+                if (word == width - 1)
+                    charge(0xD038, -4 + 32);
+            }
+        }
+        charge(0xD076, 36);
+        mask += 2 * (uint32_t)skipped, data += 8 * (uint32_t)skipped;
+        at += skip;
+    }
+    charge(0xD088, 8);
+    charge(0xD08A, 16);
     cpu_set_a3(data), cpu_set_a4(at);
 }
 

@@ -98,13 +98,13 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$5914` `TaskLoading` | same, 1 constant | 34 | 120 | `TaskLoading`, object.c | done | 3158 | 1643 | 1643 | 1411 |  |  |  |
 | `$5B7C` `ObjectExpired` | same | 4 | 12 | `ObjectExpired`, object.c | 06 | 1741 | 1643 | 1643 | 1411 | 783 | 1722 |  |
 | `$5B88` `ObjectExpire` | same | 2 | 6 | in `ObjectExpired`, object.c | 10 | 3825 | 2918 | 2918 | 2218 | 1505 | 2495 |  |
-| `$5B8E` | same | 3 | 10 | in `ObjectExpired`, object.c | 11 | 7695 | 3335 | 3451 | 3003 | 1519 | 2609 |  |
+| `$5B8E` `ObjectRewatch` | same | 3 | 10 | in `ObjectExpired`, object.c | 11 | 7695 | 3335 | 3451 | 3003 | 1519 | 2609 |  |
 | `$5BA2` `ObjectWatch` | same | 3 | 10 | `ObjectWatch`, object.c | 06 | 3158 | 1643 | 1643 | 1411 | 783 | 1722 |  |
 | `$5DD2` `ObjectSpawn` | near | 5 | 14 | `ObjectSpawn`, object.c | 06 | 1740 | 1642 | 1642 | 1410 | 782 | 1721 |  |
 | `$5DE2` `ObjectSpawnPrio` | near | 19 | 60 | `ObjectSpawnPrio`, object.c | 06 | 1740 | 1642 | 1642 | 1410 | 782 | 1721 | 5 |
 | `$5E1E` `ObjectSpawnLinked` | same | 3 | 6 | `ObjectSpawnLinked`, object.c | 21 |  |  |  |  |  |  | all |
 | `$5E24` `ObjectAllocLinked` | same | 6 | 14 | `ObjectAllocLinked`, object.c | 21 |  |  |  |  |  |  | all |
-| `$5E32` | same | 1 | 2 | `ObjectSpawnChild`, object.c | 10 | 3813 | 2791 | 2791 | 2207 | 1395 | 2485 |  |
+| `$5E32` `ObjectSpawnChildRetry` | same | 1 | 2 | `ObjectSpawnChild`, object.c | 10 | 3813 | 2791 | 2791 | 2207 | 1395 | 2485 |  |
 | `$5E34` `ObjectAllocRetry` | same | 8 | 22 | in `ObjectSpawnChild`, object.c | 06 | 1740 | 1642 | 1642 | 1410 | 782 | 1721 | 3 |
 | `$5E4C` `ObjectAlloc` | near | 31 | 126 | `ObjectAlloc`, object.c | 06 | 1740 | 1642 | 1642 | 1410 | 782 | 1721 | 5 |
 | `$5ECA` `ObjectExit` | same | 3 | 12 | `ObjectExit`, object.c | 07 | 2391 | 2201 | 2193 | 1965 | 1337 | 2285 |  |
@@ -329,18 +329,18 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `$A3B8` `PlayerFlowers` | same | 7 | 20 | `PlayerFlowers`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
 | `$A3CC` `FlowerPick` | near | 49 | 154 | `FlowerPick`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
-| `$A59E` | same | 28 | 106 | `TaskCarried`, player.c | 11 | 4022 | 3124 | 2944 | 2892 | 2036 | 2821 |  |
+| `$A59E` `TaskCarried` | same | 28 | 106 | `TaskCarried`, player.c | 11 | 4022 | 3124 | 2944 | 2892 | 2036 | 2821 |  |
 | `$A60C` `TaskRodTip` | same | 7 | 30 | `TaskRodTip`, player.c | 10 | 3814 | 2908 | 2908 | 2207 | 1495 | 2485 |  |
 | `$B0E0` `ScorePopup` | same | 13 | 46 | `ScorePopup`, player.c | 11 | 3813 | 3150 | 2970 | 3233 | 1436 | 2552 |  |
 | `$B10E` | same | 21 | 72 | `TaskScorePopup`, player.c | 11 | 3814 | 3151 | 2971 | 3234 | 1437 | 2553 |  |
-| `$B180` | same | 2 | 6 | `TaskLadderDown`, player.c | 10 |  |  |  |  | 2492 | 3340 |  |
-| `$B186` | same | 47 | 164 | `TaskLadder`, player.c | 10 | 7313 | 2791 | 2792 | 2694 | 1395 | 2511 |  |
+| `$B180` `TaskLadderDown` | same | 2 | 6 | `TaskLadderDown`, player.c | 10 |  |  |  |  | 2492 | 3340 |  |
+| `$B186` `TaskLadder` | same | 47 | 164 | `TaskLadder`, player.c | 10 | 7313 | 2791 | 2792 | 2694 | 1395 | 2511 |  |
 | `$B27A` `TaskPlayerObject` | same | 30 | 126 | `TaskPlayerObject`, player.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
-| `$B2F8` | same | 8 | 18 | `PlayerSteps`, player.c | 10 | 3807 | 2901 | 2901 | 2201 | 1488 | 2479 |  |
+| `$B2F8` `PlayerSteps` | same | 8 | 18 | `PlayerSteps`, player.c | 10 | 3807 | 2901 | 2901 | 2201 | 1488 | 2479 |  |
 | `$B30A` `PlayerStep` | near | 30 | 98 | `PlayerStep`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
 | `$B36C` `PlayerControl` | same | 24 | 76 | `PlayerControl`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
 | `$B3B8` `CellPairHere` | same | 5 | 12 | `CellPairHere`, player.c | 10 | 3878 | 2743 | 2743 | 2601 | 1501 | 2499 |  |
-| `$B3C4` | same | 11 | 26 | `PairEndHere`, player.c | 10 | 3878 | 2743 | 2743 | 2601 | 1501 | 2499 |  |
+| `$B3C4` `PairEndHere` | same | 11 | 26 | `PairEndHere`, player.c | 10 | 3878 | 2743 | 2743 | 2601 | 1501 | 2499 |  |
 | `$B3DE` `PlayerDie` | same | 26 | 82 | `PlayerDie`, player.c | 11 | 4024 | 3333 | 3319 | 3002 | 3430 | 27283 |  |
 | `$B430` | same | 22 | 90 | `PlayerFlyStep`, player.c | 11 | 4055 | 3365 | 3352 | 3034 | 2916 | 4401 |  |
 | `$B4BC` `PlayerAppear` | same | 12 | 40 | `PlayerAppear`, player.c | 08 | 3717 | 2231 | 2223 | 1995 | 1367 | 2315 |  |
@@ -574,7 +574,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$EDB6` `PaletteSplitsClear` | same | 2 | 6 | `PaletteSplitsClear`, music.c | 05 | 1218 | 855 | 855 | 855 | 777 | 929 |  |
 | `$EEF4` `PlaySfx` | near | 36 | 112 | `PlaySfx`, music.c | 10 | 3813 | 2791 | 2792 | 2207 | 1395 | 2485 |  |
 | `$EF64` `SfxWaitFrame` | same | 1 | 4 | `SfxWaitFrame`, music.c | 10 | 3814 | 2792 | 2793 | 2208 | 1396 | 2486 |  |
-| `$EF68` | near | 5 | 16 | `SfxCheck`, music.c | 10 | 3814 | 2792 | 2793 | 2208 | 1396 | 2486 |  |
+| `$EF68` `SfxCheck` | near | 5 | 16 | `SfxCheck`, music.c | 10 | 3814 | 2792 | 2793 | 2208 | 1396 | 2486 |  |
 | `$EF78` `SfxEnd` | same | 2 | 8 | `SfxEnd`, music.c | 10 | 3826 | 2804 | 2805 | 2220 | 1408 | 2498 |  |
 | `$EF80` `AudioInit` | near | 10 | 32 | `AudioInit`, music.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$EFA0` `ChannelInit` | new | 23 | 62 |  | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
@@ -587,7 +587,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$F236` `ChannelToneOff` | new | 6 | 22 |  | 10 | 3814 | 2792 | 2793 | 2695 | 1396 | 2512 |  |
 | `$F24C` `ChannelNoiseOn` | new | 6 | 22 |  | 10 | 3814 | 2792 | 2793 | 2695 | 1396 | 2512 |  |
 | `$F262` `ChannelNoiseOff` | new | 6 | 22 |  | 03 |  |  |  |  |  |  | all |
-| `$F278` | new | 15 | 44 |  | 10 | 3814 | 2908 | 2908 | 2208 | 1495 | 2486 |  |
+| `$F278` `TaskSfxRod` | new | 15 | 44 |  | 10 | 3814 | 2908 | 2908 | 2208 | 1495 | 2486 |  |
 | `$F2A4` | new | 13 | 40 |  | 11 | 3816 |  |  | 2814 | 1908 | 2882 |  |
 | `$F2CC` | new | 19 | 58 |  | 11 |  | 3222 | 3042 | 8887 | 2104 | 3286 |  |
 | `$F306` | new | 8 | 20 |  | 11 |  | 3151 | 2971 | 3234 | 2055 | 2835 |  |
@@ -601,7 +601,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$F45C` | new | 6 | 20 |  | 17 |  |  |  |  |  | 23637 |  |
 | `$F470` | same | 2 | 8 | `SfxEnd`, music.c | 17 |  |  |  |  |  | 23637 |  |
 | `$F478` `TaskSfxBounce` | new | 14 | 48 |  | 14 |  |  |  | 15310 |  | 7694 |  |
-| `$F4A8` | new | 16 | 50 |  | 10 | 7314 | 2792 | 2793 | 2695 | 1396 | 2512 |  |
+| `$F4A8` `TaskSfxLadder` | new | 16 | 50 |  | 10 | 7314 | 2792 | 2793 | 2695 | 1396 | 2512 |  |
 | `$FD0A` `TaskMusic` | near | 33 | 112 | `TaskMusic`, music.c | 03 | 2 | 2 | 2 | 2 | 2 | 2 | 14 |
 | `$FD7A` `MusicSetSong` | near | 13 | 44 | `MusicSetSong`, music.c | 03 | 2 | 2 | 2 | 2 | 2 | 2 |  |
 | `$FE46` `MusicInitVoices` | same | 22 | 62 | `MusicInitVoices`, music.c | 03 | 2 | 2 | 2 | 2 | 2 | 2 |  |

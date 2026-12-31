@@ -86,6 +86,12 @@ static void channel_alloc(uint32_t *r)
 }
 static void channel_note_set(uint32_t *r) { ChannelNoteSet(r[A1], (uint16_t)r[D0]); }
 static void channel_volume_set(uint32_t *r) { ChannelVolumeSet(r[A1], (uint8_t)r[D0]); }
+static void channel_tone_off(uint32_t *r) { ChannelToneOff(r[A1]); }
+static void channel_noise_on(uint32_t *r) { ChannelNoiseOn(r[A1]); }
+static void play_sfx(uint32_t *r) { PlaySfx((uint16_t)r[D1]); }
+static void sfx_check(uint32_t *r) { r[A1] = SfxCheck(); }
+static void sfx_wait_frame(uint32_t *r) { r[A1] = SfxWaitFrame(); }
+static void sfx_end(uint32_t *r) { SfxEnd(r[A1]); }
 static void big_glyph(uint32_t *r) { BigGlyph((uint8_t)r[D0], (uint16_t)r[D2], (uint16_t)r[D3]); }
 static void hud_glyph(uint32_t *r) { HudGlyph((uint8_t)r[D0], (uint16_t)r[D2], (uint16_t)r[D3]); }
 static void print_string(uint32_t *r) { PrintString(r[A0]); }
@@ -111,6 +117,11 @@ static void sprite_draw_32(uint32_t *r)
 static void sprite_draw_16(uint32_t *r)
 {
     SpriteDraw16((int16_t)r[D0], (int16_t)r[D4], (uint16_t)r[D7], r[A1], r[A2], r[A3], r[A4]);
+}
+static void sprite_draw_wide(uint32_t *r)
+{
+    SpriteDrawWide((int16_t)r[D0], (uint16_t)r[D3], (int16_t)r[D4], (uint16_t)r[D7], r[A1], r[A2],
+                   r[A3], r[A4]);
 }
 static void disk_read_retry(uint32_t *r)
 {
@@ -169,6 +180,11 @@ static void object_spawn_prio(uint32_t *r)
 }
 static void object_step(uint32_t *r) { answer(r, ObjectStep()); }
 static void object_steps(uint32_t *r) { answer(r, ObjectSteps((uint16_t)r[D0])); }
+static void object_step_until(uint32_t *r)
+{
+    ObjectStepUntil();
+    answer(r, true);
+}
 static void object_anim(uint32_t *r) { ObjectAnim(r[A0], (uint16_t)r[D0]); }
 static void player_input(uint32_t *r) /* PlayerRod looks at the sign */
 {
@@ -236,6 +252,8 @@ const trap Traps[] = {
     {0x5B5A, 0x5B70, TRAP_ROUTINE, NULL, mem_add_region},
     {0x5B70, 0x5B7C, TRAP_ROUTINE, FreeListsInit, NULL},
     {0x5B7C, 0x5B88, TRAP_ROUTINE, NULL, object_expired},
+    {0x5B88, 0x5B8E, TRAP_ROUTINE, ObjectExpire, NULL},
+    {0x5B8E, 0x5B98, TRAP_ROUTINE, ObjectRewatch, NULL},
     {0x5BA2, 0x5BAC, TRAP_ROUTINE, NULL, object_watch},
     {0x5BAC, 0x5BB4, TRAP_EXACT, RunTaskListMain, NULL},
     {0x5BB4, 0x5BBC, TRAP_EXACT, RunTaskListVbl, NULL},
@@ -253,12 +271,14 @@ const trap Traps[] = {
     {0x5D18, 0x5D5C, TRAP_ROUTINE, NULL, task_list_sort},
     {0x5DD2, 0x5DE2, TRAP_ROUTINE, NULL, object_spawn},
     {0x5DE2, 0x5E1E, TRAP_ROUTINE, NULL, object_spawn_prio},
+    {0x5E32, 0x5E34, TRAP_PART, NULL, NULL},
     {0x5E34, 0x5E4C, TRAP_ROUTINE, NULL, object_alloc_retry},
     {0x5E4C, 0x5ECA, TRAP_ROUTINE, NULL, object_alloc},
     {0x5D78, 0x5D9E, TRAP_PART, NULL, NULL},
     {0x5DBA, 0x5DD2, TRAP_PART, NULL, NULL},
     {0x5ECA, 0x5ED6, TRAP_ROUTINE, ObjectExit, NULL},
     {0x5EF2, 0x5F04, TRAP_ROUTINE, NULL, object_steps},
+    {0x5F04, 0x5F0A, TRAP_ROUTINE, NULL, object_step_until},
     {0x5F0A, 0x5F10, TRAP_PART, NULL, NULL},
     {0x5F10, 0x6058, TRAP_ROUTINE, NULL, object_step},
     {0x6058, 0x606A, TRAP_ROUTINE, ObjectAnimStop, NULL},
@@ -296,14 +316,18 @@ const trap Traps[] = {
     {0xA50C, 0xA552, TRAP_TASK, TaskHurry, NULL},
     {0xA552, 0xA594, TRAP_TASK, TaskLevelEnd, NULL},
     {0xA594, 0xA59E, TRAP_ROUTINE, NULL, player_input},
+    {0xA60C, 0xA62A, TRAP_TASK, TaskRodTip, NULL},
+    {0xB180, 0xB186, TRAP_TASK, TaskLadderDown, NULL},
+    {0xB186, 0xB22A, TRAP_TASK, TaskLadder, NULL},
     {0xB22A, 0xB276, TRAP_ROUTINE, EnemyAppear, NULL},
-    {0xB36C, 0xB3B8, TRAP_PART, NULL, NULL},
+    {0xB36C, 0xB3DE, TRAP_PART, NULL, NULL},
     {0xB4BC, 0xB4DC, TRAP_PART, NULL, NULL},
-    {0xB4E0, 0xB4E8, TRAP_PART, NULL, NULL},
+    {0xB4E0, 0xB690, TRAP_PART, NULL, NULL},
+    {0xB6B8, 0xB748, TRAP_PART, NULL, NULL},
     {0xB836, 0xB872, TRAP_PART, NULL, NULL},
     {0xB878, 0xB91C, TRAP_PART, NULL, NULL},
     {0xB936, 0xB978, TRAP_PART, NULL, NULL},
-    {0xB27A, 0xB2F8, TRAP_TASK, TaskPlayerObject, NULL},
+    {0xB27A, 0xB30A, TRAP_TASK, TaskPlayerObject, NULL},
     {0xA3B8, 0xA466, TRAP_PART, NULL, NULL},
     {0xA652, 0xA6AE, TRAP_PART, NULL, NULL},
     {0xB30A, 0xB36C, TRAP_ROUTINE, NULL, player_step},
@@ -321,7 +345,7 @@ const trap Traps[] = {
     {0xBF76, 0xBFBC, TRAP_ROUTINE, BankFreeUnused, NULL},
     {0xBFBC, 0xC12C, TRAP_ROUTINE, BankLoadPending, NULL},
     {0xC12C, 0xC148, TRAP_ROUTINE, NULL, bank_mirror},
-    {0xC306, 0xC39A, TRAP_PART, NULL, NULL},
+    {0xC306, 0xC3E4, TRAP_PART, NULL, NULL},
     {0xC148, 0xC206, TRAP_ROUTINE, NULL, frame_mirror_get},
     {0xC3E4, 0xC45A, TRAP_ROUTINE, NULL, bank_free},
     {0xC45A, 0xC518, TRAP_INTERRUPT, KeyboardInt, NULL},
@@ -356,6 +380,7 @@ const trap Traps[] = {
     {0xCBEC, 0xCBFC, TRAP_ROUTINE, QueueClearBoth, NULL},
     {0xCBFC, 0xCC90, TRAP_ROUTINE, NULL, frame_interleave},
     {0xCC90, 0xCD08, TRAP_ROUTINE, NULL, sprite_draw},
+    {0xCE98, 0xD08C, TRAP_ROUTINE, NULL, sprite_draw_wide},
     {0xD08C, 0xD4A6, TRAP_ROUTINE, NULL, sprite_draw_32},
     {0xD4A6, 0xD6D6, TRAP_ROUTINE, NULL, sprite_draw_16},
     {0xD6D6, 0xD710, TRAP_ROUTINE, NULL, lines_copy},
@@ -403,12 +428,20 @@ const trap Traps[] = {
     {0xEDB6, 0xEDBC, TRAP_ROUTINE, PaletteSplitsClear, NULL},
     {0xEDBC, 0xEDF6, TRAP_ROUTINE, VblPalette, NULL},
     {0xEDF6, 0xEE4C, TRAP_INTERRUPT, TimerBInt, NULL},
+    {0xEEF4, 0xEF64, TRAP_ROUTINE, NULL, play_sfx},
+    {0xEF64, 0xEF68, TRAP_ROUTINE, NULL, sfx_wait_frame},
+    {0xEF68, 0xEF78, TRAP_ROUTINE, NULL, sfx_check},
+    {0xEF78, 0xEF80, TRAP_ROUTINE, NULL, sfx_end},
     {0xEF80, 0xEFDE, TRAP_ROUTINE, AudioInit, NULL},
     {0xEFDE, 0xEFF2, TRAP_ROUTINE, NULL, channel_stop},
     {0xEFF2, 0xF05C, TRAP_ROUTINE, NULL, channel_alloc},
     {0xF05C, 0xF078, TRAP_PART, NULL, NULL},
     {0xF078, 0xF090, TRAP_ROUTINE, NULL, channel_note_set},
     {0xF210, 0xF220, TRAP_ROUTINE, NULL, channel_volume_set},
+    {0xF236, 0xF24C, TRAP_ROUTINE, NULL, channel_tone_off},
+    {0xF24C, 0xF262, TRAP_ROUTINE, NULL, channel_noise_on},
+    {0xF278, 0xF2A4, TRAP_TASK, TaskSfxRod, NULL},
+    {0xF4A8, 0xF4DA, TRAP_TASK, TaskSfxLadder, NULL},
     {0xF4DA, 0xF4EA, TRAP_ROUTINE, DiskInit, NULL},
     {0xF4EA, 0xF4FE, TRAP_ROUTINE, NULL, disk_read_retry},
     {0xF4FE, 0xF518, TRAP_ROUTINE, DiskMotorOff, NULL},
@@ -458,14 +491,6 @@ void VblKeyEnd(uint32_t at, uint16_t key)
     call_original(at);
 }
 
-void MirrorPlaneWide(uint32_t frame, uint32_t from, uint32_t to)
-{
-    set(A0, frame);
-    set(A2, from);
-    set(A3, to);
-    call_original(0xC39A);
-}
-
 void BankFreeAll(void) { call_original(0xBF50); }
 void MapPackFree(void) { call_original(0x6A36); }
 void HiScoreSave(void) { call_original(0xDB2A); }
@@ -485,24 +510,6 @@ void CellPairEnd(uint16_t cell, uint32_t to)
     call_original(0x67E2);
 }
 
-void ObjectExpire(void) { call_original(0x5B88); }
-void ObjectStepUntil(void) { call_original(0x5F04); }
-
-bool CellPairHere(uint32_t pair, uint16_t to[2])
-{
-    set(A0, pair);
-    call_original(0xB3B8);
-    to[0] = (uint16_t)cpu_reg(D0), to[1] = (uint16_t)cpu_reg(D1);
-    return !(cpu_reg(SR) & Z);
-}
-
-void PlayerLadderBuild(uint8_t in)
-{
-    set(D7, in);
-    call_original(0xB6B8);
-}
-
-void PlayerRod(void) { call_original(0xB4E8); }
 void PlayerDie(void) { call_original(0xB3DE); }
 void PlayerLevelOver(void) { call_original(0xB486); }
 
@@ -530,18 +537,4 @@ void ScorePopup(uint16_t points)
 {
     set(D0, points);
     call_original(0xB0E0);
-}
-
-void PlaySfx(uint16_t sound)
-{
-    set(D1, sound);
-    call_original(0xEEF4);
-}
-
-void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uint32_t list,
-                    uint32_t mask, uint32_t data, uint32_t at)
-{
-    set(D0, (uint16_t)x), set(D3, words), set(D4, (uint16_t)spare), set(D7, rows);
-    set(A1, list), set(A2, mask), set(A3, data), set(A4, at);
-    call_original(0xCE98);
 }

@@ -101,6 +101,7 @@
 00005B70 FreeListsInit code
 00005B7C ObjectExpired code
 00005B88 ObjectExpire code
+00005B8E ObjectRewatch code
 00005BA2 ObjectWatch code
 00005BAC RunTaskListMain code
 00005BB4 RunTaskListVbl code
@@ -127,6 +128,7 @@
 00005DE2 ObjectSpawnPrio code
 00005E1E ObjectSpawnLinked code
 00005E24 ObjectAllocLinked code
+00005E32 ObjectSpawnChildRetry code
 00005E34 ObjectAllocRetry code
 00005E4A ObjectSpawnChild code
 00005E4C ObjectAlloc code
@@ -224,6 +226,7 @@
 0000A50C TaskHurry code
 0000A552 TaskLevelEnd code
 0000A594 PlayerInput code
+0000A59E TaskCarried code
 0000A60C TaskRodTip code
 0000A652 ObjectOnLift code
 0000A6AE TaskLift code
@@ -235,11 +238,16 @@
 0000ADB0 TaskBonusSpread code
 0000AE28 TaskBonusHalf code
 0000B0E0 ScorePopup code
+0000B180 TaskLadderDown code
+0000B186 TaskLadder code
+0000B18A LadderRun code
 0000B22A EnemyAppear code
 0000B27A TaskPlayerObject code
+0000B2F8 PlayerSteps code
 0000B30A PlayerStep code
 0000B36C PlayerControl code
 0000B3B8 CellPairHere code
+0000B3C4 PairEndHere code
 0000B3DE PlayerDie code
 0000B486 PlayerLevelOver code
 0000B4BC PlayerAppear code
@@ -393,6 +401,7 @@
 0000EEC0 SfxTable data
 0000EEF4 PlaySfx code
 0000EF64 SfxWaitFrame code
+0000EF68 SfxCheck code
 0000EF78 SfxEnd code
 0000EF80 AudioInit code
 0000EFA0 ChannelInit code
@@ -406,10 +415,12 @@
 0000F236 ChannelToneOff code
 0000F24C ChannelNoiseOn code
 0000F262 ChannelNoiseOff code
+0000F278 TaskSfxRod code
 0000F3BC TaskSfxLiftShot code
 0000F41E TaskSfx9 code
 0000F44C TaskSfxB code
 0000F478 TaskSfxBounce code
+0000F4A8 TaskSfxLadder code
 0000F4DA DiskInit code
 0000F4EA DiskReadRetry code
 0000F4FE DiskMotorOff code
@@ -555,6 +566,9 @@
 000138D2 SpriteMaskFirst data
 000138D4 SpriteMaskLast data
 000138D6 SpriteLeft data
+000138D8 SpriteUnseenLeft data
+000138DA SpriteUnseen data
+000138DC SpriteSpill data
 000138DE VblRunning data
 000138DF HudOn data
 000138E0 SfxSerial data

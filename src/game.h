@@ -148,8 +148,14 @@
 #define SpriteMaskFirst 0x138D2u /* of a row's first word, and of its last */
 #define SpriteMaskLast 0x138D4u
 #define SpriteLeft 0x138D6u
+/* SpriteDrawWide's: how many of the words that it draws aren't seen, and whether there's one more
+   of them than in the frame. Left of the picture it's one, of 8 bytes. */
+#define SpriteUnseenLeft 0x138D8u
+#define SpriteUnseen 0x138DAu
+#define SpriteSpill 0x138DCu
 #define VblRunning 0x138DEu
 #define HudOn 0x138DFu
+#define SfxSerial 0x138E0u      /* for each sound another CH_OWNER */
 #define FlowerSfxFrame 0x138E2u /* the FrameCount of its last sound, which a frame has once */
 #define AudioChannels 0x138E4u  /* three records of 14 bytes */
 #define PsgMixer 0x1390Eu
@@ -444,16 +450,23 @@ uint32_t ObjectSpawnPrio(int16_t prio, uint32_t entry);
 uint32_t ObjectAlloc(int16_t prio, uint32_t entry); /* where CurrentTask is, and as long as that */
 uint32_t ObjectAllocRetry(int16_t prio, uint32_t entry);
 uint32_t ObjectSpawnChild(uint32_t entry); /* the same with priority 0 */
+uint32_t ObjectSpawnChildRetry(uint32_t entry);
 void ObjectWatch(uint32_t word);
 bool ObjectExpired(void); /* the word that it watches has changed */
+void ObjectExpire(void);
+void ObjectRewatch(void);
 void ObjectAnim(uint32_t anim, uint16_t ticks);
 void ObjectAnimStop(void);
 bool ObjectStep(void);        /* a frame. True once it has expired */
 bool ObjectSteps(uint16_t n); /* or until then */
+void ObjectStepUntil(void);   /* it has expired */
 void ObjectOnLift(void);      /* sets OBJ_ON_LIFT, and Y with it */
 void ObjectExit(void);        /* doesn't return */
 /* player.c */
 void TaskPlayerObject(void);
+void TaskLadder(void);
+void TaskLadderDown(void);
+void TaskRodTip(void);
 uint8_t PlayerInput(void);
 bool PlayerStep(void);             /* a frame. True once its object has expired */
 uint8_t PlayerTerrain(uint8_t in); /* what the level leaves of an input */
@@ -536,6 +549,15 @@ void ChannelStop(uint32_t channel);
 uint32_t ChannelAlloc(uint16_t priority, uint16_t owner); /* or 0 */
 void ChannelNoteSet(uint32_t channel, uint16_t note);
 void ChannelVolumeSet(uint32_t channel, uint8_t volume);
+void ChannelToneOff(uint32_t channel);
+void ChannelNoiseOn(uint32_t channel);
+void PlaySfx(uint16_t sound); /* from 13 on there's none */
+/* The running sound's channel. If that's somebody else's by now, they end the task. */
+uint32_t SfxCheck(void);
+uint32_t SfxWaitFrame(void);
+void SfxEnd(uint32_t channel); /* and the task with it */
+void TaskSfxRod(void);
+void TaskSfxLadder(void);
 void TaskMusic(void);
 void VoiceNoteOn(uint32_t voice);
 void VoiceUpdate(uint32_t voice);
@@ -593,12 +615,15 @@ void PrintNumber(uint32_t value, uint16_t digits);
 /* A frame into the picture of list, and its place into that one's queue. It's cut at bottom, a
    line. */
 void SpriteDraw(uint32_t frame, int16_t x, int16_t y, int16_t bottom, uint32_t list);
-/* SpriteDraw's ends for a frame that's one word wide, and two. spare is how many pixels of those it
-   doesn't use, and at is where it goes in the picture of list, before it's cut at the left. */
+/* SpriteDraw's ends for a frame that's one word wide, two, and more. spare is how many pixels of
+   those it doesn't use, and at is where it goes in the picture of list, before it's cut at the
+   left. */
 void SpriteDraw16(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
                   uint32_t data, uint32_t at);
 void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32_t mask,
                   uint32_t data, uint32_t at);
+void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uint32_t list,
+                    uint32_t mask, uint32_t data, uint32_t at);
 
 /* --- Still the original's (traps.c) --- */
 
@@ -609,25 +634,14 @@ void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
 bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at);
 void VblKeyEnd(uint32_t at, uint16_t key);        /* one of VblKeyCommands' */
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
-void ObjectExpire(void);
-void ObjectStepUntil(void); /* steps until it has expired */
-/* Whether the object is at an end of the pair. Then to has the other end. */
-bool CellPairHere(uint32_t pair, uint16_t to[2]);
-void PlayerLadderBuild(uint8_t in);
-void PlayerRod(void);
 void PlayerDie(void);
 void PlayerLevelOver(void);
 void EnemyThinkOn(uint32_t at);   /* EnemyThink's end for a state from 4 to 8 */
 void EnemyFaceRandom(void);       /* left or right */
 void EnemyBoss(uint32_t at);      /* goes on there, and doesn't return */
 void ScorePopup(uint16_t points); /* the player gets them, too */
-void PlaySfx(uint16_t sound);
-/* SpriteDraw's end for three words or more */
-void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uint32_t list,
-                    uint32_t mask, uint32_t data, uint32_t at);
 void BankFreeAll(void);
 void MapPackFree(void);
-void MirrorPlaneWide(uint32_t frame, uint32_t from, uint32_t to); /* every fourth word */
 void HiScoreSave(void);
 /* Draws one end of a pair at a column and a row, and writes its X and Y. */
 void CellPairEnd(uint16_t cell, uint32_t to);

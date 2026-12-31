@@ -141,6 +141,153 @@ void ChannelVolumeSet(uint32_t channel, uint8_t volume)
     psg_write(rd8(channel + CH_VOLUME), volume);
 }
 
+/* PsgMixer, and the chip's register with it */
+static void mixer_set(uint8_t v, uint32_t at)
+{
+    cpu_set_a4(SOUND_CHIP);
+    wr8(PsgMixer + 1, v);
+    charge(at, 32);
+    psg_write(rd8(PsgMixer), v);
+}
+
+/* $F236 */
+void ChannelToneOff(uint32_t channel)
+{
+    if (ORIGINAL(0xF236, A1, channel))
+        return;
+    charge(0xF236, 44);
+    mixer_set(rd8(PsgMixer + 1) | rd8(channel + CH_TONE_OFF), 0xF246);
+}
+
+/* $F24C */
+void ChannelNoiseOn(uint32_t channel)
+{
+    if (ORIGINAL(0xF24C, A1, channel))
+        return;
+    charge(0xF24C, 44);
+    mixer_set(rd8(PsgMixer + 1) & rd8(channel + CH_NOISE_ON), 0xF25C);
+}
+
+/* --- Sound effects --- */
+
+/* Each is a task in the frame list, with its channel. It watches CH_OWNER there, and ends once that
+   has changed. */
+#define SFX_CHANNEL 0x116
+#define SFX_NOTE 0x11A   /* how much higher it is: always 0 */
+#define SfxTable 0xEEC0u /* the task of each */
+#define SFX_COUNT 13
+#define PSG_NOISE 6 /* the chip's register for how low the noise is */
+
+/* $EEF4. SpawnTaskFrame always has memory, so there's no way out for that. */
+void PlaySfx(uint16_t sound)
+{
+    if (ORIGINAL(0xEEF4, D1, sound))
+        return;
+    uint32_t a3 = cpu_reg(A3), a4 = cpu_reg(A4);
+    charge(0xEEF4, 28);
+    if (sound < SFX_COUNT) {
+        charge(0xEEFE, -4 + 184);
+        IntsOff();
+        wr16(SfxSerial, (uint16_t)(rd16(SfxSerial) + 1));
+        uint32_t channel = ChannelAlloc(100, rd16(SfxSerial) | 0x8000);
+        charge(0xEF24, 40);
+        if (channel) {
+            charge(0xEF2C, -4 + 52);
+            uint32_t task = SpawnTaskFrame(127, 0x11C, rd32(SfxTable + 4u * sound));
+            charge(0xEF3A, 40);
+            charge(0xEF42, -4 + 64);
+            wr16(task + SFX_NOTE, 0);
+            wr32(task + SFX_CHANNEL, channel);
+            wr32(task + OBJ_WATCH, channel + CH_OWNER);
+            wr16(task + OBJ_WATCHED, rd16(channel + CH_OWNER));
+        }
+        charge(0xEF54, 52);
+        cpu_set_a3(a3), cpu_set_a4(a4);
+        IntsOn(0xEF58);
+    }
+    charge(0xEF62, 16);
+}
+
+/* $EF68 */
+uint32_t SfxCheck(void)
+{
+    if (ORIGINAL(0xEF68))
+        return cpu_reg(A1);
+    charge(0xEF68, 20);
+    bool expired = ObjectExpired();
+    charge(0xEF6C, 12);
+    if (expired) {
+        charge(0xEF7C, 12);
+        TaskExit();
+    }
+    charge(0xEF6E, -4 + 40);
+    cpu_set_a4(SOUND_CHIP);
+    return rd32(CurrentTask + SFX_CHANNEL);
+}
+
+/* $EF64 */
+uint32_t SfxWaitFrame(void)
+{
+    if (ORIGINAL(0xEF64))
+        return cpu_reg(A1);
+    charge(0xEF64, 20);
+    Yield();
+    return SfxCheck();
+}
+
+/* $EF78 */
+void SfxEnd(uint32_t channel)
+{
+    if (ORIGINAL(0xEF78, A1, channel))
+        return;
+    charge(0xEF78, 20);
+    ChannelStop(channel);
+    charge(0xEF7C, 12);
+    TaskExit();
+}
+
+/* $F278: the rod. Three times the same four notes: the lowest, and then down from the highest. */
+void TaskSfxRod(void)
+{
+    charge(0xF278, 20);
+    uint32_t channel = SfxCheck();
+    charge(0xF27C, 24);
+    ChannelVolumeSet(channel, 12);
+    charge(0xF280, 12);
+    for (uint16_t n = 12; n; n--) {
+        charge(0xF284, 72);
+        ChannelNoteSet(channel, (uint16_t)((n & 3) * 0x40 + 0x180 + rd16(CurrentTask + SFX_NOTE)));
+        charge(0xF296, 20);
+        channel = SfxWaitFrame();
+        charge(0xF29A, 24);
+    }
+    charge(0xF29E, -4 + 20);
+    SfxEnd(channel);
+}
+
+/* $F4A8: a ladder. Noise that gets higher. */
+void TaskSfxLadder(void)
+{
+    charge(0xF4A8, 20);
+    uint32_t channel = SfxCheck();
+    charge(0xF4AC, 20);
+    ChannelNoiseOn(channel);
+    charge(0xF4B0, 20);
+    ChannelToneOff(channel);
+    charge(0xF4B4, 24);
+    ChannelVolumeSet(channel, 10);
+    charge(0xF4BA, 12);
+    for (uint16_t n = 12; n; n--) {
+        charge(0xF4BE, 24);
+        charge(0xF4C8, 36);
+        psg_write(PSG_NOISE, (uint8_t)(2 * n + 7));
+        channel = SfxWaitFrame();
+        charge(0xF4D0, 24);
+    }
+    charge(0xF4D4, -4 + 20);
+    SfxEnd(channel);
+}
+
 #define MusicTempoAcc 0x13910u
 #define MusicTempo 0x13912u    /* 12: a step in each frame */
 #define MusicCmdTable 0x10070u /* where each command from $80 on is */

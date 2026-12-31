@@ -167,6 +167,373 @@ static void PlayerAppear(void)
     wr8(CurrentTask + OBJ_FRAME, bank);
 }
 
+/* $B3C4: whether the object is at x, y, up to 8 pixels to the side. If it's at that height, x is
+   something else afterwards. */
+static bool PairEndHere(uint16_t *x, uint16_t y)
+{
+    bool here = false;
+    charge(0xB3C4, 24);
+    if (y == (uint16_t)obj_y()) {
+        charge(0xB3CA, -4 + 24);
+        int16_t off = (int16_t)(*x - obj_x());
+        if (off < 0) {
+            charge(0xB3D0, -4 + 4);
+            off = (int16_t)-off;
+        }
+        charge(0xB3D2, 16);
+        *x = (uint16_t)(off - 8);
+        here = (uint16_t)off <= 8;
+    }
+    if (here) {
+        charge(0xB3D6, -4 + 4);
+        charge(0xB3D8, 16);
+    } else {
+        charge(0xB3DA, 20);
+    }
+    return here;
+}
+
+/* $B3B8: whether the object is at an end of the pair. Then to has the other end, but for the
+   original's mistake: at the same height, the end that it looks at first has another X by then. */
+static bool CellPairHere(uint32_t pair, uint16_t to[2])
+{
+    uint16_t x = rd16(pair), y = rd16(pair + 2), x2 = rd16(pair + 4), y2 = rd16(pair + 6);
+    charge(0xB3B8, 48);
+    bool here = PairEndHere(&x2, y2);
+    charge(0xB3BE, 12);
+    if (here) {
+        charge(0xB3D8, 16);
+        to[0] = x, to[1] = y;
+        return true;
+    }
+    charge(0xB3C0, -4 + 16);
+    to[0] = x2, to[1] = y2;
+    return PairEndHere(&x, y);
+}
+
+/* A row of LadderMap or FloorMap, and whether it has something at x. The original's btst looks at a
+   long word, so to the left and right of the level it finds what's in the upper half, and for the
+   object's own column that's something left there. PlayerTerrain keeps it in the level, and no lift
+   is near an edge. Only PlayerDie takes it out, for the last round of an object that's over: what
+   it finds there changes some cycles, and a move that nobody sees. */
+static uint32_t row_at(uint32_t map, int16_t y) { return rd16(map + 2 * (uint32_t)(y >> 4)); }
+static bool at_column(uint32_t row, int16_t x) { return row >> (x >> 4 & 31) & 1; }
+
+/* --- Ladders --- */
+
+/* Its bit in LadderMap, and which row is the middle one of its three */
+#define LADDER_BIT 0x16C
+#define LADDER_ROW 0x170
+
+/* $B18A: it's there until its player has another one, or none, and crumbles then. If there's a
+   ladder already, nothing happens. */
+static void LadderRun(uint32_t anim)
+{
+    uint32_t object = CurrentTask;
+    charge(0xB18A, 24);
+    ObjectAnim(anim, 2);
+    charge(0xB190, 164);
+    uint32_t bit = 1u << (obj_x() >> 4 & 31), row = LadderMap + 2 * (uint32_t)(obj_y() >> 4);
+    uint16_t cell = (uint16_t)bit;
+    wr32(object + LADDER_BIT, bit);
+    wr32(object + LADDER_ROW, row);
+    if (!(rd16(row + 2) & cell)) {
+        charge(0xB1BA, -4 + 100);
+        for (uint32_t at = row - 2; at <= row + 2; at += 2)
+            wr16(at, rd16(at) | cell);
+        uint32_t ladders = record() + P_LADDERS;
+        wr16(ladders, (uint16_t)(rd16(ladders) + 1));
+        ObjectWatch(ladders);
+        charge(0xB1D2, 60);
+        set_flags(2);
+        wr8(object + OBJ_FRAME, 0x11);
+        PlaySfx(4);
+        charge(0xB1E4, 24);
+        ObjectSteps(10);
+        charge(0xB1EA, 20);
+        ObjectAnimStop();
+        charge(0xB1EE, 56);
+        wr8(object + OBJ_FRAME + 1, rd8(record() + P_LADDER_FRAME));
+        ObjectStepUntil();
+        charge(0xB1FC, 104);
+        for (uint32_t at = row - 2; at <= row + 2; at += 2)
+            wr16(at, (uint16_t)(rd16(at) & ~cell));
+        if (rd8(InGame)) {
+            charge(0xB214, -4 + 20);
+            ObjectRewatch();
+            charge(0xB218, 32);
+            ObjectAnim(0xB17A, 1);
+            charge(0xB222, 20);
+            ObjectStepUntil();
+        }
+    }
+    charge(0xB226, 12);
+    ObjectExit();
+}
+
+/* $B180 */
+void TaskLadderDown(void)
+{
+    charge(0xB180, 20);
+    LadderRun(0xB174);
+}
+
+/* $B186 */
+void TaskLadder(void)
+{
+    charge(0xB186, 8);
+    LadderRun(0xB16E);
+}
+
+/* $B6B8: a ladder, up from the floor or down from it. in has fire with up or down. */
+static void PlayerLadderBuild(uint8_t in)
+{
+    uint32_t player = record();
+    int16_t x = obj_x(), y = obj_y();
+    charge(0xB6B8, 24);
+    if (rd8(player + P_BUSY)) {
+        charge(0xB720, 16);
+        return;
+    }
+    charge(0xB6C0, 28);
+    if (y & 15) {
+        charge(0xB720, 16);
+        return;
+    }
+    charge(0xB6C8, -4 + 96);
+    if (!at_column(row_at(FloorMap, (int16_t)(y + 16)), x)) {
+        charge(0xB720, 16);
+        return;
+    }
+    charge(0xB6E0, 64);
+    x = (int16_t)((x & ~15) + 8);
+    y = (int16_t)((y + 8) & ~15);
+    if (in & DOWN) {
+        charge(0xB722, 20);
+        if (y >= 160) {
+            charge(0xB720, 16);
+            return;
+        }
+        charge(0xB728, -4 + 72);
+        wr8(player + P_BUSY, 0xFF);
+        uint32_t object = ObjectSpawnChildRetry(0xB180); /* TaskLadderDown */
+        charge(0xB73E, 48);
+        wr16(object + OBJ_Y, (uint16_t)(y + 40));
+        wr16(object + OBJ_X, (uint16_t)x);
+        return;
+    }
+    charge(0xB6F8, 20);
+    if (in & UP) {
+        charge(0xB6FE, 20);
+        if (y > 32) {
+            charge(0xB704, -4 + 68);
+            wr8(player + P_BUSY, 0xFF);
+            uint32_t object = ObjectSpawnChildRetry(0xB186); /* TaskLadder */
+            charge(0xB718, 32);
+            wr16(object + OBJ_Y, (uint16_t)(y - 8));
+            wr16(object + OBJ_X, (uint16_t)x);
+        }
+    }
+    charge(0xB720, 16);
+}
+
+/* --- The rod --- */
+
+/* $B2F8: so many frames, or until it has expired */
+static void PlayerSteps(uint16_t n)
+{
+    bool expired = false;
+    charge(0xB2F8, 20);
+    for (int before = 0;; before = -4) {
+        charge(0xB300, before + 24);
+        if (!n--)
+            break;
+        charge(0xB2FC, 20);
+        expired = PlayerStep();
+        charge(0xB2FE, 12);
+        if (expired)
+            break;
+    }
+    charge(0xB304, expired ? 20 : -4 + 20);
+    ObjectExpired();
+}
+
+/* $A60C: the end of the rod, until its animation is over */
+void TaskRodTip(void)
+{
+    charge(0xA60C, 32);
+    ObjectAnim(0xA62A, 2);
+    charge(0xA616, 56);
+    set_flags(2);
+    wr8(CurrentTask + OBJ_FRAME, 0x12);
+    ObjectStepUntil();
+    charge(0xA626, 12);
+    ObjectExit();
+}
+
+#define SmashSwingLeft 0xB690u /* where the enemy is in each of four steps, from the player */
+#define SmashSwingRight 0xB6A0u
+#define TASK_CARRIED 0xA59Eu /* what's around an enemy on the rod */
+
+/* $B5EC: swings what's on the rod over to the other side, once each time that fire is pressed. It
+   can get lost on the way. */
+static void PlayerSmash(void)
+{
+    uint32_t player = record();
+    charge(0xB5EC, 24);
+    if (rd8(player + P_BUSY)) {
+        charge(0xB68E, 16);
+        return;
+    }
+    charge(0xB5F4, 64);
+    wr8(player + P_BUSY, 0xFF);
+    wr16(player + P_COMBO, 0);
+    ObjectAnim(0xB6B0, 2);
+    charge(0xB606, 36);
+    uint32_t swing = SmashSwingLeft;
+    if (rd8(CurrentTask + OBJ_FLAGS) & 1) {
+        charge(0xB612, -4 + 8);
+        swing = SmashSwingRight;
+    }
+    charge(0xB616, 12);
+    int before = -4;
+    for (int n = 4; n; n--, swing += 4) {
+        charge(0xB61A, 112);
+        player = record();
+        wr16(player + P_CARRY, (uint16_t)(rd16(player + P_X) + rd16(swing)));
+        wr16(player + P_CARRY + 2, (uint16_t)(rd16(player + P_Y) + rd16(swing + 2)));
+        PlayerStep();
+        charge(0xB638, 20);
+        PlayerStep();
+        charge(0xB63C, 56);
+        if (!rd32(record() + P_CARRY)) {
+            before = 0;
+            break;
+        }
+        charge(0xB648, -4 + 24);
+    }
+    charge(0xB64C, before + 52);
+    wr8(player + P_SWING, 0xFF);
+    if (rd32(player + P_CARRY)) {
+        charge(0xB658, -4 + 52);
+        wr8(record() + P_SMASH, 0xFF);
+        PlayerStep();
+        /* The original means the player, but it has waited since A4 was that. So P_SMASH usually
+           stays, and something else is cleared. */
+        charge(0xB664, 36);
+        wr8(cpu_reg(A4) + P_SMASH, 0);
+        PlayerStep();
+        charge(0xB66C, 20);
+        PlayerStep();
+        charge(0xB670, 20);
+        PlayerStep();
+    }
+    charge(0xB674, 40);
+    wr8(CurrentTask + OBJ_FLAGS, rd8(CurrentTask + OBJ_FLAGS) ^ 1);
+    PlayerStep();
+    charge(0xB67E, 28);
+    ObjectSpawnChildRetry(TASK_CARRIED);
+    charge(0xB686, 32);
+    wr8(record() + P_SWING, 0);
+    charge(0xB68E, 16);
+}
+
+/* $B594: an enemy is on the rod, until the player goes somewhere, falls or dies. It returns what
+   the next block takes less. */
+static int hold(void)
+{
+    for (;;) {
+        charge(0xB594, 20);
+        bool expired = PlayerStep();
+        uint32_t player = record();
+        charge(0xB598, 28);
+        if (expired)
+            return 0;
+        charge(0xB59E, -4 + 28);
+        if (!rd32(player + P_CARRY))
+            return 0;
+        charge(0xB5A4, -4 + 44);
+        wr16(player + P_CARRY + 2, (uint16_t)obj_y());
+        if (rd8(player + P_DYING))
+            return 0;
+        charge(0xB5B0, -4 + 20);
+        /* The original has anything in D7. Only the time depends on that (ADR 0005). */
+        bool falls = PlayerTerrain(0) & FALL;
+        charge(0xB5B4, 20);
+        if (falls)
+            return 0;
+        charge(0xB5BA, 20);
+        uint8_t in = PlayerInput();
+        charge(0xB5BE, 12);
+        if (in & FIRE) {
+            charge(0xB5C0, -4 + 20);
+            PlayerSmash();
+            charge(0xB5C4, 12);
+            continue;
+        }
+        charge(0xB5C6, 36);
+        wr8(player + P_BUSY, 0);
+        if (in & (UP | LEFT | DOWN | RIGHT))
+            return -4;
+    }
+}
+
+/* $B4E8: from a floor, a ladder or a lift. An enemy that it catches takes P_HOLD away. */
+static void PlayerRod(void)
+{
+    uint32_t object = CurrentTask, player = record();
+    int before = 0;
+    charge(0xB4E8, 24);
+    if (rd8(player + P_BUSY)) {
+        charge(0xB5E4, 16);
+        return;
+    }
+    charge(0xB4F0, 24);
+    if (!rd8(object + OBJ_ON_LIFT)) {
+        int16_t below = (int16_t)(obj_y() + 16);
+        charge(0xB4F6, -4 + 112);
+        if (!at_column(row_at(FloorMap, below) | row_at(LadderMap, below), obj_x())) {
+            charge(0xB5E4, 16);
+            return;
+        }
+        before = 4;
+    }
+    charge(0xB514, before + 48);
+    wr8(player + P_BUSY, 0xFF);
+    ObjectAnim(0xB5E6, 4);
+    charge(0xB522, 24);
+    PlayerSteps(6);
+    charge(0xB528, 28);
+    bool right = rd8(object + OBJ_FLAGS) & 1;
+    charge(right ? 0xB54A : 0xB530, right ? 28 : -4 + 28);
+    uint32_t tip = ObjectSpawnChildRetry(0xA60C); /* TaskRodTip */
+    charge(right ? 0xB552 : 0xB538, right ? 56 : 68);
+    wr8(tip + OBJ_FLAGS, (uint8_t)((rd8(tip + OBJ_FLAGS) & ~1) | right));
+    wr16(tip + OBJ_X, (uint16_t)(rd16(tip + OBJ_X) + (right ? 32 : -32)));
+    wr16(tip + OBJ_Y, (uint16_t)(rd16(tip + OBJ_Y) + 7));
+    charge(0xB562, 96);
+    player = record();
+    wr16(player + P_HOLD, rd16(tip + OBJ_X));
+    wr16(player + P_HOLD + 2, (uint16_t)(rd16(tip + OBJ_Y) - 7));
+    PlaySfx(0);
+    charge(0xB57C, 24);
+    PlayerSteps(6);
+    charge(0xB582, 44);
+    before = 0;
+    if (!rd32(record() + P_HOLD)) {
+        charge(0xB58C, -4 + 28);
+        ObjectSpawnChildRetry(TASK_CARRIED);
+        before = hold();
+    }
+    charge(0xB5D0, before + 96);
+    player = record();
+    wr8(player + P_BUSY, 0xFF);
+    wr8(player + P_SMASH, 0);
+    wr32(player + P_HOLD, 0);
+    wr32(player + P_CARRY, 0);
+    charge(0xB5E4, 16);
+}
+
 /* $B36C: fire, up at an end of a pair, and the ends of a life */
 static void PlayerControl(void)
 {
@@ -221,14 +588,6 @@ static void PlayerControl(void)
     }
     charge(0xB3B6, 16);
 }
-
-/* A row of LadderMap or FloorMap, and whether it has something at x. The original's btst looks at a
-   long word, so to the left and right of the level it finds what's in the upper half, and for the
-   object's own column that's something left there. PlayerTerrain keeps it in the level, and no lift
-   is near an edge. Only PlayerDie takes it out, for the last round of an object that's over: what
-   it finds there changes some cycles, and a move that nobody sees. */
-static uint32_t row_at(uint32_t map, int16_t y) { return rd16(map + 2 * (uint32_t)(y >> 4)); }
-static bool at_column(uint32_t row, int16_t x) { return row >> (x >> 4 & 31) & 1; }
 
 /* $B748. Left and right at a ladder's top, up to 8 pixels below it, are up. */
 uint8_t PlayerTerrain(uint8_t in)

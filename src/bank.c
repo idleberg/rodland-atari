@@ -350,26 +350,31 @@ void FrameInterleave(uint32_t frame)
 }
 
 /* $C1C4: a plane, or the mask. In a frame of up to two words, a quarter of the picture is as long
-   as a plane, and has whole rows too. */
-static void MirrorPlane(uint32_t frame, uint32_t from, uint32_t to)
+   as a plane, and has whole rows too. $C39A is the same for a plane of a wider frame, which has
+   every fourth word there. */
+static void MirrorPlane(uint32_t frame, uint32_t from, uint32_t to, bool wide)
 {
     uint16_t words = rd16(frame + F_WORDS), spare = rd16(frame + F_SPARE); /* 0 to 15 */
-    charge(0xC1C4, 48);
+    uint32_t step = wide ? 8 : 2;
+    charge(wide ? 0xC39A : 0xC1C4, wide ? 64 : 48);
+    if (wide)
+        cpu_set_a4(ReverseBits);
     for (uint16_t rows = rd16(frame + F_HEIGHT); rows; rows--) {
         uint16_t before = 0;
-        charge(0xC1D6, 20);
-        to += 2u * words;
-        for (uint16_t n = words; n; n--, from += 2) {
-            charge(0xC1DE, 132 + ((2 * spare + 3) & ~3)); /* a rol.l by that */
+        charge(wide ? 0xC3B0 : 0xC1D6, 20);
+        to += step * words;
+        for (uint16_t n = words; n; n--, from += step) {
+            /* a rol.l by spare */
+            charge(wide ? 0xC3B8 : 0xC1DE, (wide ? 148 : 132) + ((2 * spare + 3) & ~3));
             uint16_t v =
                 (uint16_t)(rd8(ReverseBits + rd8(from + 1)) << 8 | rd8(ReverseBits + rd8(from)));
-            wr16(to -= 2, (uint16_t)(v << spare | before >> (16 - spare)));
+            wr16(to -= step, (uint16_t)(v << spare | before >> (16 - spare)));
             before = v;
         }
-        charge(0xC1FE, 4 + 20);
-        to += 2u * words;
+        charge(wide ? 0xC3DC : 0xC1FE, 4 + 20);
+        to += step * words;
         if (rows == 1)
-            charge(0xC204, 4 + 16);
+            charge(wide ? 0xC3E2 : 0xC204, 4 + 16);
     }
     cpu_set_a3(to);
 }
@@ -393,10 +398,8 @@ static void FrameMirror(uint32_t frame)
     for (uint32_t i = 0; i < 4; i++) {
         if (i)
             charge(wide ? 0xC356 + 10 * i : 0xC1B4 + 2 * i, wide ? 64 : 20);
-        if (wide)
-            MirrorPlaneWide(frame, from + 2 * i, to + 2 * i);
-        else
-            MirrorPlane(frame, from + i * plane, to + i * plane);
+        uint32_t at = i * (wide ? 2 : plane);
+        MirrorPlane(frame, from + at, to + at, wide);
     }
     if (wide)
         charge(0xC37E, 84 + mulu_cycles(rd16(frame + F_HEIGHT), 8));
@@ -404,7 +407,7 @@ static void FrameMirror(uint32_t frame)
         charge(0xC1BC, 32);
     to += 4u * plane;
     wr32(mirror + F_MASK, to);
-    MirrorPlane(frame, rd32(frame + F_MASK), to);
+    MirrorPlane(frame, rd32(frame + F_MASK), to, false);
 }
 
 /* $C148: makes it the first time */

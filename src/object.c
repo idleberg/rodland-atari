@@ -20,6 +20,24 @@ bool ObjectExpired(void)
     return rd16(CurrentTask + OBJ_WATCHED) != rd16(rd32(CurrentTask + OBJ_WATCH));
 }
 
+/* $5B88: it has expired, whatever it watches */
+void ObjectExpire(void)
+{
+    if (ORIGINAL(0x5B88))
+        return;
+    charge(0x5B88, 32);
+    wr16(CurrentTask + OBJ_WATCHED, (uint16_t)(rd16(CurrentTask + OBJ_WATCHED) - 1));
+}
+
+/* $5B8E: it goes on, until what it watches changes again */
+void ObjectRewatch(void)
+{
+    if (ORIGINAL(0x5B8E))
+        return;
+    charge(0x5B8E, 48);
+    wr16(CurrentTask + OBJ_WATCHED, rd16(rd32(CurrentTask + OBJ_WATCH)));
+}
+
 static void copy_long(uint32_t to, uint32_t from, uint32_t field)
 {
     wr32(to + field, rd32(from + field));
@@ -77,6 +95,13 @@ uint32_t ObjectAllocRetry(int16_t prio, uint32_t entry)
     charge(0x5E3A, 12);
     charge(0x5E46, 24);
     return object;
+}
+
+/* $5E32 */
+uint32_t ObjectSpawnChildRetry(uint32_t entry)
+{
+    charge(0x5E32, 4);
+    return ObjectAllocRetry(0, entry);
 }
 
 /* $5DEE */
@@ -343,6 +368,20 @@ bool ObjectSteps(uint16_t n)
     }
     charge(0x5EFE, expired ? 20 : -4 + 20);
     return ObjectExpired();
+}
+
+/* $5F04 */
+void ObjectStepUntil(void)
+{
+    if (ORIGINAL(0x5F04))
+        return;
+    bool expired;
+    do {
+        charge(0x5F04, 20);
+        expired = ObjectStep();
+        charge(0x5F06, 12);
+    } while (!expired);
+    charge(0x5F08, -4 + 16);
 }
 
 /* bsr WaitFrame, bsr ObjectExpired and bne TaskExit, from at. */

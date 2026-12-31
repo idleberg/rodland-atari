@@ -231,15 +231,17 @@ static void compare_sprites(const char *name, uint32_t routine, uint32_t least)
         wr16(a, (uint16_t)rnd(0x10000));
     memcpy(Image + PICTURE, ram + PICTURE, 0x10000);
     for (int i = 0; i < 3000; i++) {
-        uint32_t x = rnd(460) - 60;
+        uint32_t x = rnd(500) - 100;
         begin();
         wr8(HudOn, rnd(2) ? 0xFF : 0);
         wr16(SpriteLeft, (uint16_t)(rnd(3) * 0x10));
+        wr16(SpriteMaskLast, rnd(2) ? 0xFFFF : 0); /* SpriteDrawWide doesn't always set it */
         wr32(HEAP, PICTURE + 0x2000);
         wr32(HEAP + 4, HEAP + 0x100);
         set_d(0, x);
+        set_d(3, 3 + rnd(5));
         set_d(4, rnd(17));
-        set_d(7, least + rnd(66));
+        set_d(7, least + rnd(34)); /* what a frame has time for */
         set_a(1, HEAP);
         set_a(2, PICTURE + 0xE000 + 4 * rnd(100));
         set_a(3, PICTURE + 0xF000 + 4 * rnd(100));
@@ -248,10 +250,12 @@ static void compare_sprites(const char *name, uint32_t routine, uint32_t least)
         op_long(0x23CC, HEAP + 8); /* move.l A4,HEAP+8, and A3 */
         op_long(0x23CB, HEAP + 12);
         compare(name, routine);
+        assert(Count == 1);
     }
 }
 static void test_SpriteDraw32(void) { compare_sprites("SpriteDraw32", 0xD08C, (uint32_t)-1); }
 static void test_SpriteDraw16(void) { compare_sprites("SpriteDraw16", 0xD4A6, 0); }
+static void test_SpriteDrawWide(void) { compare_sprites("SpriteDrawWide", 0xCE98, (uint32_t)-1); }
 
 #define TASKS 0x1E000
 #define RESULTS 0x1F000
@@ -820,9 +824,10 @@ static void write_frames(void)
 #define PARENT 0x38000
 static void test_the_objects(void)
 {
-    static const uint32_t routines[] = {0x5B7C, 0x5BA2, 0x5DD2, 0x5DE2, 0x5E34, 0x5E4C, 0x5ECA,
-                                        0x5EF2, 0x5F10, 0x606A, 0xCC90, 0xD08C, 0xD4A6, 0};
-    static const uint32_t spawns[] = {0x5DD2, 0x5DE2, 0x5E34, 0x5E4A, 0x5E4C};
+    static const uint32_t routines[] = {0x5B7C, 0x5B88, 0x5BA2, 0x5DD2, 0x5DE2, 0x5E34,
+                                        0x5E4C, 0x5ECA, 0x5EF2, 0x5F04, 0x5F10, 0x606A,
+                                        0xCC90, 0xCE98, 0xD08C, 0xD4A6, 0};
+    static const uint32_t spawns[] = {0x5DD2, 0x5DE2, 0x5E32, 0x5E34, 0x5E4A, 0x5E4C};
     for (int i = 0; i < 20; i++) {
         uint32_t entries[4];
         begin();
@@ -854,7 +859,8 @@ static void test_the_objects(void)
             op(0x4E71), op(0x4E71);
             if (t == 2)
                 set_d(0, 3);
-            call(t == 2 ? 0x5EF2 : 0x5F10); /* ObjectSteps, ObjectStep */
+            /* ObjectSteps, ObjectStepUntil, ObjectStep */
+            call(t == 2 ? 0x5EF2 : t == 3 ? 0x5F04 : 0x5F10);
             op_long(0x56F9, RESULTS + t);
             op((uint16_t)(0x6700 | ((loop - Code - 2) & 0xFF))); /* beq */
             call(0x5B7C);                                        /* ObjectExpired */
@@ -887,7 +893,7 @@ static void test_the_objects(void)
                 set_a(5, PARENT);
                 set_a(0, entries[rnd(4)]);
                 set_d(0, rnd(400) - 100);
-                call(spawns[rnd(5)]);
+                call(spawns[rnd(6)]);
                 op_long(0x56F9, RESULTS + 8); /* sne RESULTS+8 */
                 store_a(1, RESULTS + 12);
             }
@@ -955,6 +961,7 @@ static void spawn_recorder(uint32_t in, uint32_t at, uint32_t kept)
     Code = at;
     op_long(0x23CB, kept);
     op_long(0x23CC, kept + 4);
+    op(0x7E00);   /* moveq #0,D7: PlayerRod looks at what's left there */
     call(0x5BC4); /* Yield */
     op_long(0x4EF9, at);
     Code = program;
@@ -1091,12 +1098,16 @@ static void test_the_player(void)
 
 /* A player's object with any input, in a level that changes all the time: its floors, ladders and
    flowers are random, a lift or an end of a pair is often near, and now and then the object is
-   somewhere else. It has all of its lives' ends, and what's the original's goes on in between. */
+   somewhere else. In some lives it stands on floors that seldom change, and there's either only
+   fire, and something gets on the rod and off it, or it builds ladders. It has all of its lives'
+   ends, and what's the original's goes on in between. */
 static void test_the_player_object(void)
 {
-    static const uint32_t routines[] = {0xA594, 0xB27A, 0xB30A, 0xB748, 0xCA3E, 0};
-    for (int i = 0; i < 8; i++) {
+    static const uint32_t routines[] = {0x5B8E, 0xA594, 0xA60C, 0xB180, 0xB186,
+                                        0xB27A, 0xB30A, 0xB748, 0xCA3E, 0};
+    for (uint32_t i = 0; i < 8; i++) {
         uint32_t player = i & 1 ? Player2 : Player1, input = 0;
+        enum { ANY, ROD, LADDERS } life = ANY;
         begin();
         set_screens();
         write_frames();
@@ -1113,8 +1124,13 @@ static void test_the_player_object(void)
         spawn_recorder(0x5C84, TASKS, RESULTS);
         for (uint32_t turn = 0; turn < 400; turn++) {
             /* PlayerTerrain keeps it there, and a player who dies has room for a step */
-            uint32_t x = 2 + rnd(252), y = 16 + rnd(177), skip;
+            uint32_t x = 2 + rnd(252), y = life == ANY ? 16 + rnd(177) : 32 * (1 + rnd(6)), skip;
             if (turn % 100 == 0) {
+                life = (i + turn / 100) % 3;
+                for (uint32_t row = 0; life != ANY && row < 14; row++) {
+                    set_word(FloorMap + 2 * row, row & 1 ? 0xFFFF : 0);
+                    set_word(LadderMap + 2 * row, 0);
+                }
                 set_word(player + P_COMBO, rnd(5));
                 set_word(PARENT + OBJ_FRAME, rnd(BANKS) << 8);
                 set_a(5, PARENT);
@@ -1131,8 +1147,8 @@ static void test_the_player_object(void)
                 set_byte(ONE_OF(LevelOver, player + P_DYING), 0xFF);
             if (turn % 100 == 0)
                 set_byte(LevelOver, 0);
-            for (int n = 0; n < 2;
-                 n++) { /* nothing below row 12: a flower's tile would be too low */
+            /* nothing below row 12: a flower's tile would be too low */
+            for (int n = life == ANY || !rnd(16) ? 0 : 2; n < 2; n++) {
                 set_word(ONE_OF(FloorMap, LadderMap, FlowerMap) + 2 * rnd(13), rnd(0x10000));
                 set_word(ONE_OF(FloorMap, LadderMap) + 2 * rnd(13), rnd(2) ? 0 : 0xFFFF);
             }
@@ -1144,16 +1160,34 @@ static void test_the_player_object(void)
                 op_long(0x217C, y << 16 | rnd(0x10000)), op(OBJ_Y);
                 op_long(0x217C, rnd(3) ? 0x10000 : rnd(0x20000)), op(OBJ_DX);
                 wr16(skip, (uint16_t)(Code - skip));
-                uint32_t lift = Lifts + 6 * rnd(2), pair = CellPairs + 4 * rnd(4);
-                set_byte(lift, rnd(4) ? 0xFF : 0);
+                uint32_t lift = Lifts + 6 * rnd(2), end = rnd(4);
+                set_byte(lift, (life == ANY) == (rnd(4) != 0) ? 0xFF : 0);
                 /* none is near the edges, as in the game */
                 x = x < 40 || x > 215 ? 128 : x + rnd(24) - 12;
                 set_word(lift + 2, x);
                 set_word(lift + 4, rnd(8) ? y + 0x18 + rnd(13) - 6 : rnd(0x20));
-                set_long(pair, x << 16 | (y - rnd(2)));
+                set_long(CellPairs + 4 * end, x << 16 | (y - rnd(2)));
+                if (rnd(2)) /* the other end is at the same height */
+                    set_word(CellPairs + 4 * (end ^ 1) + 2, y);
             }
             if (!rnd(6)) /* a direction or none, any two, or fire with them */
                 input = rnd(3) ? (1 << rnd(5)) & 15 : rnd(16) | (rnd(4) ? 0 : 0x80);
+            if (life == ROD && !rnd(3))
+                input = rnd(20) ? (input ^ 0x80) & 0x80 : rnd(16);
+            if (life == LADDERS && !rnd(3))
+                input = ONE_OF(0, 0, 0x81, 0x84, rnd(16));
+            if (input & 0x80) /* with 0xB27A left out, this is in D7 when PlayerRod looks at it */
+                input &= 0x85;
+            op_long(0x4AB9, player + P_HOLD); /* tst.l P_HOLD: is the rod out? */
+            op(0x6700), skip = Code, op(0);
+            if (!rnd(3)) {
+                set_long(player + P_HOLD, 0);
+                set_long(player + P_CARRY, x << 16 | y);
+            }
+            wr16(skip, (uint16_t)(Code - skip));
+            if (!rnd(40))
+                set_long(player + P_CARRY, 0);
+            set_byte(InGame, rnd(4) ? 0xFF : 0);
             set_byte(player + P_INPUT, input);
             if (!rnd(12))
                 set_word(player + P_FLASH, rnd(0x90));
@@ -1504,6 +1538,42 @@ static void test_a_channel(void)
     }
 }
 
+/* Any sound at any time, though most are the two that are in C. Each goes on until it's over, or
+   its channel is somebody else's. A sound also lets a VBL in, if nothing else keeps it out. */
+static void test_the_sounds(void)
+{
+    static const uint32_t routines[] = {0x5CA8, 0xEEF4, 0xEF64, 0xEF68, 0xEF78, 0xEFDE, 0xEFF2,
+                                        0xF078, 0xF210, 0xF236, 0xF24C, 0xF278, 0xF4A8, 0};
+    LastFrame = 20;
+    for (int i = 0; i < 4; i++) {
+        begin();
+        begin_tasks();
+        call(0xEF80); /* AudioInit */
+        for (int turn = 0; turn < 200; turn++) {
+            set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+            if (!rnd(5)) {
+                set_word(IntsOffNest, rnd(2));
+                set_d(1, rnd(3) ? ONE_OF(0, 4) : rnd(15));
+                call(0xEEF4); /* PlaySfx */
+                interrupts(0x2700);
+                store_a(0x18, RESULTS); /* A3 and A4 */
+                set_word(IntsOffNest, 1);
+            }
+            if (!rnd(12)) /* another owner, and another priority */
+                set_word(AudioChannels + 14 * rnd(3), rnd(0x10000));
+            if (!rnd(12))
+                set_word(AudioChannels + 14 * rnd(3) + 2, rnd(200));
+            call(0x5BBC); /* RunTaskListFrame */
+            store_a(0x18, RESULTS + 8);
+            checkpoint_here();
+        }
+        set_byte(RESULTS + 16, 1);
+        compare_each("the sounds", routines);
+        assert(rd8(RESULTS + 16)); /* it got through in time */
+    }
+    LastFrame = 2;
+}
+
 /* What else the start of the game sets up. */
 static void test_the_start(void)
 {
@@ -1642,6 +1712,7 @@ static void test_the_banks(void)
                 call(0xC148);                        /* FrameMirrorGet */
                 op_long(0x23C8, found + 16 + 4 * n); /* move.l A0,found+16+4n */
             }
+            store_a(0x18, found + 0x28); /* A3 and A4 */
             set_d(0, rnd(32));
             call(0xC12C); /* BankMirror */
             checkpoint_here();
@@ -2206,6 +2277,7 @@ int main(void)
     test_the_music();
     test_a_voice();
     test_a_channel();
+    test_the_sounds();
     test_the_start();
     test_the_packs();
     test_the_banks();
@@ -2222,6 +2294,7 @@ int main(void)
     test_a_spawn_can_be_left_to_the_original();
     test_SpriteDraw32();
     test_SpriteDraw16();
+    test_SpriteDrawWide();
     test_TaskHurry();
     test_TaskLevelEnd();
     test_TaskLoading();
