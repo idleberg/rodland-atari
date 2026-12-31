@@ -385,6 +385,22 @@ void CopperInit(void)
     ScreenInit(Screen, 0x7E10);
 }
 
+/* $C6A2 */
+void BossScreenAlloc(void)
+{
+    charge(0xC6A2, 48);
+    wr32(BlitSource2, BossScreen);
+    ScreenInit(BossScreen, 0x7D00);
+}
+
+/* $C6B2 */
+void BossScreenFree(void)
+{
+    charge(0xC6B2, 76);
+    wr32(BlitSource2, Screen);
+    FreeMem(rd32(BossScreen + SCREEN_BLOCK), rd32(BossScreen + SCREEN_SIZE));
+}
+
 /* Whether a list's queue is empty. The VBL's tasks empty it, and one that comes after the compare
    is too late for the branch. So each instruction has its own charge, from at. */
 static bool queue_is_empty(uint32_t at, uint32_t list)
@@ -866,6 +882,28 @@ void FlashSpawn(void)
         return;
     charge(0xC736, 32);
     SpawnTaskVbl(0, 0x116, 0xC744); /* TaskFlash */
+}
+
+/* $C744 */
+void TaskFlash(void)
+{
+    uint16_t tint = 0x30;
+    charge(0xC744, 16);
+    wr16(FadeTint, tint);
+    do {
+        charge(0xC74A, 20);
+        PaletteRefresh();
+        charge(0xC74C, 20);
+        WaitFrame();
+        charge(0xC750, 28);
+        tint = (uint16_t)(rd16(FadeTint) - 2); /* two of these can run */
+        wr16(FadeTint, tint);
+    } while ((int16_t)tint > 0);
+    charge(0xC756, -4 + 36);
+    wr16(FadeTint, 0);
+    PaletteRefresh();
+    charge(0xC75C, 12);
+    TaskExit();
 }
 
 /* $E66C: seven colours, of which this is the last one */

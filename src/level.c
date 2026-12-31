@@ -3,6 +3,7 @@
 
 #define LEVEL_RECORDS 0x31D2u
 #define LEVEL_RECORD_SIZE 0x74
+#define BOSS_RECORDS 0x43F2u
 #define TILE_GFX 0x117F0u /* 25 tiles, with 16 rows of a word in each of the four planes */
 
 /* $6906: a word for each row of a tile, with 0 where all four planes are set */
@@ -59,6 +60,23 @@ uint32_t LevelRecordSet(void)
     charge(0x6772, 60 + mulu_cycles(LEVEL_RECORD_SIZE, 4));
     wr32(LevelRecord, record);
     return record;
+}
+
+/* $6758 */
+uint32_t BossRecordSet(void)
+{
+    uint32_t record = BOSS_RECORDS + rd16(LevelIndex) / 10u * LEVEL_RECORD_SIZE;
+    charge(0x6758, 208 + mulu_cycles(LEVEL_RECORD_SIZE, 4));
+    wr32(LevelRecord, record);
+    return record;
+}
+
+/* $69C8. first is below 0, and nothing uses it. */
+uint16_t ExtraStageMapPack(uint16_t level, uint16_t *first)
+{
+    charge(0x69C8, 180);
+    *first = (uint16_t)-level;
+    return (uint16_t)(level / 10 + 0x21);
 }
 
 /* $69D8: the pack that has the level's map, and which level is the first one in there */

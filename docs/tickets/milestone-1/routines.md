@@ -118,7 +118,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$64EE` | same | 9 | 28 | in `ExtraOrbit`, flow.c | 18 |  |  |  |  | 4702 | 5573 |  |
 | `$670A` `ObjectVanish` | same | 8 | 32 | `ObjectVanish`, object.c | 13 |  |  |  | 9936 |  | 18117 |  |
 | `$672A` `ObjectReappear` | same | 9 | 34 | `ObjectReappear`, object.c | 13 |  |  |  | 9949 |  | 18124 |  |
-| `$674C` | same | 1 | 4 | `ObjectStepShown`, object.c | 13 |  |  |  | 9936 |  | 18117 |  |
+| `$674C` `ObjectStepShown` | same | 1 | 4 | `ObjectStepShown`, object.c | 13 |  |  |  | 9936 |  | 18117 |  |
 | `$6750` | same | 3 | 8 | in `ObjectStepShown`, object.c | 13 |  |  |  | 9936 |  | 18117 |  |
 | `$A466` | same | 33 | 120 | `TaskFlowersAll`, object.c | 18 |  |  |  |  | 1959 | 3127 |  |
 | `$A50C` `TaskHurry` | same | 20 | 70 | `TaskHurry`, object.c | done | 3693 | 2207 | 2199 | 1971 |  |  |  |
@@ -427,21 +427,21 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$8538` | same | 17 | 58 | in `Boss17Hit`, enemy.c | 14 |  |  |  |  |  | 39902 |  |
 | `$8572` `BossPartCheck` | same | 12 | 40 | `BossPartCheck`, enemy.c | 14 |  |  |  |  |  | 39902 |  |
 | `$859A` `TaskBoss16` | same | 26 | 100 | `TaskBoss16`, enemy.c | 13 |  |  |  | 9824 |  | 18005 |  |
-| `$85FE` | near | 116 | 408 | `BossThink`, enemy.c | 13 |  |  |  | 9870 |  | 18051 | 1 |
-| `$8796` | same | 38 | 124 | `BossMove`, enemy.c | 13 |  |  |  | 9936 |  | 18117 |  |
+| `$85FE` `BossThink` | near | 116 | 408 | `BossThink`, enemy.c | 13 |  |  |  | 9870 |  | 18051 | 1 |
+| `$8796` `BossMove` | same | 38 | 124 | `BossMove`, enemy.c | 13 |  |  |  | 9936 |  | 18117 |  |
 | `$8812` | same | 4 | 12 | in `BossMove`, enemy.c | 13 |  |  |  |  |  | 18359 |  |
 | `$881E` | same | 8 | 22 | in `BossMove`, enemy.c | 13 |  |  |  | 10076 |  | 18211 |  |
-| `$8834` | same | 4 | 12 | `BossPlayerPast`, enemy.c | 13 |  |  |  | 10076 |  | 18211 |  |
+| `$8834` `BossPlayerPast` | same | 4 | 12 | `BossPlayerPast`, enemy.c | 13 |  |  |  | 10076 |  | 18211 |  |
 | `$8840` | same | 8 | 22 | in `BossPlayerPast`, enemy.c | 13 |  |  |  | 10076 |  | 18211 |  |
-| `$8856` | same | 9 | 26 | `BossSlot`, enemy.c | 13 |  |  |  | 10076 |  | 18211 |  |
-| `$8870` | same | 15 | 52 | `BossLetOutCheck`, enemy.c | 13 |  |  |  | 9936 |  | 18117 |  |
-| `$88A4` | same | 31 | 110 | `BossHit`, enemy.c | 13 |  |  |  | 9936 |  | 18117 |  |
-| `$8912` | same | 7 | 20 | `BossTouch`, enemy.c | 13 |  |  |  | 9936 |  | 18117 |  |
+| `$8856` `BossSlot` | same | 9 | 26 | `BossSlot`, enemy.c | 13 |  |  |  | 10076 |  | 18211 |  |
+| `$8870` `BossLetOutCheck` | same | 15 | 52 | `BossLetOutCheck`, enemy.c | 13 |  |  |  | 9936 |  | 18117 |  |
+| `$88A4` `BossHit` | same | 31 | 110 | `BossHit`, enemy.c | 13 |  |  |  | 9936 |  | 18117 |  |
+| `$8912` `BossTouch` | same | 7 | 20 | `BossTouch`, enemy.c | 13 |  |  |  | 9936 |  | 18117 |  |
 | `$8926` `TaskBossMinion` | same | 29 | 118 | `TaskBossMinion`, enemy.c | 13 |  |  |  | 9958 |  | 18133 |  |
-| `$899C` | same | 98 | 360 | `MinionThink`, enemy.c | 13 |  |  |  | 9958 |  | 18133 | 1 |
+| `$899C` `MinionThink` | same | 98 | 360 | `MinionThink`, enemy.c | 13 |  |  |  | 9958 |  | 18133 | 1 |
 | `$8B18` `MinionDrop` | same | 106 | 368 | `MinionDrop`, enemy.c | 13 |  |  |  |  |  | 18311 |  |
 | `$8C88` | same | 7 | 20 | `BossTouch`, enemy.c | 13 |  |  |  | 9958 |  | 18133 |  |
-| `$8C9C` | same | 17 | 64 | `MinionCaught`, enemy.c | 13 |  |  |  | 9958 |  | 18133 |  |
+| `$8C9C` `MinionCaught` | same | 17 | 64 | `MinionCaught`, enemy.c | 13 |  |  |  | 9958 |  | 18133 |  |
 | `$8CDC` | same | 16 | 60 | in `MinionCaught`, enemy.c | 13 |  |  |  | 9998 |  | 18173 |  |
 | `$8D18` | same | 6 | 18 | in `MinionCaught`, enemy.c | 13 |  |  |  | 9998 |  | 18173 |  |
 | `$8D2A` `TaskEnemy` | same | 57 | 218 | `TaskEnemy`, enemy.c | 08 | 3693 | 2207 | 2199 | 1971 | 1343 | 2291 |  |
@@ -494,7 +494,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$9FB4` `TaskThrow` | same | 35 | 142 | `TaskThrow`, enemy.c | 12 | 3915 |  |  | 5165 | 6201 | 10079 |  |
 | `$A046` | same | 22 | 82 | `TaskShotUp`, enemy.c | 15 |  |  |  |  |  |  |  |
 | `$A09C` | same | 44 | 178 | `TaskBoomerang`, enemy.c | 15 |  |  |  | 22685 |  | 54487 |  |
-| `$A154` | same | 18 | 76 | `TaskEnemyLetOut`, enemy.c | 13 |  |  |  | 9452 |  | 68128 |  |
+| `$A154` `TaskEnemyLetOut` | same | 18 | 76 | `TaskEnemyLetOut`, enemy.c | 13 |  |  |  | 9452 |  | 68128 |  |
 | `$A1A0` | same | 31 | 96 | in `TaskEnemyLetOut`, enemy.c | 15 |  |  |  | 19656 |  | 45292 |  |
 | `$A204` `TaskReach7` | same | 36 | 120 | `Reach`, enemy.c | 12 | 7682 |  |  |  |  | 27271 |  |
 | `$A27C` `TaskReachMiddle` | same | 14 | 54 | `TaskReachMiddle`, enemy.c | 12 | 7682 |  |  |  |  | 27271 |  |

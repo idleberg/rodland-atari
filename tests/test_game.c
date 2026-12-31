@@ -822,19 +822,20 @@ static void write_frames(void)
 }
 
 /* Objects come in every way that there is, move, animate, stay in the background or are taken out
-   of it, and end. What they do is in a record for each of the four programs, which changes all the
-   time: its X, Y, flags, a new animation (or 0), its ticks, the word to watch, and the frame. */
+   of it, and end. What they do is in a record for each of the first four programs, which changes
+   all the time: its X, Y, flags, a new animation (or 0), its ticks, the word to watch, and the
+   frame. The fifth one only goes into the background and comes back, where the first one is. */
 #define RECORDS (RESULTS + 0x100)
 #define ANIMATIONS 0x36000
 #define PARENT 0x38000
 static void test_the_objects(void)
 {
-    static const uint32_t routines[] = {0x5B7C, 0x5B88, 0x5BA2, 0x5DD2, 0x5DE2, 0x5E34,
-                                        0x5E4C, 0x5ECA, 0x5EF2, 0x5F04, 0x5F10, 0x606A,
+    static const uint32_t routines[] = {0x5B7C, 0x5B88, 0x5BA2, 0x5DD2, 0x5DE2, 0x5E34, 0x5E4C,
+                                        0x5ECA, 0x5EF2, 0x5F04, 0x5F10, 0x606A, 0x670A, 0x672A,
                                         0xCC90, 0xCE98, 0xD08C, 0xD4A6, 0};
     static const uint32_t spawns[] = {0x5DD2, 0x5DE2, 0x5E32, 0x5E34, 0x5E4A, 0x5E4C};
     for (int i = 0; i < 20; i++) {
-        uint32_t entries[4];
+        uint32_t entries[5];
         begin();
         set_screens();
         write_frames();
@@ -872,6 +873,16 @@ static void test_the_objects(void)
             op_long(0x56F9, RESULTS + 4 + t);
             op_long(0x4EF9, 0x5ECA); /* jmp ObjectExit */
         }
+        entries[4] = Code;
+        set_a(0,
+              ANIMATIONS); /* what never changes: past its end it waits for FrameSkip, for ever */
+        call(0x5BA2);      /* ObjectWatch */
+        op_long(0x2B79, RECORDS), op(OBJ_X); /* move.l RECORDS,OBJ_X(A5) and so on */
+        op_long(0x2B79, RECORDS + 4), op(OBJ_Y);
+        op_long(0x3B79, RECORDS + 0x14), op(OBJ_FRAME);
+        for (int n = 0; n < 6; n++)
+            call(rnd(2) ? 0x670A : 0x672A); /* ObjectVanish, ObjectReappear */
+        op_long(0x4EF9, 0x5ECA);            /* jmp ObjectExit */
         begin_tasks();
         spawn(0x5C84, -0x7FFF, 0x551E); /* SpawnTaskVbl: TaskRender, TaskCopperSwap */
         spawn(0x5C84, 0x7FFF, 0x5556);
@@ -896,12 +907,13 @@ static void test_the_objects(void)
             set_byte(HudOn, rnd(2) ? 0 : 0xFF);
             if (turn % 3 == 0) {
                 set_a(5, PARENT);
-                set_a(0, entries[rnd(4)]);
+                set_a(0, entries[rnd(5)]);
                 set_d(0, rnd(400) - 100);
                 call(spawns[rnd(6)]);
                 op_long(0x56F9, RESULTS + 8); /* sne RESULTS+8 */
                 store_a(1, RESULTS + 12);
             }
+            op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount: or the queues get too long */
             set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
             call(0x5BB4);                /* RunTaskListVbl */
             store_a(0x18, RESULTS + 16); /* A3 and A4 */
@@ -971,7 +983,7 @@ static void spawn_recorder(uint32_t in, uint32_t at, uint32_t kept)
     call(0x5BC4); /* Yield */
     op_long(0x4EF9, at);
     Code = program;
-    spawn(in, 1, at);
+    spawn(in, -0x7FFE, at); /* before a player above the level, too */
 }
 
 /* Waits that fire, a player or AttractAbort cuts short, and what they look at. */
@@ -1226,12 +1238,12 @@ static void test_the_player_object(void)
 }
 
 /* An enemy of any kind in any state, in a level that changes all the time, with two players who
-   come and go. What it does there is the original's. */
+   come and go. Some are let out by another one, so they're there at once. */
 static void test_an_enemy(void)
 {
     static const uint32_t routines[] = {0x5508, 0x6058, 0x8D2A, 0x8E04, 0x9608, 0x9620,
                                         0x963E, 0x9692, 0x969A, 0x96A2, 0x97FC, 0x995C,
-                                        0x99D6, 0xB22A, 0xBEEA, 0xBF00, 0};
+                                        0x99D6, 0xA154, 0xB22A, 0xBEEA, 0xBF00, 0};
     for (int i = 0; i < 8; i++) {
         begin();
         set_screens();
@@ -1251,8 +1263,10 @@ static void test_an_enemy(void)
                 set_word(EnemiesLeft, 1);
                 set_word(PARENT + OBJ_FRAME, (1 + rnd(14)) << 8);
                 set_a(5, PARENT);
-                set_a(0, 0x8D2A);
+                set_a(0, turn % 200 ? 0xA154 : 0x8D2A);
                 call(0x5DD2); /* ObjectSpawn */
+                op_long(0x217C, EnemyEpoch), op(OBJ_WATCH);
+                op_long(0x3179, EnemyEpoch), op(OBJ_WATCHED); /* move.w EnemyEpoch,... */
                 op_long(0x217C, rnd(256) << 16), op(OBJ_X);
                 op_long(0x217C, rnd(0xC8) << 16), op(OBJ_Y);
                 op_long(0x217C, BonusPaths + rd16(BonusPaths + 2 * rnd(4))), op(OBJ_PATH);
@@ -1586,6 +1600,140 @@ static void test_a_lift(void)
             checkpoint_here();
         }
         compare_each("a lift", routines);
+    }
+}
+
+/* Looks for the first object of that bank, and leaves it in A0. If there's none, the program goes
+   on where the caller has it, with wr16(skip, Code - skip) for what this returns. */
+static uint32_t find_object(uint32_t bank)
+{
+    op_long(0x2079, TaskListVbl); /* movea.l TaskListVbl,A0 */
+    op_long(0xB1FC, TaskListVbl); /* cmpa.l #TaskListVbl,A0 */
+    op(0x6700), op(0);            /* beq skip */
+    uint32_t skip = Code - 2;
+    op(0x0C68), op(OBJ_SIZE), op(TASK_SIZE);              /* cmpi.w #OBJ_SIZE,TASK_SIZE(A0) */
+    op(0x6608);                                           /* bne over the next two */
+    op(0x0C28), op((uint16_t)bank), op(OBJ_FRAME);        /* cmpi.b #bank,OBJ_FRAME(A0) */
+    op(0x6704);                                           /* beq over the next two */
+    op(0x2050);                                           /* movea.l (A0),A0 */
+    op((uint16_t)(0x6000 | ((skip - 10 - Code) & 0xFF))); /* bra to the cmpa.l */
+    return skip;
+}
+
+/* An object that has left the level is put 5 pixels to the right of it. Farther out, how long
+   FloorNear takes depends on what's left in D2 (ADR 0005). */
+static void keep_in_reach(void)
+{
+    op_long(0x2079, TaskListVbl); /* movea.l TaskListVbl,A0 */
+    uint32_t loop = Code;
+    op_long(0xB1FC, TaskListVbl);            /* cmpa.l #TaskListVbl,A0 */
+    op(0x671A);                              /* beq to the end */
+    op(0x0C68), op(OBJ_SIZE), op(TASK_SIZE); /* cmpi.w #OBJ_SIZE,TASK_SIZE(A0) */
+    op(0x660E);                              /* bne over the next three */
+    op(0x0C68), op(0x105), op(OBJ_X);        /* cmpi.w #$105,OBJ_X(A0) */
+    op(0x6306);                              /* bls over the next one */
+    set_a0_word(OBJ_X, 0x105);
+    op(0x2050);                                          /* movea.l (A0),A0 */
+    op((uint16_t)(0x6000 | ((loop - 2 - Code) & 0xFF))); /* bra loop */
+}
+
+/* A boss of the first stage, and minions of all banks, with players close to one of them. They're
+   put into any state all the time, a boss into some of a minion's, too, and the other way around.
+ */
+static void test_the_first_boss(void)
+{
+    static const uint32_t routines[] = {0x5508, 0x6058, 0x606A, 0x670A, 0x672A,
+                                        0x8104, 0x859A, 0x8926, 0x963E, 0x97FC,
+                                        0x995C, 0xB0E0, 0xC736, 0xC744, 0};
+    for (int i = 0; i < 40; i++) {
+        uint32_t x = 128, y = 100;
+        bool quiet = false; /* no rod, so a boss gets to do something */
+        begin();
+        set_screens();
+        write_frames();
+        wr32(BankPtrs + 4 * 22, rd32(BankPtrs));
+        wr32(PaletteCurrent, 0x56D6);
+        wr32(RandomSeed, rnd(0x1000000));
+        begin_tasks();
+        call(0xEF80);                   /* AudioInit */
+        spawn(0x5C84, -0x7FFF, 0x551E); /* SpawnTaskVbl: TaskRender, TaskCopperSwap */
+        spawn(0x5C84, 0x7FFF, 0x5556);
+        spawn_recorder(0x5C84, TASKS, RESULTS);
+        for (uint32_t turn = 0; turn < 240; turn++) {
+            uint32_t player = rnd(2) ? Player1 : Player2;
+            set_byte(InGame, turn % 80 < 4 ? 0 : 0xFF);
+            set_a(5, PARENT);
+            if (turn % 80 == 0) {
+                quiet = rnd(2);
+                set_byte(BossBusy, 0);
+                set_byte(BossSlots, 0x77);
+                set_word(EnemiesLeft, 1 + rnd(4));
+                set_word(PARENT + OBJ_FRAME, 22 << 8);
+                set_a(0, 0x859A);
+                call(0x5DD2); /* ObjectSpawn */
+                set_a0_long(OBJ_X, rnd(256) << 16);
+                set_a0_long(OBJ_Y, rnd(32) << 16); /* it waits for half of that */
+                set_a0_word(0x144, rnd(2));        /* OBJ_FLAGS */
+            }
+            if (turn % 10 == 5) {
+                set_word(PARENT + OBJ_FRAME, ONE_OF(22, 23, 24, 27) << 8);
+                set_a(0, 0x8926);
+                call(0x5DD2); /* ObjectSpawn */
+                set_a0_long(OBJ_X, (40 + rnd(176)) << 16);
+                set_a0_long(OBJ_Y, (30 + rnd(176)) << 16);
+                set_a0_word(0x144, rnd(2));
+                set_a0_long(OBJ_DX, rnd(0x20001) - 0x10000); /* the last boss's have these */
+                set_a0_long(OBJ_DY, rnd(0x20001));
+            }
+            if (!rnd(4)) {
+                uint32_t bank = rnd(2) ? 22 : ONE_OF(23, 24, 27),
+                         state = bank != 22 ? ONE_OF(0, 0, 0, 1, 9, 14, 11)
+                                 : rnd(3)   ? ONE_OF(11, 11, 13, 13, 9)
+                                            : ONE_OF(0, 0, 1, 2, 3, 14);
+                uint32_t skip = find_object(bank);
+                x = 40 + rnd(176);
+                y = rnd(3) ? 16 * (1 + rnd(12)) : 20 + rnd(190);
+                set_a0_long(OBJ_X, x << 16 | rnd(0x10000));
+                set_a0_long(OBJ_Y, y << 16 | rnd(0x10000));
+                set_a0_word(0x134, state);
+                set_a0_word(0x136, rnd(3) ? ONE_OF(0x1F, 0xD, 0x11, 0x19, 1, 0) : rnd(0x30));
+                set_a0_word(0x140, 1 + rnd(3)); /* hits */
+                /* a minion's speed down, and in the lower half when a rod can hit a boss */
+                set_a0_long(0x16C, (rnd(8) - 4) << 16 | ONE_OF(0, 0, rnd(4), rnd(0x10000)));
+                wr16(skip, (uint16_t)(Code - skip));
+            }
+            if (!rnd(4)) /* the next number has a 0 in its lower half */
+                set_long(RandomSeed, 1 + rnd(0x7FFF));
+            if (!rnd(6))
+                set_word(FloorMap + 2 * rnd(14), ONE_OF(0, 0xFFFF, 0xFFFF, rnd(0x10000)));
+            if (!rnd(8))
+                set_byte(BossBusy, rnd(3) ? 0 : 0xFF);
+            if (!rnd(8))
+                set_byte(BossSlots, rnd(2) ? 0 : rnd(0x100));
+            if (!rnd(12))
+                set_word(EnemiesLeft, 1 + rnd(12));
+            set_byte(player, rnd(6) ? 0xFF : 0);
+            set_byte(player + P_HIT, rnd(3) ? 0xFF : 0);
+            set_byte(player + P_DYING, 0);
+            set_long(player + P_X, near(x, y));
+            set_long(player + P_HOLD, quiet || rnd(3) ? 0 : near(x, y));
+            keep_in_reach();
+            set_byte(FrameSkip, rnd(5) ? 0 : 0xFF);
+            if (turn % 80 == 78) { /* a boss that vanishes would wait for FrameSkip for ever */
+                set_word(rnd(2) ? EnemyEpoch : ShotEpoch, turn);
+                set_byte(FrameSkip, 0);
+            }
+            op_long(0x52B9, FrameCount); /* addq.l #1,FrameCount */
+            set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
+            call(0x5BB4); /* RunTaskListVbl, RunTaskListFrame */
+            call(0x5BBC);
+            store_a(0x18, RESULTS + 16); /* A3 and A4 */
+            checkpoint_here();
+        }
+        if (i < 6)
+            compare_each("the first boss", routines);
+        else
+            compare("the first boss", EVERYTHING);
     }
 }
 
@@ -2158,23 +2306,21 @@ static void test_the_high_scores(void)
 }
 
 /* Demos and games, with two players. After some levels there's a picture of the story, or a boss.
-   The enemies are there, but they don't count, so TaskLevelEnd ends each level by itself. What the
-   original still has of all that only counts. */
+   The enemies are there, but they don't count, so TaskLevelEnd ends each level by itself. The bonus
+   for EXTRA, which the original still has, only counts. */
 static void test_the_games(void)
 {
-    static const uint32_t routines[] = {0x501A, 0x508A, 0x5132, 0x5166, 0x518A, 0x52CA, 0x52E2,
-                                        0x52FE, 0x54A2, 0x57C2, 0x58A8, 0x686C, 0x6A08, 0x6A0E,
-                                        0x6A24, 0xBD76, 0xCA3E, 0xCB56, 0};
-    static const uint32_t counts[] = {0x55EE, 0xE1E8}; /* BossClear, ExtraBonus */
+    static const uint32_t routines[] = {0x501A, 0x508A, 0x5132, 0x5166, 0x518A, 0x52CA,
+                                        0x52E2, 0x52FE, 0x54A2, 0x55EE, 0x57C2, 0x58A8,
+                                        0x686C, 0x6A08, 0x6A0E, 0x6A24, 0xA2B2, 0xA2EC,
+                                        0xA310, 0xBD76, 0xCA3E, 0xCB56, 0};
     LoadEndHook = no_wait;
     for (uint32_t i = 0; i < 8; i++) {
         begin();
         set_screens();
-        for (uint32_t n = 0; n < 2; n++) {
-            Code = counts[n];
-            op_long(0x52B9, TASK + 0x3000 + 4 * n); /* addq.l #1,TASK++4n */
-            op(0x4E75);                             /* rts */
-        }
+        Code = 0xE1E8;                  /* ExtraBonus */
+        op_long(0x52B9, TASK + 0x3000); /* addq.l #1,TASK+$3000 */
+        op(0x4E75);                     /* rts */
         Code = TASK;
         set_byte(Player1, 0xFF);
         call(0x501A); /* RunDemo, but not with a player */
@@ -2200,6 +2346,8 @@ static void test_the_games(void)
                 set_byte(LevelOver, 0xFF);
             if (!rnd(40)) /* often one with something after it */
                 set_word(LevelIndex, rnd(4) ? ONE_OF(1, 9, 13, 19, 29, 39) : rnd(39));
+            if (!rnd(40)) /* only one is left */
+                set_byte(rnd(2) ? Player1 : Player2, 0);
             if (!rnd(12)) /* the last letter of EXTRA */
                 set_byte((rnd(2) ? Player1 : Player2) + P_EXTRA, rnd(2) ? 0x1F : 0xF);
             some_frames();
@@ -2498,6 +2646,7 @@ int main(void)
     test_a_bonus();
     test_a_lift();
     test_a_boss();
+    test_the_first_boss();
     test_the_music();
     test_a_voice();
     test_a_channel();

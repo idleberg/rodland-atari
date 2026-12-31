@@ -32,6 +32,7 @@
 #define CopperListA 0x124F2u
 #define CopperListB 0x1275Cu
 #define Screen 0x129C6u
+#define BossScreen 0x12C30u      /* one more in a boss's stage, for BlitSource2 */
 #define CopperListOther 0x12E9Au /* which one of them it is that's drawn */
 #define CopperList 0x12E9Eu      /* and shown */
 #define BlitSource 0x12EA2u      /* and drawn from */
@@ -69,6 +70,7 @@
 #define FlowerCount 0x133BEu
 #define EnemiesLeft 0x133C0u
 #define BonusesOut 0x133C2u /* a level waits longer for its end with one */
+#define BossMinions 0x133C4u
 #define LevelMap 0x133C6u
 #define Trails 0x133CAu /* for each cell of the map, the way that the last enemy left it */
 #define Player1 0x1358Cu
@@ -85,6 +87,8 @@
 /* objects are drawn, and that's all */
 #define ObjectsFrozen 0x13676u
 #define Paused 0x13677u
+#define BossBusy 0x13678u  /* one of the first stage's bosses moves, or lets a minion out */
+#define BossSlots 0x1367Cu /* where they are: a bit for each of the six places */
 /* Where the shot of bank 13 is, as X and Y, or 0. And then which way it goes, as a word */
 #define Shot 0x1368Au
 #define PrintCol 0x13690u   /* where the next letter goes. A text sets it with $80 on top... */
@@ -189,8 +193,8 @@
 #define OBJ_DX 0x12A
 #define OBJ_DY 0x12E
 #define OBJ_WAY 0x13E /* the last one that it went: a direction as in P_INPUT, or $12 */
-/* bit 0: mirrored, 1: OBJ_Y isn't its priority, 2: not drawn, 3: it falls. For 5 and 6 see
-   ObjectDraw */
+/* bit 0: mirrored, 1: OBJ_Y isn't its priority, 2: not drawn, 3: it falls, 4: it's in the
+   background (ObjectVanish). For 5 and 6 see ObjectDraw */
 #define OBJ_FLAGS 0x145
 #define OBJ_FRAME 0x146 /* a word: the bank, then the frame */
 #define OBJ_ANIM 0x148  /* where its next frame is, a byte each */
@@ -462,7 +466,9 @@ bool ObjectStep(void);        /* a frame. True once it has expired */
 bool ObjectSteps(uint16_t n); /* or until then */
 void ObjectStepUntil(void);   /* it has expired */
 void ObjectOnLift(void);      /* sets OBJ_ON_LIFT, and Y with it */
-void ObjectExit(void);        /* doesn't return */
+void ObjectVanish(void);      /* it's in the background from now on, or ObjectReappear: not */
+void ObjectReappear(void);
+void ObjectExit(void); /* doesn't return */
 /* player.c */
 void TaskPlayerObject(void);
 void TaskLadder(void);
@@ -482,6 +488,10 @@ void TaskLiftPieces(void);
 void TaskThrow(void);
 void TaskReach7(void);
 void TaskReachMiddle(void);
+void TaskEnemyLetOut(void);
+void TaskBoss16(void);
+void TaskBossMinion(void);
+void BossHitFlash(void);
 void EnemyThink(void);
 bool EnemyFall(void); /* a pixel down, if there's nothing under it */
 /* Whether there's a ladder, a floor or one of them that far from the object, 6 pixels to both sides
@@ -537,6 +547,10 @@ void ExtraCheck(void);
 void LevelPictures(void);
 void LevelAfter(void);
 void GameOverScreen(void);
+void BossClear(void);
+void TaskFireworks(void);
+void TaskBurst(void);
+void TaskSpark(void);
 void LevelBanksRef(uint32_t record);
 void LevelBanksUnref(void); /* LevelRecord's */
 void PlayerGame(void);
@@ -549,6 +563,9 @@ void MapPackRequest(uint16_t pack);
 void MapPackUnref(void);
 uint16_t LevelMapPack(uint16_t level, uint16_t *first);
 uint32_t LevelRecordSet(void); /* of LevelIndex */
+/* The same two for the boss after that level */
+uint16_t ExtraStageMapPack(uint16_t level, uint16_t *first);
+uint32_t BossRecordSet(void);
 void LoadingScreen(void);
 void MapPackLoadPending(void);
 void MapDraw(void);
@@ -601,6 +618,8 @@ void ColorCycle(void);
 void BlitQueueAdd(uint16_t size, uint16_t skip, uint16_t at); /* copies from BlitSource */
 void CopperInit(void);
 void ScreenInit(uint32_t list, uint32_t size);
+void BossScreenAlloc(void); /* BlitSource2 is BossScreen until BossScreenFree */
+void BossScreenFree(void);
 void QueueInit(uint32_t list);
 void ScreenClear(void);    /* waits until the pictures that are shown are clear, too */
 void ScreenFill(void);     /* the same with the last colour, and ScreenCleared stays */
@@ -628,6 +647,7 @@ void PaletteRefresh(void);            /* for a new FadeTint or FadeDark */
 void FadeIn(void);                    /* and waits until it's over */
 void FadeOut(void);
 void FlashSpawn(void);
+void TaskFlash(void);
 void TextInit(void);
 void TextToLists(void);  /* PrintString's letters go where the screens are now */
 void TextToScreen(void); /* or only to Screen */
@@ -668,12 +688,6 @@ void HiScoreSave(void);
 /* Draws one end of a pair at a column and a row, and writes its X and Y. */
 void CellPairEnd(uint16_t cell, uint32_t to);
 void ExtraBonus(uint32_t player); /* for all the letters of EXTRA */
-/* The stage of a boss: its record, its map's pack, and a screen of its own for BlitSource2 */
-uint32_t BossRecordSet(void);
-uint16_t ExtraStageMapPack(uint16_t level, uint16_t *first);
-void BossScreenAlloc(void);
-void BossScreenFree(void);
-void BossClear(void);
 void GameOver(void);
 
 #endif

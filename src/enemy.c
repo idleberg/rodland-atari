@@ -128,9 +128,9 @@ void EnemyAppear(void)
 
 /* $96AA: whether a or b has a cell at so far from the object, 6 pixels to its left or its right.
    btst looks at a long word, so for a column outside of the level it finds what is left in the
-   upper half of D2. Only EnemyChooseDir gets there, 16 pixels to the left of an X of 8 or 9. By
-   then there is floor in the first column, which counts as well, so all that depends on D2 is 8
-   cycles (ADR 0005). C has 0 there. */
+   upper half of D2. EnemyChooseDir gets there, 16 pixels to the left of an X of 8 or 9, and so do
+   minions of the later bosses that land outside. What depends on D2 is the time, and nothing that
+   can be seen (ADR 0005). C has 0 there. */
 static bool cells_near(uint32_t a, uint32_t b, int16_t x, int16_t y)
 {
     charge(0x96AA, 104);
@@ -2177,28 +2177,39 @@ static void EnemyCharge(void)
     charge(0x959A, 16);
 }
 
+/* A row of cmpi.w and beq.w with a state each, after the move.w that loads E_STATE at at. An rts
+   follows the last one. */
+static bool state_in(uint32_t at, const uint8_t *states, uint32_t n)
+{
+    uint16_t state = rd16(CurrentTask + E_STATE);
+    charge(at, 32);
+    for (uint32_t i = 0; state != states[i];) {
+        if (++i == n) {
+            charge(at + 4 + 8 * n, 16);
+            return false;
+        }
+        charge(at + 4 + 8 * i, 20);
+    }
+    return true;
+}
+
 /* $8E04: a tick of it, by E_STATE */
 void EnemyThink(void)
 {
     if (ORIGINAL(0x8E04))
         return;
     static const uint8_t states[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 10};
-    uint16_t state = rd16(CurrentTask + E_STATE);
-    charge(0x8E04, 32);
-    for (uint32_t i = 0; state != states[i];) {
-        if (++i == sizeof states) {
-            charge(0x8E58, 16);
-            return;
-        }
-        charge(0x8E08 + 8 * i, 20);
-    }
-    switch (state) {
+    if (!state_in(0x8E04, states, sizeof states))
+        return;
+    switch (rd16(CurrentTask + E_STATE)) {
     case 0:
         EnemyWalk();
         break;
     case 1:
+        enemy_climb(false);
+        break;
     case 2:
-        enemy_climb(state == 2);
+        enemy_climb(true);
         break;
     case 3:
         EnemyDropped();
@@ -2223,7 +2234,84 @@ void EnemyThink(void)
     }
 }
 
-/* $8D2A. In a game with two players, it goes for the other one every 256 frames. */
+/* $8DAE: a tick after the other, until it has expired. In a game with two players, it goes for the
+   other one every 256 frames. */
+static void EnemyRun(void)
+{
+    uint32_t object = CurrentTask;
+    bool expired;
+    do {
+        charge(0x8DAE, 20);
+        EnemyThink();
+        charge(0x8DB2, 32);
+        int16_t x = (int16_t)rd16(object + OBJ_X), y;
+        if (x < 8) {
+            charge(0x8DBC, -4 + 4);
+            x = 8;
+        }
+        charge(0x8DBE, 20);
+        if (x > 0xF8) {
+            charge(0x8DC4, -4 + 8);
+            x = 0xF8;
+        }
+        charge(0x8DC8, 44);
+        wr16(object + OBJ_X, (uint16_t)x);
+        y = (int16_t)rd16(object + OBJ_Y);
+        if (y > 0xC0) {
+            charge(0x8DD6, -4 + 8);
+            y = 0xC0;
+        }
+        charge(0x8DDA, 36);
+        wr16(object + OBJ_Y, (uint16_t)y);
+        if (!rd8(DemoMode)) {
+            charge(0x8DE4, -4 + 24);
+            if (!rd8(FrameCount + 3)) {
+                charge(0x8DEA, -4 + 36);
+                uint32_t target = PlayerOther(rd32(object + E_TARGET));
+                charge(0x8DF2, 16);
+                wr32(object + E_TARGET, target);
+            }
+        }
+        charge(0x8DF6, 20);
+        expired = ObjectStep();
+        charge(0x8DFA, 12);
+    } while (!expired);
+    charge(0x8DFC, -4 + 28);
+    wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) - 1));
+    ObjectExit();
+}
+
+/* $A154: what bank 2 lets out: another one, which drops beside it and goes the other way */
+void TaskEnemyLetOut(void)
+{
+    uint32_t object = CurrentTask;
+    int16_t d = -10;
+    charge(0xA154, 44);
+    wr8(object + E_KIND, rd8(object + OBJ_FRAME));
+    uint32_t target = PlayerPick();
+    charge(0xA160, 36);
+    wr32(object + E_TARGET, target);
+    EnemyChargeTimer();
+    charge(0xA168, 20);
+    EnemyWaitTimer();
+    charge(0xA16C, 116);
+    wr16(object + E_HITS, 3);
+    wr16(object + E_SPEED, 10);
+    set_state(3, 44);
+    wr8(object + E_DIR, 0);
+    uint8_t flags = rd8(object + OBJ_FLAGS);
+    wr8(object + OBJ_FLAGS, flags ^ 1);
+    if (!(flags & 1)) {
+        charge(0xA192, -4 + 20);
+        wr8(object + E_DIR, 2);
+        d = 10;
+    }
+    charge(0xA198, 28);
+    wr16(object + OBJ_X, (uint16_t)(obj_x() + d));
+    EnemyRun();
+}
+
+/* $8D2A */
 void TaskEnemy(void)
 {
     uint32_t object = CurrentTask;
@@ -2272,44 +2360,839 @@ void TaskEnemy(void)
         charge(0x8DAA, -4 + 16);
         wr8(object + E_DIR, 2);
     }
-    bool expired;
-    do {
-        charge(0x8DAE, 20);
-        EnemyThink();
-        charge(0x8DB2, 32);
-        int16_t x = (int16_t)rd16(object + OBJ_X), y;
-        if (x < 8) {
-            charge(0x8DBC, -4 + 4);
-            x = 8;
+    EnemyRun();
+}
+
+/* --- The first stage's bosses, and what they let out --- */
+
+/* Each of them is in one of six places, three on a side, and goes up or down into a free one. */
+#define B_REST 0x16E /* ticks until a rod can hit it again */
+
+/* $8104: the screen gets lighter, with a sound. */
+void BossHitFlash(void)
+{
+    if (ORIGINAL(0x8104))
+        return;
+    charge(0x8104, 20);
+    FlashSpawn();
+    charge(0x8108, 16);
+    PlaySfx(9);
+}
+
+/* -d for an object that's mirrored, or for one that isn't, and d for the other. The block at is the
+   original's neg.w. */
+static int16_t turned(uint32_t at, bool mirrored, int16_t d)
+{
+    if ((rd8(CurrentTask + OBJ_FLAGS) & 1) != mirrored)
+        return d;
+    charge(at, -4 + 4);
+    return (int16_t)-d;
+}
+
+/* $8856: its place's bit in BossSlots, from its height and its side. Only the lowest three bits of
+   it count. */
+static uint16_t BossSlot(void)
+{
+    uint16_t slot = (uint16_t)-2;
+    charge(0x8856, 32);
+    if (rd8(CurrentTask + OBJ_FLAGS) & 1) {
+        charge(0x8860, -4 + 4);
+        slot = 2;
+    }
+    charge(0x8862, 12);
+    for (int32_t y = (uint16_t)obj_y(); y >= 0; y -= 0x30) {
+        charge(0x8866, 24);
+        slot++;
+    }
+    charge(0x886E, -4 + 16);
+    return slot;
+}
+
+/* $8840 and $881E: whether the player is below it, or above */
+static bool player_past(uint32_t player, bool below)
+{
+    int before = 0;
+    cpu_set_a4(player);
+    charge(below ? 0x8840 : 0x881E, 24);
+    if (rd8(player + P_HIT)) {
+        int16_t y = (int16_t)(rd16(player + P_Y) + 8);
+        charge(below ? 0x8846 : 0x8824, -4 + 40);
+        if (below ? y > obj_y() : y < obj_y()) {
+            charge(0x8830, (below ? 0 : -4) + 20);
+            return true;
         }
-        charge(0x8DBE, 20);
-        if (x > 0xF8) {
-            charge(0x8DC4, -4 + 8);
-            x = 0xF8;
+        before = below ? -4 : 0;
+    }
+    charge(0x8852, before + 20);
+    return false;
+}
+
+/* $8834 and $8812: whether one of them is */
+static bool BossPlayerPast(bool below)
+{
+    uint32_t at = below ? 0x8834 : 0x8812;
+    charge(at, 28);
+    bool is = player_past(Player1, below);
+    charge(at + 0x6, 12);
+    if (is) {
+        charge(0x8830, 20);
+        return true;
+    }
+    charge(at + 0x8, -4 + 8);
+    return player_past(Player2, below);
+}
+
+/* $87AE and $87E0: down or up, if there's a player, and nobody else is or goes there. The way down
+   has two longer branches. */
+static bool boss_goes(bool down)
+{
+    uint32_t at = down ? 0x87B2 : 0x87E2, longer = down ? 2 : 0;
+    charge(down ? 0x87AE : 0x87E0, (down ? -4 : 0) + 20);
+    bool there = BossPlayerPast(down);
+    charge(at, 12);
+    if (!there)
+        return false;
+    charge(at + 0x2, -4 + 28);
+    if (down ? obj_y() >= 0xC8 : obj_y() <= 0x38)
+        return false;
+    charge(at + 0xA, -4 + 20);
+    uint16_t from = BossSlot();
+    charge(at + 0xC + longer, 36);
+    uint8_t slots = rd8(BossSlots), to = (uint8_t)(1 << ((from + (down ? 1 : -1)) & 7));
+    wr8(BossSlots, slots | to);
+    if (slots & to)
+        return false;
+    charge(at + 0x16 + longer, -4 + 80);
+    wr8(BossSlots, (uint8_t)(rd8(BossSlots) & ~(1 << (from & 7))));
+    wr8(BossBusy, 0xFF);
+    set_state(down ? 2 : 1, 0x30);
+    return true;
+}
+
+/* $8796: now and then, it goes to where a player is. */
+static bool BossMove(void)
+{
+    charge(0x8796, 24);
+    if (!rd8(BossBusy)) {
+        charge(0x879C, -4 + 20);
+        uint32_t random = RandomNext();
+        charge(0x87A0, 20);
+        if (!(random & 0x1F)) {
+            charge(0x87A6, -4 + 20);
+            random = RandomNext();
+            charge(0x87AA, 16);
+            if (boss_goes(random & 0x80))
+                return true;
         }
-        charge(0x8DC8, 44);
-        wr16(object + OBJ_X, (uint16_t)x);
-        y = (int16_t)rd16(object + OBJ_Y);
-        if (y > 0xC0) {
-            charge(0x8DD6, -4 + 8);
-            y = 0xC0;
-        }
-        charge(0x8DDA, 36);
-        wr16(object + OBJ_Y, (uint16_t)y);
-        if (!rd8(DemoMode)) {
-            charge(0x8DE4, -4 + 24);
-            if (!rd8(FrameCount + 3)) {
-                charge(0x8DEA, -4 + 36);
-                target = PlayerOther(rd32(object + E_TARGET));
-                charge(0x8DF2, 16);
-                wr32(object + E_TARGET, target);
+    }
+    charge(0x880E, 20);
+    return false;
+}
+
+/* $8870: now and then, it starts to let a minion out, but not if there are 11 of them and the
+   bosses. */
+static bool BossLetOutCheck(void)
+{
+    charge(0x8870, 24);
+    if (!rd8(BossBusy)) {
+        charge(0x8876, -4 + 44);
+        if ((int16_t)(rd16(EnemiesLeft) + rd16(BossMinions)) < 11) {
+            charge(0x8884, -4 + 20);
+            uint32_t random = RandomNext();
+            charge(0x8888, 20);
+            if (!(random & 0x3F)) {
+                charge(0x888E, -4 + 64);
+                wr8(BossBusy, 0xFF);
+                set_state(0xD, 0x20);
+                return true;
             }
         }
-        charge(0x8DF6, 20);
+    }
+    charge(0x88A0, 20);
+    return false;
+}
+
+/* $88A4: a rod hits it, and it's thrown back. The ninth hit is the last one. */
+static bool BossHit(void)
+{
+    uint32_t object = CurrentTask;
+    uint16_t rest = rd16(object + B_REST);
+    charge(0x88A4, 24);
+    if (rest) {
+        charge(0x88AA, -4 + 28);
+        wr16(object + B_REST, (uint16_t)(rest - 1));
+        charge(0x88F8, 20);
+        return false;
+    }
+    charge(0x88B0, 28);
+    uint32_t player = PlayerHolding(0x30, 0x10);
+    charge(0x88B8, 12);
+    if (!player) {
+        charge(0x88F8, 20);
+        return false;
+    }
+    charge(0x88BA, -4 + 36);
+    wr32(object + OBJ_RECORD, player);
+    BossHitFlash();
+    charge(0x88C2, 36);
+    wr16(object + B_REST, 10);
+    ObjectReappear();
+    charge(0x88CC, 32);
+    int16_t back = turned(0x88D6, true, 0x10);
+    charge(0x88D8, 44);
+    wr16(object + OBJ_X, (uint16_t)(obj_x() + back));
+    uint16_t hits = (uint16_t)(rd16(object + E_HITS) - 1);
+    wr16(object + E_HITS, hits);
+    if (hits) {
+        charge(0x88E2, -4 + 28);
+        ScorePopup(200);
+        charge(0x88EA, 48);
+        set_state(3, 0x10);
+    } else {
+        charge(0x88FC, 28);
+        ScorePopup(1000);
+        charge(0x8904, 48);
+        set_state(9, 0x30);
+    }
+    return true;
+}
+
+/* $8912 and $8C88: a player who touches it dies. */
+static void BossTouch(uint32_t at, uint16_t dx, uint16_t dy)
+{
+    charge(at, 28);
+    uint32_t player = PlayerTouching(dx, dy);
+    charge(at + 0x8, 12);
+    if (player) {
+        charge(at + 0xA, -4 + 32);
+        wr32(CurrentTask + OBJ_RECORD, player);
+        wr8(player + P_DYING, 0xFF);
+    }
+    charge(at + 0x12, 16);
+}
+
+/* A frame that it keeps. cycles are those of the block after ObjectAnimStop, which mostly has more
+   to do. */
+static void frame_set(uint32_t at, int before, uint8_t frame, int cycles)
+{
+    charge(at, before + 20);
+    ObjectAnimStop();
+    charge(at + 0x4, cycles);
+    wr8(CurrentTask + OBJ_FRAME + 1, frame);
+}
+
+/* $863C: state 11. It stands there, in the background. */
+static void boss_stands(void)
+{
+    static hit *const does[] = {BossHit, BossLetOutCheck, BossMove};
+    if (!any_hit(0x863C, 6, does, 3)) {
+        charge(0x864E, -4 + 20);
+        BossTouch(0x8912, 0x30, 0x18);
+        frame_set(0x8652, 0, 0, 36);
+        ObjectVanish();
+    }
+    charge(0x865E, 16);
+}
+
+/* $8660: state 3, after a hit. It comes back to its place. */
+static void boss_comes_back(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x8660, 20);
+    ObjectReappear();
+    frame_set(0x8664, 0, 2, 44);
+    if (time_up()) {
+        charge(0x8686, 32);
+        wr16(object + E_STATE, 11);
+        return;
+    }
+    charge(0x8674, -4 + 32);
+    int16_t d = turned(0x867E, true, -1);
+    charge(0x8680, 32);
+    wr16(object + OBJ_X, (uint16_t)(obj_x() + d));
+}
+
+/* $868E and $86B2: states 2 and 1, down and up to its next place */
+static void boss_changes_place(bool down)
+{
+    uint32_t object = CurrentTask, at = down ? 0x868E : 0x86B2;
+    charge(at, 20);
+    ObjectReappear();
+    frame_set(at + 0x4, 0, 0, 44);
+    if (time_up()) {
+        charge(at + 0x18, 48);
+        wr8(BossBusy, 0);
+        wr16(object + E_STATE, 11);
+        return;
+    }
+    charge(at + 0x12, -4 + 32);
+    wr16(object + OBJ_Y, (uint16_t)(obj_y() + (down ? 1 : -1)));
+}
+
+/* $86D6: state 9. It's beaten, and leaves in three steps. */
+static void boss_leaves(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x86D6, 20);
+    ObjectReappear();
+    frame_set(0x86DA, 0, 2, 44);
+    if (time_up()) {
+        charge(0x8704, 20);
+        uint16_t slot = BossSlot();
+        charge(0x8708, 28);
+        wr8(BossSlots, (uint8_t)(rd8(BossSlots) & ~(1 << (slot & 7))));
+        ObjectExpire();
+        return;
+    }
+    charge(0x86EA, -4 + 28);
+    if (!(rd16(object + E_TIMER) & 15)) {
+        charge(0x86F2, -4 + 32);
+        int16_t d = turned(0x86FC, true, 0x10);
+        charge(0x86FE, 16);
+        wr16(object + OBJ_X, (uint16_t)(obj_x() + d));
+    }
+    charge(0x8702, 16);
+}
+
+/* $8710: state 14. It comes in from the side, in four steps. */
+static void boss_comes_in(void)
+{
+    uint32_t object = CurrentTask;
+    frame_set(0x8710, 0, 0, 44);
+    if (time_up()) {
+        charge(0x873C, 32);
+        wr16(object + E_STATE, 11);
+        return;
+    }
+    charge(0x871E, -4 + 40);
+    if (!((rd16(object + E_TIMER) + 8) & 15)) {
+        charge(0x872C, -4 + 28);
+        int16_t d = turned(0x8734, true, -0x10);
+        charge(0x8736, 16);
+        wr16(object + OBJ_X, (uint16_t)(obj_x() + d));
+    }
+    charge(0x873A, 16);
+}
+
+/* $8744: state 13. It lets a minion out, and two if there are only one or two bosses left. */
+static void boss_lets_out(void)
+{
+    uint32_t object = CurrentTask;
+    int before = 0;
+    charge(0x8744, 20);
+    bool is = BossHit();
+    charge(0x8748, 12);
+    if (!is) {
+        charge(0x874A, -4 + 28);
+        if (!time_up()) {
+            charge(0x8750, -4 + 20);
+            ObjectReappear();
+            frame_set(0x8754, 0, 1, 60);
+            uint16_t left = rd16(object + E_TIMER);
+            bool now = left == 0x1E;
+            if (!now) {
+                charge(0x876C, -4 + 20);
+                if (rd16(EnemiesLeft) <= 2) {
+                    charge(0x8772, -4 + 20);
+                    now = left == 0xC;
+                    before = -4;
+                }
+            }
+            if (now)
+                let_out(0x8778, before, 0x8926, 20); /* TaskBossMinion */
+            charge(0x8788, 16);
+            return;
+        }
+        charge(0x878A, 16);
+        wr16(object + E_STATE, 11);
+    }
+    charge(0x8790, 32);
+    wr8(BossBusy, 0);
+}
+
+/* $85FE: a tick of it, by E_STATE */
+static void BossThink(void)
+{
+    static const uint8_t states[] = {11, 13, 3, 14, 1, 2, 9};
+    if (!state_in(0x85FE, states, sizeof states))
+        return;
+    switch (rd16(CurrentTask + E_STATE)) {
+    case 1:
+        boss_changes_place(false);
+        break;
+    case 2:
+        boss_changes_place(true);
+        break;
+    case 3:
+        boss_comes_back();
+        break;
+    case 9:
+        boss_leaves();
+        break;
+    case 11:
+        boss_stands();
+        break;
+    case 13:
+        boss_lets_out();
+        break;
+    default: /* 14 */
+        boss_comes_in();
+    }
+}
+
+/* $859A */
+void TaskBoss16(void)
+{
+    uint32_t object = CurrentTask;
+    bool expired;
+    charge(0x859A, 28);
+    ObjectWatch(EnemyEpoch);
+    do {
+        charge(0x85A2, 20);
+        Yield();
+        charge(0x85A6, 24);
+    } while (!rd8(InGame));
+    charge(0x85AC, -4 + 76);
+    set_flags(2);
+    wr16(object + TASK_PRIO, 0);
+    WaitTicks((int16_t)(obj_y() >> 1));
+    charge(0x85C0, 60);
+    wr16(object + OBJ_Y, (uint16_t)(obj_y() - 8));
+    wr16(object + E_TIMER, 0x40);
+    int16_t d = turned(0x85D2, true, 0x40);
+    charge(0x85D4, 64);
+    wr16(object + OBJ_X, (uint16_t)(obj_x() + d));
+    wr16(object + E_HITS, 9);
+    wr16(object + B_REST, 0);
+    wr16(object + E_STATE, 14);
+    do {
+        charge(0x85E8, 20);
+        BossThink();
+        charge(0x85EC, 20);
         expired = ObjectStep();
-        charge(0x8DFA, 12);
+        charge(0x85F0, 12);
     } while (!expired);
-    charge(0x8DFC, -4 + 28);
+    charge(0x85F2, -4 + 44);
+    wr8(BossBusy, 0);
     wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) - 1));
+    ObjectExit();
+}
+
+/* A minion is of the bank that lets it out: 22 to 24, or 27, which is the last boss's. */
+#define M_DY 0x16C     /* 16.16 */
+#define M_DX 0x170     /* bank 23's: 16.16 */
+#define M_DY_END 0x170 /* bank 22's: when it's as fast as that, it has landed */
+
+/* $8C9C: a rod hits it, and it's thrown away from the player. */
+static bool MinionCaught(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x8C9C, 28);
+    uint32_t player = PlayerHolding(16, 12);
+    charge(0x8CA4, 12);
+    if (player) {
+        charge(0x8CA6, -4 + 40);
+        wr32(object + OBJ_RECORD, player);
+        ScorePopup(100);
+        charge(0x8CB0, 56);
+        clear_flags(1);
+        if ((int16_t)rd16(player + P_X) > obj_x()) {
+            charge(0x8CC0, -4 + 20);
+            set_flags(1);
+        }
+        charge(0x8CC6, 64);
+        wr16(object + OBJ_Y, (uint16_t)(obj_y() - 8));
+        wr16(object + M_DY, 0); /* and not its lower half */
+        set_state(9, 30);
+    }
+    charge(0x8CDA, 16);
+    return player != 0;
+}
+
+/* $8CDC: bank 22 jumps now and then, but not near the sides. */
+static bool minion_jumps(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x8CDC, 28);
+    if (rd8(object + OBJ_FRAME) == 22) {
+        charge(0x8CE4, -4 + 32);
+        if (obj_x() >= 0x50) {
+            charge(0x8CEE, -4 + 20);
+            if (obj_x() < 0xB0) {
+                charge(0x8CF4, -4 + 20);
+                uint32_t random = RandomNext();
+                charge(0x8CF8, 20);
+                if (!(random & 0xFF)) {
+                    charge(0x8CFE, -4 + 72);
+                    wr32(object + M_DY, (uint32_t)-0x34000);
+                    set_state(1, 16);
+                    return true;
+                }
+            }
+        }
+    }
+    charge(0x8D14, 20);
+    return false;
+}
+
+/* $8D18: EnemyFall for something with its feet 8 pixels lower */
+static bool minion_falls(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x8D18, 36);
+    wr16(object + OBJ_Y, (uint16_t)(obj_y() - 8));
+    bool falls = EnemyFall();
+    charge(0x8D20, falls ? 44 : 40); /* sne takes longer if it is */
+    wr16(object + OBJ_Y, (uint16_t)(obj_y() + 8));
+    return falls;
+}
+
+/* Three times cmpi.b and beq, from at: for bank 23, and then for the other two. It returns 0 for
+   bank 22, which none of them is, and 1 to 3 for 23, 24 and 27. */
+static int minion_kind(uint32_t at, uint8_t second, uint8_t third)
+{
+    uint8_t bank = rd8(CurrentTask + OBJ_FRAME);
+    charge(at, 28);
+    if (bank == 23)
+        return 1;
+    charge(at + 0x8, -4 + 28);
+    if (bank != second) {
+        charge(at + 0x10, -4 + 28);
+        if (bank != third)
+            return 0;
+    }
+    return bank == 24 ? 2 : 3;
+}
+
+/* $89C2: state 0. It walks until it's out at a side, and falls where there's no floor. */
+static void minion_walks(void)
+{
+    static const struct {
+        uint16_t at, anim;
+        int cycles;
+        uint16_t ticks;
+    } walks[] = {{0x89FC, 0x8A99, -4 + 24, 2},
+                 {0x8A14, 0x8A9E, 12, 4},
+                 {0x8A04, 0x8AA3, 24, 3},
+                 {0x8A0C, 0x8A94, 24, 3}};
+    static const struct {
+        uint16_t at;
+        uint8_t frame;
+    } falls[] = {{0x8A64, 6}, {0x8A88, 0x14}, {0x8A7C, 0x13}, {0x8A70, 0x12}};
+    uint32_t object = CurrentTask;
+    charge(0x89C2, 20);
+    bool is = MinionCaught();
+    charge(0x89C6, 12);
+    if (is) {
+        charge(0x8A4A, 16);
+        return;
+    }
+    charge(0x89CA, 20);
+    BossTouch(0x8C88, 12, 12);
+    charge(0x89CE, 20);
+    is = minion_falls();
+    charge(0x89D2, 12);
+    if (is) {
+        int kind = minion_kind(0x8A4C, 24, 27);
+        frame_set(falls[kind].at, kind ? 0 : -4, falls[kind].frame, 32);
+        return;
+    }
+    charge(0x89D4, -4 + 20);
+    is = minion_jumps();
+    charge(0x89D8, 12);
+    if (!is) {
+        charge(0x89DA, -4 + 28);
+        if ((uint16_t)obj_x() > 0x100) {
+            ObjectExpire();
+            return;
+        }
+        int kind = minion_kind(0x89E4, 27, 24);
+        charge(walks[kind].at, walks[kind].cycles);
+        charge(0x8A1A, 28);
+        if (rd32(object + OBJ_ANIM_START) != walks[kind].anim) {
+            charge(0x8A20, 20);
+            ObjectAnim(walks[kind].anim, walks[kind].ticks);
+        }
+        charge(0x8A24, 28);
+        bool right = rd8(object + OBJ_FLAGS) & 1;
+        uint32_t d = right ? enemy_step() : -enemy_step();
+        charge(right ? 0x8A3C : 0x8A2C, right ? 60 : -4 + 72);
+        wr32(object + OBJ_X, rd32(object + OBJ_X) + d);
+    }
+    charge(0x8A4A, 16);
+}
+
+/* $8B00: from a drop, it goes into a small jump. */
+static void minion_bounces(void)
+{
+    charge(0x8B00, 56);
+    wr32(CurrentTask + M_DY, (uint32_t)-0x12000);
+    wr16(CurrentTask + E_STATE, 1);
+}
+
+/* A tick of a drop, up to 2 pixels. The caller moves it, in its next block. */
+static uint32_t drop_step(uint32_t at, int before)
+{
+    int32_t dy = (int32_t)(rd32(CurrentTask + M_DY) + 0xC00);
+    charge(at, before + 72);
+    wr32(CurrentTask + M_DY, (uint32_t)dy);
+    if (dy > 0x20000) {
+        charge(at + 0x14, 4);
+        dy = 0x20000;
+    }
+    return (uint32_t)dy;
+}
+
+/* $8B18: bank 23 drops, and turns every 8 ticks. */
+static void MinionDrop(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x8B18, 28);
+    if (obj_y() >= 0xC8) {
+        minion_bounces();
+        return;
+    }
+    uint32_t dy = drop_step(0x8B20, -4);
+    charge(0x8B36, 44);
+    wr32(object + OBJ_Y, rd32(object + OBJ_Y) + dy);
+    ObjectAnimStop();
+    uint16_t ticks = (uint16_t)(rd16(object + E_TIMER) + 1);
+    charge(0x8B3E, 60);
+    wr8(object + OBJ_FRAME + 1, 0x14);
+    wr16(object + E_TIMER, ticks);
+    if (!(ticks & 7)) {
+        charge(0x8B50, -4 + 20);
+        wr8(object + OBJ_FLAGS, rd8(object + OBJ_FLAGS) ^ 1);
+    }
+    charge(0x8B56, 56);
+    wr32(object + OBJ_X, rd32(object + OBJ_X) + rd32(object + M_DX));
+}
+
+/* $8B94: bank 24 drops straight down. */
+static void minion_drops_straight(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x8B94, 28);
+    if (obj_y() >= 0xC8) {
+        minion_bounces();
+        return;
+    }
+    uint32_t dy = drop_step(0x8B9E, 0);
+    charge(0x8BB4, 56);
+    wr32(object + OBJ_Y, rd32(object + OBJ_Y) + dy);
+    wr8(object + OBJ_FRAME + 1, 0x13);
+}
+
+/* $8B60: bank 27 flies the way that it was thrown. */
+static void minion_flies(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x8B60, 28);
+    if (obj_y() >= 0xC8) {
+        minion_bounces();
+        return;
+    }
+    frame_set(0x8B68, -4, 0x16, 64);
+    uint16_t ticks = (uint16_t)(rd16(object + E_TIMER) + 1);
+    wr16(object + E_TIMER, ticks);
+    if (!(ticks & 4)) {
+        charge(0x8B80, -4 + 16);
+        wr8(object + OBJ_FRAME + 1, 0x17);
+    }
+    charge(0x8B84, 96);
+    wr32(object + OBJ_X, rd32(object + OBJ_X) + rd32(object + OBJ_DX));
+    wr32(object + OBJ_Y, rd32(object + OBJ_Y) + rd32(object + OBJ_DY));
+}
+
+/* $8AA8: state 14, right after the boss has let it out. Bank 22 flies in an arc. */
+static void minion_comes_out(void)
+{
+    uint32_t object = CurrentTask;
+    uint8_t bank = rd8(object + OBJ_FRAME);
+    charge(0x8AA8, 20);
+    bool is = MinionCaught();
+    charge(0x8AAC, 12);
+    if (is) {
+        charge(0x8AFE, 16);
+        return;
+    }
+    charge(0x8AAE, -4 + 20);
+    BossTouch(0x8C88, 12, 12);
+    charge(0x8AB2, 28);
+    if (bank == 23) {
+        MinionDrop();
+        return;
+    }
+    charge(0x8ABA, -4 + 28);
+    if (bank == 24) {
+        minion_drops_straight();
+        return;
+    }
+    charge(0x8AC4, 28);
+    if (bank == 27) {
+        minion_flies();
+        return;
+    }
+    int32_t dy = (int32_t)(rd32(object + M_DY) + 0x1800);
+    charge(0x8ACE, 76);
+    wr32(object + M_DY, (uint32_t)dy);
+    if (dy >= (int32_t)rd32(object + M_DY_END)) {
+        charge(0x8B10, 32);
+        wr16(object + E_STATE, 0);
+        return;
+    }
+    charge(0x8AE0, 44);
+    wr32(object + OBJ_Y, rd32(object + OBJ_Y) + (uint32_t)dy);
+    ObjectAnimStop();
+    charge(0x8AE8, 48);
+    wr8(object + OBJ_FRAME + 1, 6);
+    int16_t d = turned(0x8AF8, false, 1);
+    charge(0x8AFA, 16);
+    wr16(object + OBJ_X, (uint16_t)(obj_x() + d));
+    charge(0x8AFE, 16);
+}
+
+/* $8BC0: state 1. It jumps, and bank 22 straight up. */
+static void minion_in_a_jump(void)
+{
+    uint32_t object = CurrentTask;
+    uint8_t bank = rd8(object + OBJ_FRAME), frame = 6;
+    charge(0x8BC0, 20);
+    bool is = MinionCaught();
+    charge(0x8BC4, 12);
+    if (is) {
+        charge(0x8C1E, 16);
+        return;
+    }
+    charge(0x8BC6, -4 + 20);
+    BossTouch(0x8C88, 12, 12);
+    int32_t dy = (int32_t)(rd32(object + M_DY) + 0x1800);
+    charge(0x8BCA, 72);
+    wr32(object + M_DY, (uint32_t)dy);
+    if (dy >= 0x10000) {
+        charge(0x8C20, 32);
+        wr16(object + E_STATE, 0);
+        return;
+    }
+    charge(0x8BDE, 44);
+    wr32(object + OBJ_Y, rd32(object + OBJ_Y) + (uint32_t)dy);
+    ObjectAnimStop();
+    charge(0x8BE6, 32);
+    if (bank == 22) {
+        charge(0x8C18, 4);
+    } else {
+        charge(0x8BF0, -4 + 20);
+        if (bank == 24) {
+            charge(0x8C04, 4);
+            frame = 0x13;
+        } else {
+            charge(0x8BF6, -4 + 20);
+            charge(bank == 27 ? 0x8C00 : 0x8BFC, bank == 27 ? 16 : -4 + 16);
+            frame = bank == 27 ? 0x15 : 0x14;
+        }
+        charge(0x8C06, 32);
+        int16_t d = turned(0x8C10, false, 1);
+        charge(0x8C12, 28);
+        wr16(object + OBJ_X, (uint16_t)(obj_x() + d));
+    }
+    charge(0x8C1A, 12);
+    wr8(object + OBJ_FRAME + 1, frame);
+    charge(0x8C1E, 16);
+}
+
+/* $8C28: state 9, after a rod has hit it. It flies away, and is gone. */
+static void minion_flies_away(void)
+{
+    static const struct {
+        uint16_t at;
+        int cycles;
+        uint8_t frame;
+    } looks[] = {{0x8C4A, -4 + 16, 7}, {0x8C56, 4, 0x15}, {0x8C52, 16, 0x14}, {0x8C4E, 16, 0x15}};
+    uint32_t object = CurrentTask;
+    charge(0x8C28, 28);
+    if (time_up()) {
+        charge(0x8C82, 20);
+        ObjectExpire();
+        charge(0x8C86, 16);
+        return;
+    }
+    charge(0x8C2E, -4 + 20);
+    ObjectAnimStop();
+    int kind = minion_kind(0x8C32, 24, 27);
+    charge(looks[kind].at, looks[kind].cycles);
+    charge(0x8C58, 44);
+    wr8(object + OBJ_FRAME + 1, looks[kind].frame);
+    int16_t d = turned(0x8C66, true, 2);
+    charge(0x8C68, 120);
+    uint32_t dy = rd32(object + M_DY);
+    wr16(object + OBJ_X, (uint16_t)(obj_x() + d));
+    wr32(object + OBJ_Y, rd32(object + OBJ_Y) + dy - 0x10000);
+    wr32(object + M_DY, dy + 0x1800);
+}
+
+/* $899C: a tick of it, by E_STATE */
+static void MinionThink(void)
+{
+    static const uint8_t states[] = {0, 9, 1, 14};
+    if (!state_in(0x899C, states, sizeof states))
+        return;
+    switch (rd16(CurrentTask + E_STATE)) {
+    case 0:
+        minion_walks();
+        break;
+    case 1:
+        minion_in_a_jump();
+        break;
+    case 9:
+        minion_flies_away();
+        break;
+    default: /* 14 */
+        minion_comes_out();
+    }
+}
+
+/* $8926. Bank 27 has its speed from whoever throws it. */
+void TaskBossMinion(void)
+{
+    uint32_t object = CurrentTask;
+    uint8_t bank = rd8(object + OBJ_FRAME);
+    bool expired;
+    charge(0x8926, 80);
+    wr16(BossMinions, (uint16_t)(rd16(BossMinions) + 1));
+    set_flags(2);
+    wr16(object + TASK_PRIO, 0x101);
+    ObjectWatch(ShotEpoch);
+    charge(0x893E, 72);
+    wr16(object + E_SPEED, 16);
+    wr32(object + M_DY, (uint32_t)-0x20000);
+    if (bank == 23) {
+        charge(0x8972, 20);
+        uint32_t random = RandomNext();
+        charge(0x8976, 28);
+        wr32(object + M_DX, (uint32_t)((int16_t)random * 2));
+    } else {
+        charge(0x8956, -4 + 20);
+        if (bank == 24) {
+            charge(0x896C, 36);
+            wr32(object + M_DY, 0);
+        } else {
+            charge(0x895C, -4 + 20);
+            if (bank != 27) {
+                charge(0x8962, -4 + 36);
+                wr32(object + M_DY_END, 0x20000);
+            }
+        }
+    }
+    charge(0x897E, 32);
+    set_state(14, 16);
+    do {
+        charge(0x898A, 20);
+        MinionThink();
+        charge(0x898E, 20);
+        expired = ObjectStep();
+        charge(0x8992, 12);
+    } while (!expired);
+    charge(0x8994, -4 + 28);
+    wr16(BossMinions, (uint16_t)(rd16(BossMinions) - 1));
     ObjectExit();
 }

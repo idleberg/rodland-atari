@@ -143,6 +143,7 @@
 0000606A ObjectAnim code
 0000670A ObjectVanish code
 0000672A ObjectReappear code
+0000674C ObjectStepShown code
 00006758 BossRecordSet code
 00006772 LevelRecordSet code
 00006786 LevelLifts code
@@ -182,8 +183,17 @@
 00008508 Boss17Hit code
 00008572 BossPartCheck code
 0000859A TaskBoss16 code
+000085FE BossThink code
+00008796 BossMove code
+00008834 BossPlayerPast code
+00008856 BossSlot code
+00008870 BossLetOutCheck code
+000088A4 BossHit code
+00008912 BossTouch code
 00008926 TaskBossMinion code
+0000899C MinionThink code
 00008B18 MinionDrop code
+00008C9C MinionCaught code
 00008D2A TaskEnemy code
 00008E04 EnemyThink code
 00008E5A EnemyWalk code
@@ -230,6 +240,7 @@
 00009F74 EnemyTargetY code
 00009F9A EnemyClampX code
 00009FB4 TaskThrow code
+0000A154 TaskEnemyLetOut code
 0000A204 TaskReach7 code
 0000A27C TaskReachMiddle code
 0000A2B2 TaskFireworks code
@@ -490,6 +501,7 @@
 000124F2 CopperListA data
 0001275C CopperListB data
 000129C6 Screen data
+00012C30 BossScreen data
 00012E9A CopperListOther data
 00012E9E CopperList data
 00012EA2 BlitSource data
@@ -527,6 +539,7 @@
 000133BE FlowerCount data
 000133C0 EnemiesLeft data
 000133C2 BonusesOut data
+000133C4 BossMinions data
 000133C6 LevelMap data
 000133CA Trails data
 0001358C Player1 data
@@ -542,6 +555,8 @@
 00013675 CheatHelps data
 00013676 ObjectsFrozen data
 00013677 Paused data
+00013678 BossBusy data
+0001367C BossSlots data
 0001368A Shot data
 00013690 PrintCol data
 00013692 PrintRow data

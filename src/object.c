@@ -384,6 +384,64 @@ void ObjectStepUntil(void)
     charge(0x5F08, -4 + 16);
 }
 
+/* $674C and $6750: frames until one isn't a catch-up tick. With step there's one at least. */
+static void ObjectStepShown(bool step)
+{
+    for (;; step = true) {
+        if (step) {
+            charge(0x674C, 20);
+            ObjectStep();
+        }
+        charge(0x6750, 24);
+        if (!rd8(FrameSkip))
+            break;
+    }
+    charge(0x6756, -4 + 16);
+}
+
+/* $670A: it's drawn into the background, and not any more after that. */
+void ObjectVanish(void)
+{
+    if (ORIGINAL(0x670A))
+        return;
+    charge(0x670A, 32);
+    bool was = rd8(CurrentTask + OBJ_FLAGS) & 0x10;
+    set_flags(0x10);
+    if (!was) {
+        charge(0x6712, -4 + 20);
+        ObjectStepShown(false);
+        charge(0x6714, 40);
+        set_flags(0x20);
+        ObjectStepShown(true);
+        charge(0x671C, 40);
+        clear_flags(0x20);
+        set_flags(4);
+    }
+    charge(0x6728, 16);
+}
+
+/* $672A: and it's out of there again. */
+void ObjectReappear(void)
+{
+    if (ORIGINAL(0x672A))
+        return;
+    charge(0x672A, 32);
+    bool was = rd8(CurrentTask + OBJ_FLAGS) & 0x10;
+    clear_flags(0x10);
+    if (was) {
+        charge(0x6732, -4 + 20);
+        ObjectStepShown(false);
+        charge(0x6734, 60);
+        clear_flags(4);
+        set_flags(0x40);
+        ObjectStepShown(true);
+        charge(0x6742, 40);
+        clear_flags(0x40);
+        ObjectStepShown(true);
+    }
+    charge(0x674A, 16);
+}
+
 /* bsr WaitFrame, bsr ObjectExpired and bne TaskExit, from at. */
 static void WaitFrameOrExit(uint32_t at)
 {

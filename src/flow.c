@@ -1284,6 +1284,142 @@ void LevelPictures(void)
     charge(0x5164, 16);
 }
 
+/* $A310: it flies up and to a side, and falls */
+void TaskSpark(void)
+{
+    uint32_t object = CurrentTask, anim = 0xA382;
+    charge(0xA310, 52);
+    wr8(object + OBJ_FRAME, 0x1A);
+    if (rd8(FrameCount + 3) & 0x10) {
+        charge(0xA322, -4 + 8);
+        anim = 0xA39D;
+    }
+    charge(0xA326, 20);
+    uint32_t random = RandomNext();
+    charge(0xA32A, 40);
+    ObjectAnim(anim + (random & 7), 2);
+    charge(0xA336, 20);
+    random = RandomNext();
+    charge(0xA33A, 116);
+    wr32(object + OBJ_DY, ((0xFFFF0000 | (random & 0xFFFF)) << 3) + 0x10000);
+    wr32(object + OBJ_DX, (uint32_t)(int32_t)(int16_t)(random >> 16) << 3);
+    random = RandomNext();
+    charge(0xA356, 24);
+    for (uint32_t left = (random & 15) + 0x28; left; left--) {
+        charge(0xA360, 132);
+        wr32(object + OBJ_DY, rd32(object + OBJ_DY) + 0x2000);
+        wr32(object + OBJ_X, rd32(object + OBJ_X) + rd32(object + OBJ_DX));
+        wr32(object + OBJ_Y, rd32(object + OBJ_Y) + rd32(object + OBJ_DY));
+        ObjectStep(); /* also once it has expired */
+        charge(0xA37A, 24);
+    }
+    charge(0xA37E, -4 + 12);
+    ObjectExit();
+}
+
+/* $A2F8: eight sparks */
+static void burst(void)
+{
+    charge(0xA2F8, 8);
+    for (int i = 0; i < 8; i++) {
+        charge(0xA2FA, 28);
+        ObjectSpawnChild(0xA310); /* TaskSpark */
+        charge(0xA302, 24);
+    }
+    charge(0xA306, -4 + 32);
+    WaitTicks(10);
+    charge(0xA30E, 16);
+}
+
+/* $A2EC */
+void TaskBurst(void)
+{
+    charge(0xA2EC, 24);
+    burst();
+    charge(0xA2F0, 24);
+    burst();
+    charge(0xA2F4, 12);
+    ObjectExit();
+}
+
+/* $A2B2: six of them, somewhere on the screen */
+void TaskFireworks(void)
+{
+    charge(0xA2B2, 12);
+    for (int i = 0; i < 6; i++) {
+        charge(0xA2B6, 28);
+        uint32_t object = ObjectSpawn(0xA2EC); /* TaskBurst */
+        charge(0xA2BE, 20);
+        uint32_t random = RandomNext();
+        charge(0xA2C2, 84);
+        wr16(object + OBJ_X, (uint16_t)((random & 0x7F) + 0x40));
+        wr16(object + OBJ_Y, (uint16_t)((random >> 16 & 0x7F) + 0x20));
+        WaitTicks(0x28);
+        charge(0xA2E2, 24);
+    }
+    charge(0xA2E6, -4 + 20);
+    TaskExit();
+}
+
+/* $5688 */
+static void boss_points(uint32_t player)
+{
+    cpu_set_a4(player);
+    charge(0x5688, 20);
+    if (rd8(player)) {
+        charge(0x568C, -4 + 32);
+        wr32(player + P_SCORE, rd32(player + P_SCORE) + 10000);
+    }
+    charge(0x5694, 16);
+}
+
+#define CLEAR_COLOURS 0x5696u /* two times $20 bytes */
+#define CLEAR_TEXT 0x56F6u    /* and its second line: */
+#define CLEAR_TEXT_POINTS 0x5703u
+
+/* $55EE: the boss is beaten. The text's second line comes in slowly. Then both are on Screen, too,
+   or the fireworks would take them away. */
+void BossClear(void)
+{
+    if (ORIGINAL(0x55EE))
+        return;
+    charge(0x55EE, 36);
+    wr16(SongRequest, 0);
+    TextToLists();
+    charge(0x55F8, 28);
+    PaletteSet(0x56D6);
+    charge(0x5600, 20);
+    ScreenClear();
+    charge(0x5604, 68);
+    wr16(PrintDelay, 0);
+    wr32(PrintColours, CLEAR_COLOURS);
+    PrintString(CLEAR_TEXT);
+    charge(0x561A, 20);
+    FadeIn();
+    charge(0x561E, 68);
+    wr16(PrintDelay, 3);
+    wr32(PrintColours, CLEAR_COLOURS + 0x20);
+    PrintString(CLEAR_TEXT_POINTS);
+    charge(0x5636, 20);
+    TextToScreen();
+    charge(0x563C, 68);
+    wr16(PrintDelay, 0);
+    wr32(PrintColours, CLEAR_COLOURS);
+    PrintString(CLEAR_TEXT);
+    charge(0x5652, 52);
+    wr32(PrintColours, CLEAR_COLOURS + 0x20);
+    PrintString(CLEAR_TEXT_POINTS);
+    charge(0x5664, 40);
+    SpawnTaskMain(0, 0x116, 0xA2B2); /* TaskFireworks */
+    charge(0x5672, 28);
+    boss_points(Player1);
+    charge(0x5678, 28);
+    boss_points(Player2);
+    charge(0x567E, 28);
+    WaitTicks(290);
+    charge(0x5686, 16);
+}
+
 /* $51AC: much like LevelPlay, with a map pack of its own, and without flowers */
 static void BossStage(void)
 {
@@ -1324,7 +1460,7 @@ static void BossStage(void)
     charge(0x522C, 16);
     wr8(RenderInGame, 0);
     charge(0x5230, 56);
-    wr8(0x13678, 0);                /* meaning unknown */
+    wr8(BossBusy, 0);
     SpawnTaskVbl(0, 0x116, 0xA552); /* TaskLevelEnd */
     charge(0x5242, 36);
     PaletteSet(rd32(MapPalette));
@@ -1335,8 +1471,8 @@ static void BossStage(void)
     charge(0x5254, 20);
     FadeIn();
     charge(0x5258, 32);
-    wr8(0x1367C, 0x77); /* bits that TaskBoss16 takes, and gives back */
-    wr16(0x133C4, 0);   /* how many TaskBossMinions there are */
+    wr8(BossSlots, 0x77);
+    wr16(BossMinions, 0);
     charge(0x5262, 16);
     wr8(InGame, 0xFF);
     charge(0x5266, 16);
