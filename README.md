@@ -34,17 +34,24 @@ mise run extract  # writes the entry image and every pack to out/, for the rever
 
 ## Launch screen
 
-The port opens on a launch screen. PLAY starts the game, and QUIT ends the port. The cursor keys, a gamepad's D-pad or the mouse move between the two. Return, Space, the gamepad's bottom face button or Start, or a click picks one. Escape or the gamepad's right face button quits, and F11, Alt+Enter and Ctrl+Q do the same as in the game.
+The port opens on a launch screen. PLAY starts the game, OPTIONS opens [the options](#options), and QUIT ends the port. The cursor keys, a gamepad's D-pad or the mouse move between them. Return, Space, the gamepad's bottom face button or Start, or a click picks one. Escape or the gamepad's right face button goes back, and on the first screen it quits. F11, Alt+Enter and Ctrl+Q do the same as in the game.
 
 With `--log`, the port goes straight to [the replay](#replaying-a-game).
 
+### Options
+
+- **PLAYER 1** and **PLAYER 2** show who has the gamepad and who has the keyboard. Changing either line swaps the two, so without a gamepad you can play player 1.
+- **FULLSCREEN** is the same as F11.
+
+Left, right or picking a line changes it. The port remembers both for the next start, and its window opens as you left it. They're in `config.txt`, next to the high scores, as `player1 = gamepad` or `player1 = keyboard`, and `fullscreen = on` or `fullscreen = off`.
+
 ## Controls
 
-The first gamepad is player 1's joystick and the second is player 2's, with the bottom face button as fire. The keyboard has the original's own keys:
+The first gamepad is player 1's joystick and the second is player 2's, with the bottom face button as fire. If you swap the players in [the options](#options), the keyboard and the second gamepad play player 1, and the first gamepad plays player 2. The keyboard has the original's own keys:
 
 | Key | |
 | --- | --- |
-| Cursor keys, and either Shift for fire | player 2 |
+| Cursor keys, and either Shift for fire | player 2, or player 1 if swapped |
 | P | pause |
 | M | music on or off |
 | Escape | give up the game |

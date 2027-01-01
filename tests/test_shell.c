@@ -351,23 +351,51 @@ static void test_a_frame_takes_its_time(void)
     assert(ms > 48 * 19.979 && ms < 100 * 19.979);
 }
 
-static void test_the_config_keeps_the_disk_images_path(void)
+/* Whether the config at file has just this, with disk NULL for no path. */
+static bool config_is(const char *file, const char *disk, bool swap, bool full)
+{
+    ShellConfig c = config_load(file);
+    bool same = disk ? c.disk && !strcmp(c.disk, disk) : !c.disk;
+    SDL_Log("%s: %s, swap %d, fullscreen %d", file, c.disk ? c.disk : "no path", c.swap,
+            c.fullscreen);
+    SDL_free(c.disk);
+    return same && c.swap == swap && c.fullscreen == full;
+}
+
+static void test_the_config_keeps_the_path_and_the_options(void)
 {
     static const char File[] = "test_config.txt";
-    static const char *const Paths[] = {"/disks/Rod-Land #1 = a.stx", "C:\\Spiele\\Rod-Länd.stx"};
+    static const ShellConfig Saved[] = {
+        {"/disks/Rod-Land #1 = a.stx", false, false},
+        {"C:\\Spiele\\Rod-Länd.stx", true, false},
+        {"/a", false, true},
+        {NULL, true, true}, /* with the disk image next to the program */
+    };
+    static const struct {
+        const char *text, *disk;
+        bool swap, full;
+    } Edited[] = {
+        {"disk = /only/the/path.stx\n", "/only/the/path.stx", false, false}, /* from before */
+        {"# disk = /not/this\r\ndisks = no\r\n  disk=/this one \r\nx = y", "/this one", false,
+         false},
+        {"# mine\r\n\r\nfullscreen=on\r\n  player1 =keyboard\r\nmusic = off", NULL, true, true},
+        {"player1 = Keyboard\nfullscreen = ON\n", NULL, true, true}, /* as OPTIONS shows them */
+        {"player1 = gamepad\nfullscreen = off\n", NULL, false, false},
+        {"player1 = keyboards\nfullscreen = 2\ndisk = /a\n", "/a", false, false},
+        {"player1 =\nfullscreen\ndisk =\n", NULL, false, false},
+        {"player2 = keyboard\nnot fullscreen = on\n", NULL, false, false},
+        {"", NULL, false, false},
+    };
     SDL_RemovePath(File);
-    assert(!config_disk(File));
-    for (int i = 0; i < 2; i++) {
-        assert(config_save_disk(File, Paths[i]));
-        char *path = config_disk(File);
-        assert(path && strcmp(path, Paths[i]) == 0);
-        SDL_free(path);
+    assert(config_is(File, NULL, false, false));
+    for (int i = 0; i < (int)SDL_arraysize(Saved); i++) {
+        assert(config_save(File, &Saved[i]));
+        assert(config_is(File, Saved[i].disk, Saved[i].swap, Saved[i].fullscreen));
     }
-    static const char Edited[] = "# disk = /not/this\r\ndisks = no\r\n  disk=/this one \r\nx = y";
-    assert(SDL_SaveFile(File, Edited, sizeof Edited - 1));
-    char *path = config_disk(File);
-    assert(path && strcmp(path, "/this one") == 0);
-    SDL_free(path);
+    for (int i = 0; i < (int)SDL_arraysize(Edited); i++) {
+        assert(SDL_SaveFile(File, Edited[i].text, strlen(Edited[i].text)));
+        assert(config_is(File, Edited[i].disk, Edited[i].swap, Edited[i].full));
+    }
     SDL_RemovePath(File);
 }
 
@@ -416,12 +444,11 @@ static bool find(const char *path)
     return ok;
 }
 
-static bool remembered(const char *path)
+static bool remembered(const char *path) { return config_is(CONFIG, path, false, false); }
+
+static bool remember(const char *path)
 {
-    char *was = config_disk(CONFIG);
-    bool same = path ? was && !strcmp(was, path) : !was;
-    SDL_free(was);
-    return same;
+    return config_save(CONFIG, &(ShellConfig){.disk = (char *)path});
 }
 
 /* path from the root on, for SDL_free. */
@@ -443,7 +470,7 @@ static void test_a_bad_file_on_the_command_line_is_an_error(void)
 {
     char *bad = whole(BAD);
     nowhere();
-    assert(config_save_disk(CONFIG, "/remembered.stx"));
+    assert(remember("/remembered.stx"));
     assert(!find(BAD) && !Asked);
     assert(strstr(Said, bad) && strstr(Said, "not a .stx disk image"));
     SDL_free(bad);
@@ -463,7 +490,7 @@ static void test_a_file_that_cant_be_used_leads_to_the_next_place(void)
 {
     nowhere();
     assert(SDL_SaveFile(BESIDE, "no disk", 7));
-    assert(config_save_disk(CONFIG, "/remembered.stx"));
+    assert(remember("/remembered.stx"));
     Pick = BAD;
     assert(!find(NULL) && Asked == 2); /* again after the bad one, and then they cancel */
     const char *beside = strstr(Said, BESIDE), *config = strstr(Said, "/remembered.stx");
@@ -482,13 +509,26 @@ static void test_the_first_place_with_the_disk_image_wins(void)
     assert(SDL_SaveFile(BESIDE, "no disk", 7));
     assert(find(NULL) && !Asked && strstr(Said, BESIDE)); /* passed over */
 
-    assert(config_save_disk(CONFIG, "/remembered.stx"));
+    assert(remember("/remembered.stx"));
     assert(SDL_CopyFile(Image, BESIDE));
     assert(find(NULL) && !Asked && !*Said);
     assert(remembered("/remembered.stx")); /* and not the copy */
 
     assert(SDL_SaveFile(BESIDE, "no disk", 7));
     assert(find(Image) && !Asked && !*Said && remembered(Image));
+    nowhere();
+}
+
+/* From the dialog and from the command line */
+static void test_another_disk_image_keeps_the_options(void)
+{
+    for (int asked = 0; asked < 2; asked++) {
+        nowhere();
+        assert(config_save(CONFIG, &(ShellConfig){"/remembered.stx", true, !asked}));
+        Pick = Image;
+        assert(find(asked ? NULL : Image) && Asked == asked);
+        assert(config_is(CONFIG, Image, true, !asked));
+    }
     nowhere();
 }
 
@@ -502,6 +542,85 @@ static void test_a_relative_path_is_remembered_as_an_absolute_one(void)
     SDL_free(copy);
     SDL_RemovePath(FOLDER "copy.stx");
     nowhere();
+}
+
+/* Has the next shell_open start with what the config has now, and no frame wait. It needs no disk
+   image: the player cancels. */
+static void start_again(void)
+{
+    headless("dummy");
+    SDL_SetHint(SDL_HINT_AUDIO_DUMMY_TIMESCALE, "0");
+    SDL_RemovePath(BESIDE);
+    assert(!find(NULL));
+}
+
+/* ...and with these options in it */
+static void start_with(bool swap, bool full)
+{
+    assert(config_save(CONFIG, &(ShellConfig){NULL, swap, full}));
+    start_again();
+}
+
+static void test_swapped_the_first_pad_plays_player_2_and_the_rest_player_1(void)
+{
+    start_with(true, false);
+    open_shell();
+    press(SDL_SCANCODE_RSHIFT, 0, false); /* without a pad, too */
+    expect(FIRE, 0);
+    release(SDL_SCANCODE_RSHIFT);
+    SDL_Joystick *a = plug_in(), *b = plug_in();
+    button(a, SDL_GAMEPAD_BUTTON_DPAD_DOWN, true);
+    expect(0, DOWN);
+    button(b, SDL_GAMEPAD_BUTTON_DPAD_LEFT, true);
+    press(SDL_SCANCODE_UP, 0, false);
+    press(SDL_SCANCODE_LSHIFT, 0, false);
+    expect(UP | LEFT | FIRE, DOWN);
+    release(SDL_SCANCODE_UP);
+    release(SDL_SCANCODE_LSHIFT);
+    expect(LEFT, DOWN);
+    unplug(a);
+    unplug(b);
+    expect(0, 0);
+    shell_close();
+    start_with(false, false);
+    SDL_Quit();
+}
+
+/* Whether the window is as large as it opens: 3 times the Atari's picture */
+static bool normal_size(void)
+{
+    int w, h;
+    SDL_Window **windows = SDL_GetWindows(NULL);
+    assert(SDL_GetWindowSize(windows[0], &w, &h));
+    SDL_free(windows);
+    return w == 3 * SCREEN_W && h == 3 * SCREEN_H;
+}
+
+/* In the game, with F11, by the config before and after it. */
+static void test_the_window_opens_as_it_was_left(void)
+{
+    start_with(true, true);
+    open_shell();
+    assert(fullscreen() && !normal_size());
+    press(SDL_SCANCODE_F11, 0, false);
+    assert(shell_frame() && !fullscreen() && normal_size());
+    shell_close();
+    assert(config_is(CONFIG, NULL, true, false)); /* and the swap is as it was */
+
+    assert(config_save(CONFIG, &(ShellConfig){"/remembered.stx", false, false}));
+    start_again();
+    open_shell();
+    assert(!fullscreen() && normal_size());
+    press(SDL_SCANCODE_F11, 0, false);
+    assert(shell_frame() && fullscreen());
+    shell_close();
+    assert(config_is(CONFIG, "/remembered.stx", false, true)); /* and the path */
+
+    start_with(true, true);
+    shell_close(); /* without a window, there's nothing to save */
+    assert(config_is(CONFIG, NULL, true, true));
+    start_with(false, false);
+    SDL_Quit();
 }
 
 /* --- Whole games in an empty memory, which needs no disk image: it goes on loading. --- */
@@ -796,12 +915,13 @@ static void test_keys_pick_play_or_quit(void)
     } Picks[] = {
         {{SDL_SCANCODE_RETURN}, true},
         {{SDL_SCANCODE_SPACE}, true},
-        {{SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN}, false},
-        {{SDL_SCANCODE_RIGHT, SDL_SCANCODE_SPACE}, false},
+        {{SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN}, false},
+        {{SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_SPACE}, false},
         {{SDL_SCANCODE_DOWN, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN}, true},
         {{SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN}, true},
-        {{SDL_SCANCODE_UP, SDL_SCANCODE_RETURN}, false},                     /* round the top, */
-        {{SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN}, true}, /* and the bottom */
+        {{SDL_SCANCODE_UP, SDL_SCANCODE_RETURN}, false}, /* round the top, */
+        {{SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN},
+         true}, /* and the bottom */
         {{SDL_SCANCODE_P, SDL_SCANCODE_ESCAPE}, false},
     };
     open_launch_screen();
@@ -840,7 +960,7 @@ static void test_a_held_key_doesnt_pick(void)
     open_launch_screen();
     press(SDL_SCANCODE_RETURN, 0, true);
     press(SDL_SCANCODE_SPACE, 0, true);
-    press(SDL_SCANCODE_DOWN, 0, false);
+    press(SDL_SCANCODE_UP, 0, false);
     press(SDL_SCANCODE_RETURN, 0, false);
     assert(!shell_launch());
     shell_close();
@@ -849,27 +969,28 @@ static void test_a_held_key_doesnt_pick(void)
 /* A letter's 8 by 8 pixels, 3 times as large */
 #define LETTER (3 * 8 * 3 * 8)
 
-/* Whether the window has PLAY above QUIT in the middle of it, in these two colours, on black. */
-static bool shows_play_and_quit(const char *play, const char *quit)
+/* Whether the window has PLAY, OPTIONS and QUIT in the middle of it, in these colours, on black. */
+static bool shows_the_first_step(const char *play, const char *options, const char *quit)
 {
-    const Uint8 *p = (const Uint8 *)play, *q = (const Uint8 *)quit;
-    return count_pixels(88, 96, p[0], p[1], p[2]) == 4 * LETTER &&
-           count_pixels(104, 112, q[0], q[1], q[2]) == 4 * LETTER &&
-           count_pixels(0, SCREEN_H, 0, 0, 0) == 3 * SCREEN_W * 3 * SCREEN_H - 8 * LETTER;
+    const Uint8 *p = (const Uint8 *)play, *o = (const Uint8 *)options, *q = (const Uint8 *)quit;
+    return count_pixels(80, 88, p[0], p[1], p[2]) == 4 * LETTER &&
+           count_pixels(96, 104, o[0], o[1], o[2]) == 7 * LETTER &&
+           count_pixels(112, 120, q[0], q[1], q[2]) == 4 * LETTER &&
+           count_pixels(0, SCREEN_H, 0, 0, 0) == 3 * SCREEN_W * 3 * SCREEN_H - 15 * LETTER;
 }
 
 static void test_the_picked_line_stands_out(void)
 {
     open_launch_screen();
     press(SDL_SCANCODE_RETURN, 0, false);
-    assert(shell_launch() && shows_play_and_quit(PICKED, OTHER));
-    press(SDL_SCANCODE_DOWN, 0, false);
+    assert(shell_launch() && shows_the_first_step(PICKED, OTHER, OTHER));
+    press(SDL_SCANCODE_UP, 0, false);
     press(SDL_SCANCODE_RETURN, 0, false);
-    assert(!shell_launch() && shows_play_and_quit(OTHER, PICKED));
+    assert(!shell_launch() && shows_the_first_step(OTHER, OTHER, PICKED));
 
     memset(ram + 0x2804 + 0x3E0 + 16 * 'P', 0xF0, 16); /* half of it isn't the letter's */
     press(SDL_SCANCODE_RETURN, 0, false);
-    assert(shell_launch() && count_pixels(88, 96, 0xAA, 0xBB, 0xDD) == 4 * LETTER - LETTER / 2);
+    assert(shell_launch() && count_pixels(80, 88, 0xAA, 0xBB, 0xDD) == 4 * LETTER - LETTER / 2);
     shell_close();
 }
 
@@ -895,9 +1016,9 @@ static void test_the_mouse_points_and_clicks(void)
         float x, y;
         bool on_quit;
     } Places[] = {
-        {144, 104, true},  {175, 111, true},  {160, 108, true}, /* in QUIT's letters */
-        {143, 108, false}, {177, 108, false}, {-60, 108, false},
-        {160, 121, false}, {160, 180, false},
+        {144, 112, true},  {175, 119, true},  {160, 116, true}, /* in QUIT's letters */
+        {143, 116, false}, {177, 116, false}, {-60, 116, false},
+        {160, 129, false}, {160, 180, false},
     };
     open_launch_screen();
     for (int full = 0; full < 2; full++) {
@@ -909,11 +1030,11 @@ static void test_the_mouse_points_and_clicks(void)
             press(SDL_SCANCODE_RETURN, 0, false);
             assert(shell_launch() == !Places[i].on_quit);
         }
-        mouse(160, 108, SDL_BUTTON_RIGHT); /* which does nothing */
+        mouse(160, 116, SDL_BUTTON_RIGHT); /* which does nothing */
         press(SDL_SCANCODE_RETURN, 0, false);
         assert(shell_launch());
-        mouse(160, 108, 0);
-        mouse(150, 90, SDL_BUTTON_LEFT); /* and this picks PLAY by itself */
+        mouse(160, 116, 0);
+        mouse(150, 82, SDL_BUTTON_LEFT); /* and this picks PLAY by itself */
         assert(shell_launch());
         press(SDL_SCANCODE_F11, 0, false);
         press(SDL_SCANCODE_ESCAPE, 0, false);
@@ -961,12 +1082,12 @@ static void test_a_gamepad_works_on_the_launch_screen(void)
     } Picks[] = {
         {{SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_INVALID}, true},
         {{SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_INVALID}, false},
-        {{SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_INVALID},
-         false},
+        {{SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_INVALID}, false},
         {{SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_START,
           SDL_GAMEPAD_BUTTON_INVALID},
          true},
-        {{SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_INVALID},
+        {{SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_START,
+          SDL_GAMEPAD_BUTTON_INVALID},
          false},
         {{SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_INVALID},
          false},
@@ -979,6 +1100,228 @@ static void test_a_gamepad_works_on_the_launch_screen(void)
         unplug(Pad);
     }
     shell_close();
+}
+
+/* The text in the line of letters from this one of the picture's on, in this colour. For a font
+   whose letters have their own code as their first row (open_options). */
+static const char *shown(int top, const char *colour)
+{
+    static char text[SCREEN_W / 8 + 1];
+    SDL_Surface *s = SDL_RenderReadPixels(renderer(), NULL);
+    int length = 0;
+    assert(s && s->w == 3 * SCREEN_W);
+    for (int column = 0; column < SCREEN_W / 8; column++) {
+        text[column] = 0;
+        for (int i = 0; i < 8; i++) {
+            Uint8 is[4];
+            int x = 3 * (8 * column + i);
+            assert(SDL_ReadSurfacePixel(s, x, 3 * top, &is[0], &is[1], &is[2], &is[3]));
+            if (!memcmp(is, colour, 3))
+                text[column] |= (char)(0x80 >> i);
+        }
+        if (text[column])
+            length = column + 1;
+        else
+            text[column] = ' ';
+    }
+    text[length] = 0;
+    SDL_DestroySurface(s);
+    SDL_Log("%3d: \"%s\"", top, text);
+    return text;
+}
+
+/* Opens a launch screen that can be read, with these options. */
+static void open_options(bool swap, bool full)
+{
+    start_with(swap, full);
+    open_launch_screen();
+    for (int c = ' '; c < 0x60; c++)
+        ram[0x2804 + 0x3E0 + 16 * c] = (uint8_t)~c;
+}
+
+/* Goes to OPTIONS, presses these keys, up to a 0, and closes the window there. */
+static void in_options(const SDL_Scancode *keys)
+{
+    press(SDL_SCANCODE_DOWN, 0, false);
+    press(SDL_SCANCODE_RETURN, 0, false);
+    while (*keys)
+        press(*keys++, 0, false);
+    quit();
+    assert(!shell_launch());
+}
+
+/* Whether OPTIONS has these values, and the line from 0 to 2 that's picked. Each is where it always
+   is. */
+static bool options_are(bool swap, bool full, int picked)
+{
+    const char *const lines[] = {
+        swap ? "         PLAYER 1   <KEYBOARD>" : "         PLAYER 1   <GAMEPAD >",
+        swap ? "         PLAYER 2   <GAMEPAD >" : "         PLAYER 2   <KEYBOARD>",
+        full ? "         FULLSCREEN <ON      >" : "         FULLSCREEN <OFF     >",
+    };
+    for (int i = 0; i < 3; i++)
+        if (strcmp(shown(80 + 16 * i, i == picked ? PICKED : OTHER), lines[i]))
+            return false;
+    return fullscreen() == full;
+}
+
+static void test_options_has_the_players_and_the_window(void)
+{
+    static const struct {
+        SDL_Scancode keys[5];
+        bool swap, full;
+        int picked;
+    } After[] = {
+        {{0}, false, false, 0},
+        {{SDL_SCANCODE_LEFT}, true, false, 0},
+        {{SDL_SCANCODE_RIGHT}, true, false, 0},
+        {{SDL_SCANCODE_RETURN}, true, false, 0},
+        {{SDL_SCANCODE_SPACE}, true, false, 0},
+        {{SDL_SCANCODE_LEFT, SDL_SCANCODE_LEFT}, false, false, 0},
+        {{SDL_SCANCODE_DOWN, SDL_SCANCODE_RIGHT}, true, false, 1}, /* either line swaps both */
+        {{SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN}, true, false, 1},
+        {{SDL_SCANCODE_UP, SDL_SCANCODE_LEFT}, false, true, 2},
+        {{SDL_SCANCODE_UP, SDL_SCANCODE_RIGHT}, false, true, 2},
+        {{SDL_SCANCODE_UP, SDL_SCANCODE_RETURN}, false, true, 2},
+        {{SDL_SCANCODE_UP, SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE}, false, false, 2},
+        {{SDL_SCANCODE_F11}, false, true, 0}, /* the line follows */
+        {{SDL_SCANCODE_F11, SDL_SCANCODE_UP, SDL_SCANCODE_LEFT}, false, false, 2},
+        /* back, where OPTIONS is still picked, and in again */
+        {{SDL_SCANCODE_LEFT, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_RETURN}, true, false, 0},
+    };
+    static const SDL_Scancode back[] = {SDL_SCANCODE_ESCAPE, 0};
+    for (int i = 0; i < (int)SDL_arraysize(After); i++) {
+        open_options(false, false);
+        in_options(After[i].keys);
+        assert(options_are(After[i].swap, After[i].full, After[i].picked));
+        shell_close();
+    }
+    open_options(true, true); /* as the config has them */
+    in_options(After[0].keys);
+    assert(options_are(true, true, 0));
+    in_options(back);
+    assert(!strcmp(shown(80, OTHER), "                  PLAY"));
+    assert(!strcmp(shown(96, PICKED), "                OPTIONS"));
+    assert(!strcmp(shown(112, OTHER), "                  QUIT"));
+    shell_close();
+}
+
+static void test_the_mouse_changes_the_options(void)
+{
+    open_options(false, false);
+    mouse(160, 100, SDL_BUTTON_LEFT); /* OPTIONS */
+    mouse(170, 84, SDL_BUTTON_LEFT);  /* player 1's value */
+    mouse(80, 116, 0);
+    quit();
+    assert(!shell_launch() && options_are(true, false, 2));
+    mouse(160, 100, SDL_BUTTON_LEFT);
+    mouse(239, 100, SDL_BUTTON_LEFT); /* the end of player 2's line */
+    mouse(240, 84, SDL_BUTTON_LEFT);  /* next to player 1's */
+    mouse(170, 84, SDL_BUTTON_RIGHT);
+    quit();
+    assert(!shell_launch() && options_are(false, false, 1));
+    mouse(160, 100, SDL_BUTTON_LEFT);
+    mouse(75, 116, SDL_BUTTON_LEFT); /* FULLSCREEN */
+    quit();
+    assert(!shell_launch() && options_are(false, true, 2));
+    shell_close();
+}
+
+static void test_a_gamepad_changes_the_options(void)
+{
+    static const struct {
+        SDL_GamepadButton buttons[8];
+        bool swap, full;
+    } After[] = {
+        {{SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_DPAD_LEFT,
+          SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_INVALID},
+         true,
+         false},
+        {{SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_DPAD_UP,
+          SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_EAST,
+          SDL_GAMEPAD_BUTTON_INVALID},
+         false,
+         true},
+        {{SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+          SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_EAST,
+          SDL_GAMEPAD_BUTTON_INVALID},
+         true,
+         false},
+    };
+    for (int i = 0; i < (int)SDL_arraysize(After); i++) {
+        open_options(false, false);
+        assert(!launch_with_pad(After[i].buttons)); /* back, and from there it quits */
+        assert(fullscreen() == After[i].full);
+        unplug(Pad);
+        shell_close();
+        assert(config_is(CONFIG, NULL, After[i].swap, After[i].full));
+    }
+}
+
+/* Before the game, so they're there though that's killed. */
+static void test_the_options_are_saved_when_the_launch_screen_ends(void)
+{
+    static const SDL_Scancode Change[] = {SDL_SCANCODE_DOWN,   SDL_SCANCODE_RETURN,
+                                          SDL_SCANCODE_LEFT,   SDL_SCANCODE_UP,
+                                          SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE};
+    for (int play = 0; play < 2; play++) {
+        assert(config_save(CONFIG, &(ShellConfig){"/remembered.stx", false, false}));
+        start_again();
+        open_launch_screen();
+        for (int i = 0; i < (int)SDL_arraysize(Change); i++)
+            press(Change[i], 0, false);
+        press(play ? SDL_SCANCODE_UP : SDL_SCANCODE_DOWN, 0, false); /* from OPTIONS */
+        press(SDL_SCANCODE_RETURN, 0, false);
+        assert(shell_launch() == play);
+        assert(config_is(CONFIG, "/remembered.stx", true, true));
+        shell_close();
+    }
+    start_with(false, false);
+    SDL_Quit();
+}
+
+/* With a folder in the config's place when the launch screen ends */
+static void test_options_that_couldnt_be_saved_are_saved_when_the_shell_closes(void)
+{
+    static const SDL_Scancode swap[] = {SDL_SCANCODE_LEFT, 0};
+    open_options(false, false);
+    assert(SDL_RemovePath(CONFIG) && SDL_CreateDirectory(CONFIG));
+    in_options(swap);
+    assert(SDL_RemovePath(CONFIG));
+    shell_close();
+    assert(config_is(CONFIG, NULL, true, false));
+    start_with(false, false);
+    SDL_Quit();
+}
+
+/* Fires once the log has run out. */
+static void a_late_player(void)
+{
+    if (Frame == 105)
+        press(SDL_SCANCODE_LSHIFT, 0, false);
+    if (Frame == 106)
+        assert(Joystick[1] == FIRE && !Joystick[0]), release(SDL_SCANCODE_LSHIFT);
+    nobody();
+}
+
+/* The log has the joysticks as the game got them. */
+static void test_a_replay_doesnt_depend_on_the_swap(void)
+{
+    uint8_t played[32];
+    start_with(true, false);
+    assert(play_empty(a_game, NULL));
+    sha256(ram, RAM_SIZE, played);
+    shell_close();
+    assert(file_is(SESSION,
+                   "# The input log of a game in the port, in the format of tools/capture.c\n"
+                   "KEY 20 19\nKEY 24 99\nJOY 30 00 80\nJOY 33 00 82\nJOY 40 00 00\nEND 100\n"));
+    assert(play_empty(a_late_player, SESSION)); /* who's player 1 then, by the swap */
+    shell_close();
+    assert(printed_hash(100, played));
+    start_with(false, false);
+    assert(play_empty(nobody, SESSION));
+    shell_close();
+    assert(printed_hash(100, played));
 }
 
 /* a_game, and player 1's fire on the pad */
@@ -1279,6 +1622,7 @@ int main(int argc, char **argv)
         Image = SDL_strdup(Image); /* SDL_Quit frees the other one */
         headless("none");
         test_the_first_place_with_the_disk_image_wins();
+        test_another_disk_image_keeps_the_options();
         test_a_relative_path_is_remembered_as_an_absolute_one();
         SDL_Quit();
         headless("none");
@@ -1315,12 +1659,14 @@ int main(int argc, char **argv)
     test_the_window_shows_the_picture();
     test_closing_the_window_and_ctrl_q_quit();
     shell_close();
-    test_the_config_keeps_the_disk_images_path();
+    test_the_config_keeps_the_path_and_the_options();
     headless("none");
     test_a_bad_file_on_the_command_line_is_an_error();
     test_with_no_file_anywhere_the_player_is_asked();
     test_a_file_that_cant_be_used_leads_to_the_next_place();
     SDL_Quit();
+    test_swapped_the_first_pad_plays_player_2_and_the_rest_player_1();
+    test_the_window_opens_as_it_was_left();
     test_a_game_is_written_down();
     test_a_replay_has_the_games_memory();
     test_the_player_takes_over_when_the_log_runs_out();
@@ -1333,6 +1679,12 @@ int main(int argc, char **argv)
     test_the_picked_line_stands_out();
     test_the_mouse_points_and_clicks();
     test_a_gamepad_works_on_the_launch_screen();
+    test_options_has_the_players_and_the_window();
+    test_the_mouse_changes_the_options();
+    test_a_gamepad_changes_the_options();
+    test_the_options_are_saved_when_the_launch_screen_ends();
+    test_options_that_couldnt_be_saved_are_saved_when_the_shell_closes();
+    test_a_replay_doesnt_depend_on_the_swap();
     test_the_launch_screen_makes_no_difference_to_the_game();
     test_wrong_flags_print_the_usage();
     return 0;

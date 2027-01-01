@@ -33,7 +33,8 @@ int shell_main(int argc, char **argv, const ShellPlaces *places);
 
    A path from 1 or 4 is saved in the config, and from 1 it's made absolute first. The copy next to
    the program never is, because the program may move. False if path can't be used, with the reason
-   shown, or if the player cancels. Comes before shell_open.
+   shown, or if the player cancels. Comes before shell_open, which goes by the options in the same
+   config.
 
    Both folders end with a separator. The disk image is never written to. With hiscores, saved high
    scores replace those on it here, and shell_frame saves the ones that the game writes. If it
@@ -41,13 +42,14 @@ int shell_main(int argc, char **argv, const ShellPlaces *places);
    what it writes is gone afterwards. */
 bool shell_disk(const char *path, const ShellPlaces *places, bool hiscores);
 
-/* Opens the window. False, with the reason logged, if there can't be one. */
+/* Opens the window, in fullscreen if the config says so. False, with the reason logged, if there
+   can't be one. Closing saves the options, if the player has changed them. */
 bool shell_open(void);
 void shell_close(void);
 
-/* Shows the launch screen until the player picks PLAY. False if they quit. Comes between shell_open
-   and shell_play, and needs the entry image in ram, which it only reads. What's still held
-   afterwards doesn't reach the game. */
+/* Shows the launch screen until the player picks PLAY, and saves the options. False if they quit.
+   Comes between shell_open and shell_play, and needs the entry image in ram, which it only reads.
+   What's still held afterwards doesn't reach the game. */
 bool shell_launch(void);
 
 /* Plays a game from the entry image in ram until the player quits, and opens the sound for it.
@@ -63,13 +65,21 @@ bool shell_launch(void);
 bool shell_play(const char *log, bool hash_at_end, const ShellPlaces *places);
 
 /* Comes at the start of each frame, right after host_run: shows and plays what the last frame did,
-   waits for the next one's time, and reads the inputs for it. False if the player has quit. Needs
-   audio_open, as shell_play has done. */
+   waits for the next one's time, and reads the inputs for it. The first gamepad plays player 1, and
+   the keyboard and the second gamepad play player 2, or with the swap, the other way round. False
+   if the player has quit. Needs audio_open, as shell_play has done. */
 bool shell_frame(void);
 
-/* The disk image's path in the config at file, for SDL_free, or NULL. Saving writes the whole file:
-   it's the only key until there are options. */
-char *config_disk(const char *file);
-bool config_save_disk(const char *file, const char *path);
+/* What the config has */
+typedef struct {
+    char *disk;      /* the disk image's path, for SDL_free, or NULL */
+    bool swap;       /* see shell_frame */
+    bool fullscreen; /* the window, as it was left */
+} ShellConfig;
+
+/* The config at file, with NULL or false for what's missing or makes no sense. Saving writes the
+   whole file. */
+ShellConfig config_load(const char *file);
+bool config_save(const char *file, const ShellConfig *config);
 
 #endif

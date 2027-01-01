@@ -133,5 +133,9 @@ The program around the game that the player sees: the window, input and audio.
 _Avoid_: frontend
 
 **Launch screen**:
-What the shell shows before the game starts, in the look of the game's high scores. It has PLAY and QUIT. It's the port's own, and the game's clock only starts with PLAY.
+What the shell shows before the game starts, in the look of the game's high scores. It has PLAY, OPTIONS and QUIT. It's the port's own, and the game's clock only starts with PLAY.
 _Avoid_: menu, title screen (the game has its own), launcher (except in names)
+
+**Swap**:
+The choice in OPTIONS that gives player 1 the keyboard and the second gamepad, and player 2 the first gamepad. Without it, it's the other way round. The game doesn't know of it: an input log has the joysticks as the game gets them.
+_Avoid_: controls, key bindings, mapping

@@ -14,20 +14,34 @@
 #define LETTER 8 /* its width and its height */
 #define PITCH 16 /* from line to line, as in HiScoreText */
 
+typedef enum { FIRST, OPTIONS, STEPS } step;
+#define LINES 3  /* in each step */
+#define VALUE 12 /* where the value is in a line of OPTIONS */
+
 static const struct {
     const char *text;
-    launch does;
-} Lines[] = {{"PLAY", LAUNCH_PLAY}, {"QUIT", LAUNCH_QUIT}};
-#define LINES ((int)SDL_arraysize(Lines))
+    launch does; /* if it's nothing, the line opens OPTIONS */
+} Lines[STEPS][LINES] = {
+    [FIRST] = {{"PLAY", LAUNCH_PLAY}, {"OPTIONS", LAUNCH_NOTHING_YET}, {"QUIT", LAUNCH_QUIT}},
+    /* the value is as wide as the longest, so that nothing moves */
+    [OPTIONS] = {{"PLAYER 1   <        >", LAUNCH_SWAP},
+                 {"PLAYER 2   <        >", LAUNCH_SWAP},
+                 {"FULLSCREEN <        >", LAUNCH_FULLSCREEN}},
+};
 
-static int Picked;
+static step Step;
+static int Picked[STEPS]; /* the line in each */
 
-void launcher_start(void) { Picked = 0; }
+void launcher_start(void)
+{
+    Step = FIRST;
+    SDL_memset(Picked, 0, sizeof Picked);
+}
 
 /* Where a line starts */
 static int line_x(int i)
 {
-    return (SCREEN_W / LETTER - (int)SDL_strlen(Lines[i].text)) / 2 * LETTER;
+    return (SCREEN_W / LETTER - (int)SDL_strlen(Lines[Step][i].text)) / 2 * LETTER;
 }
 static int line_y(int i) { return (SCREEN_H - LETTER - (LINES - 1) * PITCH) / 2 + i * PITCH; }
 
@@ -41,18 +55,28 @@ static void glyph(video_line *to, int x, char c, uint32_t colours)
                 (uint8_t)(rd8(colours++) & ~rd8(from));
 }
 
-void launcher_draw(video_line picture[SCREEN_H])
+static void print(video_line *to, int x, const char *s, uint32_t colours)
 {
+    for (; *s; s++, x += LETTER)
+        glyph(to, x, *s, colours);
+}
+
+void launcher_draw(video_line picture[SCREEN_H], bool swap, bool fullscreen)
+{
+    const char *values[LINES] = {swap ? "KEYBOARD" : "GAMEPAD", swap ? "GAMEPAD" : "KEYBOARD",
+                                 fullscreen ? "ON" : "OFF"};
     SDL_memset(picture, 0, SCREEN_H * sizeof *picture);
     for (int y = 0; y < SCREEN_H; y++)
         for (uint32_t i = 0; i < 32; i++) { /* as ColorToSte */
             uint8_t digits = rd8(PALETTE + i);
             picture[y].palette[i] = (uint8_t)((digits & 0xEE) >> 1 | (digits & 0x11) << 3);
         }
-    for (int i = 0; i < LINES; i++)
-        for (int k = 0; Lines[i].text[k]; k++)
-            glyph(picture + line_y(i), line_x(i) + k * LETTER, Lines[i].text[k],
-                  i == Picked ? TOP_ENTRY : OTHER_ENTRIES);
+    for (int i = 0; i < LINES; i++) {
+        uint32_t colours = i == Picked[Step] ? TOP_ENTRY : OTHER_ENTRIES;
+        print(picture + line_y(i), line_x(i), Lines[Step][i].text, colours);
+        if (Step == OPTIONS)
+            print(picture + line_y(i), line_x(i) + VALUE * LETTER, values[i], colours);
+    }
 }
 
 /* The line at a place in the picture, or -1. A line is as high as the pitch. */
@@ -60,14 +84,39 @@ static int line_at(float x, float y)
 {
     for (int i = 0; i < LINES; i++) {
         float left = (float)line_x(i), top = (float)(line_y(i) - (PITCH - LETTER) / 2);
-        if (x >= left && x < left + (float)SDL_strlen(Lines[i].text) * LETTER && y >= top &&
+        if (x >= left && x < left + (float)SDL_strlen(Lines[Step][i].text) * LETTER && y >= top &&
             y < top + PITCH)
             return i;
     }
     return -1;
 }
 
-static void move(int by) { Picked = (Picked + by + LINES) % LINES; }
+static void move(int by) { Picked[Step] = (Picked[Step] + by + LINES) % LINES; }
+
+static launch pick(void)
+{
+    launch does = Lines[Step][Picked[Step]].does;
+    if (does == LAUNCH_NOTHING_YET)
+        Step = OPTIONS;
+    return does;
+}
+
+/* Left or right: a line of OPTIONS has just two values, so it's as if it was picked. */
+static launch turn(int by)
+{
+    if (Step == OPTIONS)
+        return pick();
+    move(by);
+    return LAUNCH_NOTHING_YET;
+}
+
+static launch back(void)
+{
+    if (Step == FIRST)
+        return LAUNCH_QUIT;
+    Step = FIRST;
+    return LAUNCH_NOTHING_YET;
+}
 
 launch launcher_event(const SDL_Event *e)
 {
@@ -76,45 +125,51 @@ launch launcher_event(const SDL_Event *e)
     case SDL_EVENT_KEY_DOWN:
         switch (e->key.key) {
         case SDLK_UP:
-        case SDLK_LEFT:
             move(-1);
             break;
         case SDLK_DOWN:
-        case SDLK_RIGHT:
             move(1);
             break;
+        case SDLK_LEFT:
+            return turn(-1);
+        case SDLK_RIGHT:
+            return turn(1);
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
         case SDLK_SPACE:
-            return Lines[Picked].does;
+            return pick();
         case SDLK_ESCAPE:
-            return LAUNCH_QUIT;
+            return back();
         }
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         switch (e->gbutton.button) {
         case SDL_GAMEPAD_BUTTON_DPAD_UP:
-        case SDL_GAMEPAD_BUTTON_DPAD_LEFT:
             move(-1);
             break;
         case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
-        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
             move(1);
             break;
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT:
+            return turn(-1);
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
+            return turn(1);
         case SDL_GAMEPAD_BUTTON_SOUTH:
         case SDL_GAMEPAD_BUTTON_START:
-            return Lines[Picked].does;
+            return pick();
         case SDL_GAMEPAD_BUTTON_EAST:
-            return LAUNCH_QUIT;
+            return back();
         }
         break;
     case SDL_EVENT_MOUSE_MOTION:
         if ((at = line_at(e->motion.x, e->motion.y)) >= 0)
-            Picked = at;
+            Picked[Step] = at;
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if (e->button.button == SDL_BUTTON_LEFT && (at = line_at(e->button.x, e->button.y)) >= 0)
-            return Lines[Picked = at].does;
+        if (e->button.button == SDL_BUTTON_LEFT && (at = line_at(e->button.x, e->button.y)) >= 0) {
+            Picked[Step] = at;
+            return pick();
+        }
     }
     return LAUNCH_NOTHING_YET;
 }

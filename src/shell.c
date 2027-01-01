@@ -19,9 +19,13 @@
 static SDL_Window *Window;
 static SDL_Renderer *Renderer;
 static SDL_Texture *Screen;
-static SDL_Gamepad *Pads[2];          /* each player's, or NULL */
+static SDL_Gamepad *Pads[2];          /* the first and the second, or NULL */
 static unsigned HeldOver[2];          /* what has been held on them since the launch screen */
 static Uint64 Due;                    /* when the frame now running should have ended */
+static ShellConfig Config;            /* as in the file, or as it should be */
+static bool Swapped;                  /* the keyboard and the second pad play player 1 */
+static char *ConfigFile;              /* or NULL: it isn't saved */
+static bool Unsaved;                  /* the last try to save it has failed */
 static char *HiscoresFile;            /* or NULL: they aren't saved */
 static bool Replaying;                /* an input log, and it hasn't run out */
 static bool HashAtEnd;                /* print_hash still has to */
@@ -142,10 +146,13 @@ static unsigned JoyTaps; /* and what was pressed since the last frame, if only f
 
 bool shell_open(void)
 {
+    /* It's hidden until it's in fullscreen. If it opened there, leaving fullscreen would keep the
+       display's size. */
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD) ||
         !SDL_CreateWindowAndRenderer("Rod-Land", 3 * SCREEN_W, 3 * SCREEN_H,
-                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &Window,
-                                     &Renderer) ||
+                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                                         SDL_WINDOW_HIDDEN,
+                                     &Window, &Renderer) ||
         !SDL_SetWindowMinimumSize(Window, SCREEN_W, SCREEN_H) ||
         !SDL_SetRenderLogicalPresentation(Renderer, SCREEN_W, SCREEN_H,
                                           SDL_LOGICAL_PRESENTATION_INTEGER_SCALE) ||
@@ -156,6 +163,8 @@ bool shell_open(void)
         return false;
     }
     SDL_SetRenderVSync(Renderer, 1); /* a renderer without it still plays */
+    SDL_SetWindowFullscreen(Window, Config.fullscreen);
+    SDL_ShowWindow(Window);
     return true;
 }
 
@@ -215,7 +224,7 @@ static void pace(void)
                       rush to catch up */
 }
 
-/* Unplugged pads give up their player, and the others take what's free, in the order they
+/* Unplugged pads give up their place, and the others take what's free, in the order they
    connected. */
 static void seat_pads(void)
 {
@@ -232,6 +241,9 @@ static void seat_pads(void)
                 Pads[p] = SDL_OpenGamepad(ids[i]);
     SDL_free(ids);
 }
+
+static bool fullscreen(void) { return SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN; }
+static void toggle_fullscreen(void) { SDL_SetWindowFullscreen(Window, !fullscreen()); }
 
 /* The keys that are the shell's own. */
 static bool toggles_fullscreen(const SDL_KeyboardEvent *k)
@@ -292,7 +304,7 @@ static outcome own_event(const SDL_Event *e)
             return QUITS;
         if (!toggles_fullscreen(&e->key))
             return NOT_OURS;
-        SDL_SetWindowFullscreen(Window, !(SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN));
+        toggle_fullscreen();
         return TAKEN;
     case SDL_EVENT_QUIT:
         return QUITS;
@@ -337,7 +349,7 @@ static unsigned held(SDL_Gamepad *pad)
     return bits;
 }
 
-/* As held, for player p + 1, but what was pressed on the launch screen only counts once it has been
+/* As held, for pad p, but what was pressed on the launch screen only counts once it has been
    let go. */
 static unsigned held_in_game(int p)
 {
@@ -405,10 +417,32 @@ static void save_hiscores(void)
     SDL_free(part);
 }
 
+static void save_config(void)
+{
+    Unsaved = !config_save(ConfigFile, &Config);
+    if (Unsaved)
+        SDL_Log("rodland: can't save the config: %s", SDL_GetError());
+}
+
+/* The swap and the window as they are now, unless the file has them like that. */
+static void save_options(void)
+{
+    SDL_SyncWindow(Window); /* macOS takes a moment to switch it */
+    bool full = fullscreen();
+    if (!Unsaved && Swapped == Config.swap && full == Config.fullscreen)
+        return;
+    Config.swap = Swapped;
+    Config.fullscreen = full;
+    save_config();
+}
+
 void shell_close(void)
 {
     SaveIn = 0; /* the last try */
     save_hiscores();
+    if (Screen) /* else there has been no window */
+        save_options();
+    Screen = NULL;
     SDL_Quit();
 }
 
@@ -440,8 +474,9 @@ bool shell_frame(void)
         KeysOut = KeysIn, JoyTaps = 0;
         return true;
     }
-    Joystick[1] = joystick(held_in_game(0));
-    Joystick[0] = joystick(held_in_game(1) | JoyKeys | JoyTaps);
+    /* player 1's is in port 1 */
+    Joystick[!Swapped] = joystick(held_in_game(0));
+    Joystick[Swapped] = joystick(held_in_game(1) | JoyKeys | JoyTaps);
     JoyTaps = 0;
     uint8_t key = 0;
     if (!Key && KeysOut != KeysIn)
@@ -462,27 +497,38 @@ static char *trim(char *s)
     return s;
 }
 
-char *config_disk(const char *file)
+ShellConfig config_load(const char *file)
 {
-    char *text = SDL_LoadFile(file, NULL), *path = NULL, *next;
-    for (char *line = text; line && !path; line = next) {
+    ShellConfig config = {NULL, false, false};
+    char *text = SDL_LoadFile(file, NULL), *next;
+    for (char *line = text; line; line = next) {
         if ((next = SDL_strchr(line, '\n')))
             *next++ = 0;
         char *value = SDL_strchr(line, '=');
         if (!value)
             continue;
         *value++ = 0;
-        if (SDL_strcmp(trim(line), "disk") == 0 && *(value = trim(value)))
-            path = SDL_strdup(value);
+        line = trim(line);
+        value = trim(value);
+        if (!SDL_strcmp(line, "disk") && *value) {
+            SDL_free(config.disk);
+            config.disk = SDL_strdup(value);
+        } else if (!SDL_strcmp(line, "player1"))
+            config.swap = !SDL_strcasecmp(value, "keyboard");
+        else if (!SDL_strcmp(line, "fullscreen"))
+            config.fullscreen = !SDL_strcasecmp(value, "on");
     }
     SDL_free(text);
-    return path;
+    return config;
 }
 
-bool config_save_disk(const char *file, const char *path)
+bool config_save(const char *file, const ShellConfig *config)
 {
     char *text;
-    int len = SDL_asprintf(&text, "disk = %s\n", path);
+    int len =
+        SDL_asprintf(&text, "%s%s%splayer1 = %s\nfullscreen = %s\n", config->disk ? "disk = " : "",
+                     config->disk ? config->disk : "", config->disk ? "\n" : "",
+                     config->swap ? "keyboard" : "gamepad", config->fullscreen ? "on" : "off");
     bool ok = len >= 0 && SDL_SaveFile(file, text, (size_t)len);
     if (len >= 0)
         SDL_free(text);
@@ -603,12 +649,18 @@ bool shell_disk(const char *path, const ShellPlaces *places, bool hiscores)
         return false;
     }
     char *(*choose)(void) = places->choose ? places->choose : ask;
-    char *pref = prefs(places), *config = NULL;
+    char *pref = prefs(places);
     SDL_free(HiscoresFile);
     HiscoresFile = NULL; /* until there's a disk image */
     SaveIn = 0;
-    if (pref)
-        SDL_asprintf(&config, "%sconfig.txt", pref);
+    SDL_free(ConfigFile);
+    ConfigFile = NULL;
+    if (pref && SDL_asprintf(&ConfigFile, "%sconfig.txt", pref) < 0)
+        ConfigFile = NULL;
+    SDL_free(Config.disk);
+    Config = config_load(ConfigFile);
+    Swapped = Config.swap;
+    Unsaved = false;
 
     char *from = NULL;
     bool ok, remember = false;
@@ -616,8 +668,8 @@ bool shell_disk(const char *path, const ShellPlaces *places, bool hiscores)
         from = absolute(path);
         ok = remember = use(from);
     } else if (!(ok = use_copy(places->program ? places->program : SDL_GetBasePath()))) {
-        if ((from = config_disk(config)))
-            ok = use(from);
+        if (Config.disk)
+            ok = use(Config.disk);
         else
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, NEEDS_DISK,
                                      "Choose the disk image, an .stx file.", NULL);
@@ -628,13 +680,16 @@ bool shell_disk(const char *path, const ShellPlaces *places, bool hiscores)
             ok = remember = use(from);
         }
     }
-    if (remember && !config_save_disk(config, from))
-        SDL_Log("rodland: can't save the disk image's path: %s", SDL_GetError());
+    if (remember) {
+        SDL_free(Config.disk);
+        Config.disk = from;
+        from = NULL;
+        save_config();
+    }
     if (ok && hiscores)
         load_hiscores(pref);
     SDL_free(pref);
     SDL_free(from);
-    SDL_free(config);
     return ok;
 }
 
@@ -645,7 +700,7 @@ bool shell_launch(void)
     SDL_Event e;
     launcher_start();
     for (;;) {
-        launcher_draw(picture);
+        launcher_draw(picture, Swapped, fullscreen());
         draw(picture);
         if (wants || !SDL_WaitEvent(&e))
             break;
@@ -656,9 +711,14 @@ bool shell_launch(void)
             else if (what == NOT_OURS && !wants) {
                 SDL_ConvertEventToRenderCoordinates(Renderer, &e);
                 wants = launcher_event(&e);
+                if (wants == LAUNCH_SWAP)
+                    Swapped = !Swapped, wants = LAUNCH_NOTHING_YET;
+                if (wants == LAUNCH_FULLSCREEN)
+                    toggle_fullscreen(), wants = LAUNCH_NOTHING_YET;
             }
         } while (SDL_PollEvent(&e));
     }
+    save_options();
     for (int p = 0; p < 2; p++)
         HeldOver[p] = held(Pads[p]);
     return wants == LAUNCH_PLAY;
