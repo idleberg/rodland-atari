@@ -2334,8 +2334,9 @@ static bool has_a_wide_mirror(void)
    room for all of the others together. */
 static void test_the_banks(void)
 {
-    static const uint32_t routines[] = {0x5B24, 0xBF16, 0xBF38, 0xBF44, 0xBF76, 0xBFBC, 0xC12C,
-                                        0xC148, 0xC3E4, 0xCBFC, 0xF4EA, 0xFA22, 0xFB8E, 0};
+    static const uint32_t routines[] = {0x5B24, 0xBF16, 0xBF38, 0xBF44, 0xBF50,
+                                        0xBF76, 0xBFBC, 0xC12C, 0xC148, 0xC3E4,
+                                        0xCBFC, 0xF4EA, 0xFA22, 0xFB8E, 0};
     LoadEndHook = no_wait;
     for (int i = 0; i < 4; i++) {
         begin();
@@ -2356,7 +2357,8 @@ static void test_the_banks(void)
                     call(0xBF44); /* BankUnref */
                 }
             }
-            call(0xBF76); /* BankFreeUnused */
+            if (i < 3)        /* at last, BankLoadPending has to see to the room by itself */
+                call(0xBF76); /* BankFreeUnused */
             checkpoint_here();
             call(0xBFBC);           /* BankLoadPending */
             op_long(0x23CB, found); /* move.l A3,found, and A4 */
@@ -3309,11 +3311,87 @@ static void test_TaskBoss19Fall(void)
     }
 }
 
-int main(void)
+/* Each test starts its random numbers with one that gets it to all of its code, whatever ran before
+   it. With some others, the two can also be 4 cycles apart: where a VBL comes between two
+   instructions that fit together (ADR 0008), C has it a little earlier. */
+static const struct {
+    void (*run)(void);
+    uint32_t seed;
+} Tests[] = {
+    {test_memory, 0},
+    {test_memory_runs_out, 0x623ABB69},
+    {test_PaletteSet, 0x623ABB69},
+    {test_the_screens, 0x0A92571A},
+    {test_a_VBL_in_BlitQueueWait, 0x03C75C6C},
+    {test_the_render_tasks, 0x03C75C6C},
+    {test_the_text, 0x322DB0E3},
+    {test_PictureBlit, 0xCF8F3EC9},
+    {test_LinesCopy, 0x28B5BAA6},
+    {test_the_objects, 0x5DA11ECF},
+    {test_RandomNext, 0x2535B05A},
+    {test_ObjectExit, 0xEA5985D8},
+    {test_the_waits, 0x1F839D20},
+    {test_the_HUD, 0x0FC8F7FC},
+    {test_the_player, 0x85808E8F},
+    {test_the_player_object, 0x4ABDF2DB},
+    {test_an_enemy, 0x52FD1122},
+    {test_EnemyThink, 0xC2640666},
+    {test_the_throws, 0x7343C0C4},
+    {test_a_bonus, 0x05C08575},
+    {test_the_bolts, 0x56B21ED9},
+    {test_a_lift, 0x22C45219},
+    {test_a_bobber, 0x1F3E0B1E},
+    {test_a_boss, 0xA77E3C54},
+    {test_the_first_boss, 0xA77E3C54},
+    {test_the_second_boss, 0x7BCCFED9},
+    {test_the_third_boss, 0x75B44E15},
+    {test_the_last_boss, 0x9F9260DD},
+    {test_the_music, 0x3ABD188B},
+    {test_a_voice, 0x46A9D757},
+    {test_a_channel, 0xCB69344F},
+    {test_the_sounds, 0xB9FF1BBF},
+    {test_the_start, 0xAF722875},
+    {test_the_packs, 0x33FF2F08},
+    {test_the_banks, 0xE24FAF08},
+    {test_the_maps, 0x743E73DC},
+    {test_TileDraw, 0x8F220860},
+    {test_the_levels, 0xD6453950},
+    {test_the_title_and_the_story, 0xFCEAA3E0},
+    {test_the_high_scores, 0x5E459988},
+    {test_the_names, 0xC401CC40},
+    {test_the_games, 0xDD6D19E0},
+    {test_the_first_loads, 0x8E5E5A96},
+    {test_from_the_entry_point, 0xC0CAB4EC},
+    {test_the_scheduler, 0xC0CAB4EC},
+    {test_the_interrupts, 0x88267A3C},
+    {test_a_spawn_can_be_left_to_the_original, 0x564D0622},
+    {test_SpriteDraw32, 0x564D0622},
+    {test_SpriteDraw16, 0xBA5A156A},
+    {test_SpriteDrawWide, 0x188F49B2},
+    {test_TaskHurry, 0xB92AC2FA},
+    {test_TaskLevelEnd, 0xA6BB6373},
+    {test_TaskLoading, 0xD80376CB},
+    {test_TaskWalkDrop, 0x0039131F},
+    {test_CirclePoint, 0xD03C8EC7},
+    {test_TaskFlowersAll, 0xB8F7059F},
+    {test_a_letter, 0x33858C53},
+    {test_the_extra_bonus, 0x90C51326},
+    {test_what_bonuses_shoot, 0x5917EE32},
+    {test_the_points, 0x54B6CC12},
+    {test_the_last_boss_changes, 0x38E4BE6B},
+    {test_TaskBoss19Fall, 0x4DE482C0},
+};
+
+/* test_game [PART PARTS]: all of them, or every PARTSth one from PART on, for ctest to run side by
+   side. */
+int main(int argc, char **argv)
 {
     static uint8_t file[4 << 20];
     const char *path = getenv("RODLAND_DISK");
+    size_t part = argc == 3 ? strtoul(argv[1], NULL, 10) : 0,
+           parts = argc == 3 ? strtoul(argv[2], NULL, 10) : 1;
     char err[200];
+    assert(part < parts);
     if (!path || !*path)
         return 77;
     FILE *f = fopen(path, "rb");
@@ -3322,67 +3400,9 @@ int main(void)
     fclose(f);
     assert(disk_load(file, size, err, sizeof err));
     memcpy(Image, ram, sizeof ram);
-    test_memory();
-    test_memory_runs_out();
-    test_PaletteSet();
-    test_the_screens();
-    test_a_VBL_in_BlitQueueWait();
-    test_the_render_tasks();
-    test_the_text();
-    test_PictureBlit();
-    test_LinesCopy();
-    test_the_objects();
-    test_RandomNext();
-    test_ObjectExit();
-    test_the_waits();
-    test_the_HUD();
-    test_the_player();
-    test_the_player_object();
-    test_an_enemy();
-    test_EnemyThink();
-    test_the_throws();
-    test_a_bonus();
-    test_the_bolts();
-    test_a_lift();
-    test_a_bobber();
-    test_a_boss();
-    test_the_first_boss();
-    test_the_second_boss();
-    test_the_third_boss();
-    test_the_last_boss();
-    test_the_music();
-    test_a_voice();
-    test_a_channel();
-    test_the_sounds();
-    test_the_start();
-    test_the_packs();
-    test_the_banks();
-    test_the_maps();
-    test_TileDraw();
-    test_the_levels();
-    test_the_title_and_the_story();
-    test_the_high_scores();
-    test_the_names();
-    test_the_games();
-    test_the_first_loads();
-    test_from_the_entry_point();
-    test_the_scheduler();
-    test_the_interrupts();
-    test_a_spawn_can_be_left_to_the_original();
-    test_SpriteDraw32();
-    test_SpriteDraw16();
-    test_SpriteDrawWide();
-    test_TaskHurry();
-    test_TaskLevelEnd();
-    test_TaskLoading();
-    test_TaskWalkDrop();
-    test_CirclePoint();
-    test_TaskFlowersAll();
-    test_a_letter();
-    test_the_extra_bonus();
-    test_what_bonuses_shoot();
-    test_the_points();
-    test_the_last_boss_changes();
-    test_TaskBoss19Fall();
+    for (size_t i = part; i < sizeof Tests / sizeof *Tests; i += parts) {
+        Seed = Tests[i].seed;
+        Tests[i].run();
+    }
     return 0;
 }

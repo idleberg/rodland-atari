@@ -1,0 +1,66 @@
+# Code of the original that no input can reach, for `mise run coverage` (tools/coverage.c): where it
+# starts, where it ends, and why. What's among the traps (src/traps.c) but isn't code is here, too.
+
+# Only before the entry point
+55D6 55EE only Start calls it, which the disk's loader runs before the entry point
+59AA 59EC only Start calls it, which the disk's loader runs before the entry point
+
+# Nothing calls it: no branch, no jump, and no table or instruction with its address
+59EC 59FA nothing calls it
+5A12 5A4A nothing calls it. It looks for two values behind each free block
+5A4A 5A56 nothing calls it. It looks for a value in all of the memory
+5B98 5BA2 nothing calls it
+5C42 5C60 nothing calls it
+5C8A 5CA8 nothing calls it
+5D5C 5D78 only ObjectSpawnLinked and ObjectAllocLinked call it
+5D9E 5DBA nothing calls it
+5DE0 5DE2 nothing jumps there, and the branch before it is always taken
+5E1E 5E24 nothing calls it
+5E24 5E32 nothing calls it
+5ED6 5EF2 nothing calls it. It's like ObjectSteps
+607E 60EE nothing calls it. It works out an angle, with the table after it
+765A 768C nothing calls it. It's a copy of Boss19Drift
+791A 794C nothing calls it. It's a copy of Boss19Drift
+7EFA 7EFC nothing jumps there, and the branch before it is always taken
+9F46 9F5E nothing calls it
+E314 E32C nothing calls it
+E47E E4A0 nothing calls it
+EEA8 EEC0 nothing starts this task. It plays the sound whose number is in a variable
+F220 F236 nothing calls it
+F262 F278 nothing calls it
+FB8C FB8E nothing calls it
+
+# For what never fails: AllocMemWait only returns with memory, DiskReadRetry only once it has read,
+# and DiskIo always finds the disk in the port
+5C70 5C80 another try for SpawnTaskVbl, which always has memory
+5D10 5D18 for no memory, but AllocMemWait always has some
+5E10 5E1E for no memory, but ObjectAllocRetry always has some
+5E3C 5E46 another try for ObjectAlloc, which always has memory
+5EBC 5ECA for no memory, but AllocMemWait always has some
+69B8 69C8 for no memory or a read that has failed, but AllocMemWait and DiskReadRetry don't fail
+C09A C0AA for no memory or a read that has failed, but AllocMemWait and DiskReadRetry don't fail
+DB5E DB76 it formats the track after a write that has failed, and DiskIo never fails
+
+# Tables and texts in the middle of routines
+70CC 70D2 a table
+7156 715C a table
+83E2 8416 tables
+84E4 84EA a table
+8A94 8AA8 tables
+8F2C 8F34 tables
+920A 920E a table
+93EE 942C tables
+95CE 9608 tables
+B5E6 B5EC a table
+BA10 BA1E texts
+BA8A BA92 a text
+BBEE BBF4 a text
+BC46 BC56 texts
+BCA8 BCAE a text
+F33A F346 a table
+F372 F380 a table
+F3AC F3BC a table
+FADE FAE6 tables
+FB1A FB24 tables
+FB66 FB72 tables
+FDA6 FE46 SongTable

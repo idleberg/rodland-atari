@@ -505,6 +505,26 @@ void BankFree(uint16_t bank, uint32_t at)
     FreeMem(at, size + PACK_SPACE);
 }
 
+/* $BF50: also those that something refers to, which BankLoadPending gets back */
+void BankFreeAll(void)
+{
+    if (ORIGINAL(0xBF50))
+        return;
+    charge(0xBF50, 12);
+    for (uint16_t i = 0; i < BANKS; i++) {
+        charge(0xBF56, 24);
+        uint32_t bank = rd32(BankPtrs + 4u * i);
+        if (bank) {
+            charge(0xBF5A, -4 + 48);
+            BankFree(i, bank);
+            charge(0xBF64, 48);
+            wr32(BankPtrs + 4u * i, 0);
+        }
+        charge(0xBF6A, 32);
+    }
+    charge(0xBF74, -4 + 16);
+}
+
 /* From the cmpi.l at at: whether there's little memory. Then all banks go, and the border shows
    it. */
 static bool memory_is_low(uint32_t at)

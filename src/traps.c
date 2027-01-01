@@ -1,5 +1,5 @@
 /* Between the original on Musashi and the translated game: how each routine gets its parameters
-   from the registers, and C's way to the routines that are still the original's. Never shipped. */
+   from the registers, and C's way to DiskIo and to a FreeMem that's left out. Never shipped. */
 #include "traps.h"
 
 #include <stddef.h>
@@ -453,6 +453,7 @@ const trap Traps[] = {
     {0xBF16, 0xBF38, TRAP_ROUTINE, NULL, bank_frame},
     {0xBF38, 0xBF44, TRAP_ROUTINE, NULL, bank_ref},
     {0xBF44, 0xBF50, TRAP_ROUTINE, NULL, bank_unref},
+    {0xBF50, 0xBF76, TRAP_ROUTINE, BankFreeAll, NULL},
     {0xBF76, 0xBFBC, TRAP_ROUTINE, BankFreeUnused, NULL},
     {0xBFBC, 0xC12C, TRAP_ROUTINE, BankLoadPending, NULL},
     {0xC12C, 0xC148, TRAP_ROUTINE, NULL, bank_mirror},
@@ -624,5 +625,3 @@ bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at)
     call_original(DISK_IO);
     return cpu_reg(D0) != 0;
 }
-
-void BankFreeAll(void) { call_original(0xBF50); }

@@ -432,6 +432,7 @@ void BankRef(uint16_t bank);
 void BankUnref(uint16_t bank);
 void BankFree(uint16_t bank, uint32_t at);
 uint32_t BankFrame(uint16_t index); /* or 0 */
+void BankFreeAll(void);
 void BankFreeUnused(void);
 void BankLoadPending(void);
 void BankMirror(uint16_t bank);
@@ -766,7 +767,7 @@ void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
 void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uint32_t list,
                     uint32_t mask, uint32_t data, uint32_t at);
 
-/* --- Still the original's (traps.c) --- */
+/* --- From the host (traps.c) --- */
 
 /* DiskIo, which waits until the load is over. flags has 0 to read and 1 to write, and maybe
    DISK_MOTOR_OFF, for when it's over. It returns whether it has failed, which it never does here.
@@ -774,6 +775,5 @@ void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uin
 #define DISK_MOTOR_OFF 0x8000u
 bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at);
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
-void BankFreeAll(void);
 
 #endif

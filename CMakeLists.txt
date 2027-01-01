@@ -140,6 +140,9 @@ target_include_directories(charges PRIVATE src)
 target_link_libraries(charges PRIVATE disk musashi)
 add_executable(parity tools/parity.c)
 target_link_libraries(parity PRIVATE hybrid ref SDL3::SDL3-static)
+# What the port still lacks, from what ran in parity and the differential tests.
+add_executable(coverage tools/coverage.c)
+target_link_libraries(coverage PRIVATE hybrid)
 
 # Hatari runs (mise.toml), on macOS and Linux only.
 if(NOT WIN32)
@@ -181,6 +184,12 @@ target_link_libraries(test_dis PRIVATE disk musashi)
 # in a folder of its own, for the files it makes up
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_dis_files)
 add_test(NAME dis COMMAND test_dis WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/test_dis_files)
+# with traps of its own, in place of src/traps.c
+add_executable(test_coverage tests/test_coverage.c src/timing.c)
+target_include_directories(test_coverage PRIVATE src)
+target_link_libraries(test_coverage PRIVATE disk musashi)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_coverage_files)
+add_test(NAME coverage COMMAND test_coverage WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/test_coverage_files)
 add_executable(test_ref tests/test_ref.c)
 target_link_libraries(test_ref PRIVATE ref miniz)
 add_test(NAME ref COMMAND test_ref $<TARGET_FILE:pack>)
@@ -211,7 +220,11 @@ target_link_libraries(test_sched PRIVATE disk musashi video)
 add_test(NAME sched COMMAND test_sched)
 add_executable(test_game tests/test_game.c)
 target_link_libraries(test_game PRIVATE hybrid)
-add_test(NAME game_data COMMAND test_game)
+# in parts, because all of it takes minutes
+foreach(part RANGE 7)
+  add_test(NAME game_data_${part} COMMAND test_game ${part} 8)
+  set_tests_properties(game_data_${part} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
 # The game against a reference (ADR 0007), over 3,000 frames. The second one changes a byte at a
 # frame that isn't settled, and wants it named at the next that is. 77: no disk image or no
 # reference, as in CI (ADR 0002)
@@ -245,7 +258,7 @@ add_test(NAME parity_input COMMAND parity ${CMAKE_BINARY_DIR}/changed.log work/r
 add_test(NAME parity_no_sync
   COMMAND parity --no-sync tests/fixtures/one-player.log work/ref/one-player
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-set_tests_properties(hybrid_data game_data shell_data parity parity_poke parity_one-player parity_two-player parity_extra
+set_tests_properties(hybrid_data shell_data parity parity_poke parity_one-player parity_two-player parity_extra
   parity_input parity_original_all parity_original_SpriteDraw32 parity_frontier parity_no_sync PROPERTIES SKIP_RETURN_CODE 77)
 set_tests_properties(parity_input PROPERTIES
   PASS_REGULAR_EXPRESSION "frame 2751: \\$0124DD, JoyPort1\\+\\$1 differs")

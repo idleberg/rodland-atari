@@ -1,6 +1,6 @@
 [default]
-# addresses, such as $C3BA, and those in re/symbols.txt
-extend-ignore-re = ["\\$[0-9A-F]+\\b", "(?m)^[0-9A-F]{8} "]
+# addresses, such as $C3BA, and those in re/symbols.txt and re/dead.txt
+extend-ignore-re = ["\\$[0-9A-F]+\\b", "(?m)^[0-9A-F]{8} ", "(?m)^[0-9A-F]{4,5} [0-9A-F]{4,5} "]
 
 [default.extend-words]
 sav = "sav" # the file extension

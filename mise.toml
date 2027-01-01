@@ -18,6 +18,28 @@ run = "cmake -B build -G Ninja && cmake --build build"
 depends = ["build"]
 run = "ctest --test-dir build --output-on-failure -j 4"
 
+[tasks.coverage]
+description = "What the port still lacks: replays every run and runs the differential tests, then lists what's untranslated, unverified and dead (tools/coverage.c, re/dead.txt)"
+depends = ["extract"]
+run = '''
+rm -rf work/coverage && mkdir -p work/coverage
+{
+  for log in $(ls -S tests/fixtures/*.log); do # the longest first
+    run="$(basename "$log" .log)"
+    echo "run_$run parity $log work/ref/$run"
+  done
+  for part in 0 1 2 3 4 5 6 7; do echo "test_$part test_game $part 8"; done
+} | xargs -P 8 -L 1 sh -c '
+  name="$1" bin="$2"; shift 2
+  RODLAND_COVERAGE="work/coverage/$name" "build/$bin" "$@" > "work/coverage/$name.out" 2>&1 && exit
+  echo "coverage: $name failed, or was skipped for want of the disk image or a reference:" >&2
+  tail -n 5 "work/coverage/$name.out" >&2
+  exit 1
+' sh || exit
+rm work/coverage/*.out
+build/coverage out/entry.bin re/symbols.txt re/dead.txt src/*.c work/coverage/*
+'''
+
 [tasks.extract]
 description = "Write the entry image and every pack to out/"
 depends = ["build"]

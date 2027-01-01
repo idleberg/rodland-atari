@@ -70,6 +70,8 @@ These need [Hatari](https://www.hatari-emu.org), on macOS or Linux, and the disk
 
 Then `mise run parity [run]` replays the log on the port, compares its memory and the pictures that the log asks for with the reference and names the first difference. At the end it prints the C frontier: the last frame before Musashi first ran some of the original, and what that was. Without a run, it does every one that has a reference. It needs the disk image but not Hatari. With `--no-sync`, the port runs on its own clock and only the ticks of each frame are compared. With `--original <name>`, a routine that's in C runs on Musashi instead, which tells whether its C is what's wrong. `--original all` does that for everything.
 
+`mise run coverage` checks that nothing of the game is missing. It replays every run, runs the differential tests, and prints three lists: what isn't in C, what's in C but never ran, and what no input can reach. The last one comes from [re/dead.txt](re/dead.txt), which has the reasons. It fails if there's anything in the first two, or if something in the last one did run.
+
 A log can also be written by hand or by a program. [tools/capture.c](tools/capture.c) describes the format of the log and of the reference. The disk image itself is never written to: each run gets a copy in `work/hatari/<run>/`.
 
 ### More

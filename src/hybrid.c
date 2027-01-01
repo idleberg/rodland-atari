@@ -109,6 +109,8 @@ static int Charged;                      /* the last charge */
 static const trap *TrapAt[RAM_SIZE / 2]; /* by address */
 static const trap *CodeOf[RAM_SIZE / 2]; /* the one with the instruction there */
 
+static bool Ran[RAM_SIZE / 2]; /* the blocks that C has charged in this process */
+
 static unsigned reg(int r) { return m68k_get_reg(NULL, (m68k_register_t)r); }
 static void set_reg(int r, unsigned v) { m68k_set_reg((m68k_register_t)r, v); }
 
@@ -903,6 +905,8 @@ void charge(uint32_t block, int cycles)
         stop("C doesn't leave $%06X to the original, as it should (ORIGINAL)", (unsigned)block);
     if (!CodeOf[block / 2]) /* and comes has to know that it's in C */
         stop("$%06X is in none of the traps", (unsigned)block);
+    if (!LookingAhead)
+        Ran[block / 2] = true;
     set_reg(M68K_REG_PC, block);
     cycles -= arrive(block, cycles, false);
     while (deliverable()) {
@@ -1037,11 +1041,28 @@ void stop(const char *format, ...)
         sched_outside(NULL);
 }
 
+/* For tools/coverage.c: what has run, to the file that $RODLAND_COVERAGE names. */
+static void save_coverage(void)
+{
+    const char *path = getenv("RODLAND_COVERAGE");
+    FILE *f = fopen(path, "w");
+    for (uint32_t a = 0; f && a < RAM_SIZE; a += 2)
+        if (Ran[a / 2])
+            fprintf(f, "c %04X\n", (unsigned)a);
+    if (f && Frontier.pc)
+        fprintf(f, "original %04X\n", (unsigned)Frontier.pc);
+    if (!f || fclose(f))
+        fprintf(stderr, "can't write %s\n", path);
+}
+
 void host_init(void)
 {
     static bool ready;
-    if (!ready)
+    if (!ready) {
         timing_init();
+        if (getenv("RODLAND_COVERAGE"))
+            atexit(save_coverage);
+    }
     ready = true;
     /* as the system ROM and the disk's loader leave it */
     memset(Io, 0, sizeof Io);
