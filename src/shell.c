@@ -7,6 +7,7 @@
 #include "disk.h"
 #include "host.h"
 #include "inputlog.h"
+#include "launcher.h"
 #include "mem.h"
 #include "sha256.h"
 #include "video.h"
@@ -19,6 +20,7 @@ static SDL_Window *Window;
 static SDL_Renderer *Renderer;
 static SDL_Texture *Screen;
 static SDL_Gamepad *Pads[2];          /* each player's, or NULL */
+static unsigned HeldOver[2];          /* what has been held on them since the launch screen */
 static Uint64 Due;                    /* when the frame now running should have ended */
 static char *HiscoresFile;            /* or NULL: they aren't saved */
 static bool Replaying;                /* an input log, and it hasn't run out */
@@ -154,8 +156,6 @@ bool shell_open(void)
         return false;
     }
     SDL_SetRenderVSync(Renderer, 1); /* a renderer without it still plays */
-    audio_open();
-    Due = SDL_GetTicksNS();
     return true;
 }
 
@@ -187,15 +187,19 @@ static void present(const char *why)
     SDL_RenderPresent(Renderer);
 }
 
-static void show(void)
+static void draw(const video_line picture[SCREEN_H])
 {
     static uint32_t px[SCREEN_H][SCREEN_W];
-    /* a frame behind, VSync is the brake: a display under 50 Hz. Drop one. */
-    if (SDL_GetTicksNS() >= Due + FRAME_NS)
-        return;
-    video_draw(Picture, px);
+    video_draw(picture, px);
     SDL_UpdateTexture(Screen, NULL, px, sizeof px[0]);
     present(NULL);
+}
+
+static void show(void)
+{
+    /* a frame behind, VSync is the brake: a display under 50 Hz. Drop one. */
+    if (SDL_GetTicksNS() < Due + FRAME_NS)
+        draw(Picture);
 }
 
 /* The audio device is the clock, or without one, SDL's timer (ADR 0010). */
@@ -259,40 +263,54 @@ static unsigned joystick_key(SDL_Scancode k)
 
 static void key_event(const SDL_KeyboardEvent *k)
 {
+    static bool pressed[SDL_SCANCODE_COUNT]; /* in the game */
+    if (k->scancode >= SDL_SCANCODE_COUNT || (!k->down && !pressed[k->scancode]))
+        return; /* it was pressed on the launch screen */
+    pressed[k->scancode] = k->down;
     unsigned bit = joystick_key(k->scancode);
     JoyKeys = k->down ? JoyKeys | bit : JoyKeys & ~bit;
     JoyTaps |= k->down ? bit : 0;
-    uint8_t code = k->scancode < SDL_SCANCODE_COUNT ? AtariKey[k->scancode] : 0;
+    uint8_t code = AtariKey[k->scancode];
     if (code && KeysIn - KeysOut < sizeof Keys)
         Keys[KeysIn++ % sizeof Keys] = k->down ? code : code | KEY_UP;
+}
+
+typedef enum { NOT_OURS, TAKEN, QUITS } outcome;
+
+/* What the shell does with an event itself, on the launch screen as in the game. */
+static outcome own_event(const SDL_Event *e)
+{
+    switch (e->type) {
+    case SDL_EVENT_GAMEPAD_ADDED:
+    case SDL_EVENT_GAMEPAD_REMOVED:
+        seat_pads();
+        return TAKEN;
+    case SDL_EVENT_KEY_DOWN:
+        if (e->key.repeat)
+            return TAKEN;
+        if (e->key.key == SDLK_Q && e->key.mod & SDL_KMOD_CTRL)
+            return QUITS;
+        if (!toggles_fullscreen(&e->key))
+            return NOT_OURS;
+        SDL_SetWindowFullscreen(Window, !(SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN));
+        return TAKEN;
+    case SDL_EVENT_QUIT:
+        return QUITS;
+    }
+    return NOT_OURS;
 }
 
 /* False if the player has quit. */
 static bool events(void)
 {
     SDL_Event e;
-    while (SDL_PollEvent(&e))
-        switch (e.type) {
-        case SDL_EVENT_GAMEPAD_ADDED:
-        case SDL_EVENT_GAMEPAD_REMOVED:
-            seat_pads();
-            break;
-        case SDL_EVENT_KEY_DOWN:
-            if (e.key.repeat)
-                break;
-            if (e.key.key == SDLK_Q && e.key.mod & SDL_KMOD_CTRL)
-                return false;
-            if (toggles_fullscreen(&e.key)) {
-                SDL_SetWindowFullscreen(Window,
-                                        !(SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN));
-                break;
-            } /* fall through */
-        case SDL_EVENT_KEY_UP:
-            key_event(&e.key);
-            break;
-        case SDL_EVENT_QUIT:
+    while (SDL_PollEvent(&e)) {
+        outcome what = own_event(&e);
+        if (what == QUITS)
             return false;
-        }
+        if (what == NOT_OURS && (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP))
+            key_event(&e.key);
+    }
     return true;
 }
 
@@ -317,6 +335,15 @@ static unsigned held(SDL_Gamepad *pad)
         if (SDL_GetGamepadButton(pad, Buttons[i].button))
             bits |= Buttons[i].bit;
     return bits;
+}
+
+/* As held, for player p + 1, but what was pressed on the launch screen only counts once it has been
+   let go. */
+static unsigned held_in_game(int p)
+{
+    unsigned bits = held(Pads[p]);
+    HeldOver[p] &= bits;
+    return bits & ~HeldOver[p];
 }
 
 /* The byte of the joystick reply for what's held, on whichever devices. */
@@ -413,8 +440,8 @@ bool shell_frame(void)
         KeysOut = KeysIn, JoyTaps = 0;
         return true;
     }
-    Joystick[1] = joystick(held(Pads[0]));
-    Joystick[0] = joystick(held(Pads[1]) | JoyKeys | JoyTaps);
+    Joystick[1] = joystick(held_in_game(0));
+    Joystick[0] = joystick(held_in_game(1) | JoyKeys | JoyTaps);
     JoyTaps = 0;
     uint8_t key = 0;
     if (!Key && KeysOut != KeysIn)
@@ -611,6 +638,32 @@ bool shell_disk(const char *path, const ShellPlaces *places, bool hiscores)
     return ok;
 }
 
+bool shell_launch(void)
+{
+    static video_line picture[SCREEN_H];
+    launch wants = LAUNCH_NOTHING_YET;
+    SDL_Event e;
+    launcher_start();
+    for (;;) {
+        launcher_draw(picture);
+        draw(picture);
+        if (wants || !SDL_WaitEvent(&e))
+            break;
+        do {
+            outcome what = own_event(&e);
+            if (what == QUITS)
+                wants = LAUNCH_QUIT;
+            else if (what == NOT_OURS && !wants) {
+                SDL_ConvertEventToRenderCoordinates(Renderer, &e);
+                wants = launcher_event(&e);
+            }
+        } while (SDL_PollEvent(&e));
+    }
+    for (int p = 0; p < 2; p++)
+        HeldOver[p] = held(Pads[p]);
+    return wants == LAUNCH_PLAY;
+}
+
 /* A stop's log has a name of its own, so that no other game's replaces it. */
 static void save_log(const ShellPlaces *places, bool stopped)
 {
@@ -643,6 +696,8 @@ bool shell_play(const char *log, bool hash_at_end, const ShellPlaces *places)
         complain("Rod-Land can't play this input log", log, "played", err);
         return false;
     }
+    audio_open();
+    Due = SDL_GetTicksNS();
     host_init();
     while ((ok = host_run(Frame + 1, err, sizeof err)) && shell_frame())
         ;
@@ -680,8 +735,9 @@ int shell_main(int argc, char **argv, const ShellPlaces *places)
             "usage: rodland [--log <input log> [--hash-at-end]] [--no-hiscores] [<disk image>]");
         return 2;
     }
-    bool ok = shell_disk(image, places, hiscores && !log) && shell_open() &&
-              shell_play(log, hash_at_end, places);
+    bool ok = shell_disk(image, places, hiscores && !log) && shell_open();
+    if (ok && (log || shell_launch()))
+        ok = shell_play(log, hash_at_end, places);
     shell_close();
     return !ok;
 }

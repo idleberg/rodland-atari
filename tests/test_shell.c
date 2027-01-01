@@ -6,6 +6,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "audio.h"
 #include "disk.h"
 #include "host.h"
 #include "mem.h"
@@ -27,6 +28,13 @@ static void headless(const char *audio_driver)
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     /* the virtual pads alone, not the developer's own */
     SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT, "0x1234/0x5678");
+}
+
+/* For shell_frame without shell_play */
+static void open_shell(void)
+{
+    assert(shell_open());
+    audio_open();
 }
 
 /* A virtual gamepad, as if plugged in now. */
@@ -761,6 +769,266 @@ static void test_a_stop_shows_why_and_can_be_replayed(void)
     SDL_RemovePath(log);
 }
 
+/* --- The launch screen. It reads its look from the memory, and this one needs no disk image:
+   each letter is a block, in one colour in the picked line and in another in the others. --- */
+
+#define PICKED "\xAA\xBB\xDD" /* $ABD, */
+#define OTHER "\x77\x44\x00"  /* and $740 */
+
+static void open_launch_screen(void)
+{
+    headless("none");
+    memset(ram, 0, RAM_SIZE); /* in the font, a pixel of a letter is a 0 */
+    memcpy(ram + 0x55B8, "\x0A\xBD\x07\x40", 4);
+    for (int y = 0; y < 8; y++) {
+        ram[0xE176 + 4 * y] = 0xFF;     /* colour 1 */
+        ram[0xE196 + 4 * y + 1] = 0xFF; /* and 2 */
+    }
+    assert(shell_open());
+}
+
+/* A key for the launch screen, and whether the game starts with that. */
+static void test_keys_pick_play_or_quit(void)
+{
+    static const struct {
+        SDL_Scancode keys[4];
+        bool play;
+    } Picks[] = {
+        {{SDL_SCANCODE_RETURN}, true},
+        {{SDL_SCANCODE_SPACE}, true},
+        {{SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN}, false},
+        {{SDL_SCANCODE_RIGHT, SDL_SCANCODE_SPACE}, false},
+        {{SDL_SCANCODE_DOWN, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN}, true},
+        {{SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN}, true},
+        {{SDL_SCANCODE_UP, SDL_SCANCODE_RETURN}, false},                     /* round the top, */
+        {{SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN}, true}, /* and the bottom */
+        {{SDL_SCANCODE_P, SDL_SCANCODE_ESCAPE}, false},
+    };
+    open_launch_screen();
+    for (int i = 0; i < (int)SDL_arraysize(Picks); i++) {
+        for (int k = 0; k < 4 && Picks[i].keys[k]; k++) {
+            press(Picks[i].keys[k], 0, false);
+            release(Picks[i].keys[k]);
+        }
+        assert(shell_launch() == Picks[i].play);
+    }
+    shell_close();
+}
+
+static void test_the_shells_keys_work_on_the_launch_screen(void)
+{
+    open_launch_screen();
+    press(SDL_SCANCODE_Q, SDL_KMOD_LCTRL, false);
+    assert(!shell_launch());
+    quit();
+    assert(!shell_launch());
+    press(SDL_SCANCODE_RETURN, 0, false); /* and if the window is closed right after that */
+    quit();
+    assert(!shell_launch());
+
+    press(SDL_SCANCODE_F11, 0, false);
+    press(SDL_SCANCODE_ESCAPE, 0, false);
+    assert(!shell_launch() && fullscreen());
+    press(SDL_SCANCODE_RETURN, SDL_KMOD_LALT, false); /* which doesn't pick PLAY */
+    press(SDL_SCANCODE_ESCAPE, 0, false);
+    assert(!shell_launch() && !fullscreen());
+    shell_close();
+}
+
+static void test_a_held_key_doesnt_pick(void)
+{
+    open_launch_screen();
+    press(SDL_SCANCODE_RETURN, 0, true);
+    press(SDL_SCANCODE_SPACE, 0, true);
+    press(SDL_SCANCODE_DOWN, 0, false);
+    press(SDL_SCANCODE_RETURN, 0, false);
+    assert(!shell_launch());
+    shell_close();
+}
+
+/* A letter's 8 by 8 pixels, 3 times as large */
+#define LETTER (3 * 8 * 3 * 8)
+
+/* Whether the window has PLAY above QUIT in the middle of it, in these two colours, on black. */
+static bool shows_play_and_quit(const char *play, const char *quit)
+{
+    const Uint8 *p = (const Uint8 *)play, *q = (const Uint8 *)quit;
+    return count_pixels(88, 96, p[0], p[1], p[2]) == 4 * LETTER &&
+           count_pixels(104, 112, q[0], q[1], q[2]) == 4 * LETTER &&
+           count_pixels(0, SCREEN_H, 0, 0, 0) == 3 * SCREEN_W * 3 * SCREEN_H - 8 * LETTER;
+}
+
+static void test_the_picked_line_stands_out(void)
+{
+    open_launch_screen();
+    press(SDL_SCANCODE_RETURN, 0, false);
+    assert(shell_launch() && shows_play_and_quit(PICKED, OTHER));
+    press(SDL_SCANCODE_DOWN, 0, false);
+    press(SDL_SCANCODE_RETURN, 0, false);
+    assert(!shell_launch() && shows_play_and_quit(OTHER, PICKED));
+
+    memset(ram + 0x2804 + 0x3E0 + 16 * 'P', 0xF0, 16); /* half of it isn't the letter's */
+    press(SDL_SCANCODE_RETURN, 0, false);
+    assert(shell_launch() && count_pixels(88, 96, 0xAA, 0xBB, 0xDD) == 4 * LETTER - LETTER / 2);
+    shell_close();
+}
+
+/* The mouse at a pixel of the picture, and with a button, a click there */
+static void mouse(float x, float y, Uint8 with)
+{
+    SDL_WindowID window = SDL_GetWindowID(SDL_GetRenderWindow(renderer()));
+    assert(SDL_RenderCoordinatesToWindow(renderer(), x, y, &x, &y));
+    SDL_Event move = {
+        .motion = {.type = SDL_EVENT_MOUSE_MOTION, .windowID = window, .x = x, .y = y}};
+    SDL_Event click = {.button = {.type = SDL_EVENT_MOUSE_BUTTON_DOWN,
+                                  .windowID = window,
+                                  .button = with,
+                                  .down = true,
+                                  .x = x,
+                                  .y = y}};
+    assert(SDL_PushEvent(with ? &click : &move));
+}
+
+static void test_the_mouse_points_and_clicks(void)
+{
+    static const struct {
+        float x, y;
+        bool on_quit;
+    } Places[] = {
+        {144, 104, true},  {175, 111, true},  {160, 108, true}, /* in QUIT's letters */
+        {143, 108, false}, {177, 108, false}, {-60, 108, false},
+        {160, 121, false}, {160, 180, false},
+    };
+    open_launch_screen();
+    for (int full = 0; full < 2; full++) {
+        for (int i = 0; i < (int)SDL_arraysize(Places); i++) {
+            mouse(Places[i].x, Places[i].y, 0);
+            press(SDL_SCANCODE_RETURN, 0, false);
+            assert(shell_launch() == !Places[i].on_quit);
+            mouse(Places[i].x, Places[i].y, SDL_BUTTON_LEFT);
+            press(SDL_SCANCODE_RETURN, 0, false);
+            assert(shell_launch() == !Places[i].on_quit);
+        }
+        mouse(160, 108, SDL_BUTTON_RIGHT); /* which does nothing */
+        press(SDL_SCANCODE_RETURN, 0, false);
+        assert(shell_launch());
+        mouse(160, 108, 0);
+        mouse(150, 90, SDL_BUTTON_LEFT); /* and this picks PLAY by itself */
+        assert(shell_launch());
+        press(SDL_SCANCODE_F11, 0, false);
+        press(SDL_SCANCODE_ESCAPE, 0, false);
+        assert(!shell_launch() && fullscreen() == !full);
+    }
+    shell_close();
+}
+
+static SDL_Joystick *Pad; /* the player's only one */
+
+/* A thread's: plugs it in and presses these buttons one after the other, each when SDL has the last
+   one's. The last one stays down, and SDL_GAMEPAD_BUTTON_INVALID is after it. */
+static int SDLCALL use_pad(void *buttons)
+{
+    const SDL_GamepadButton *b = buttons;
+    SDL_Gamepad *opened;
+    Pad = plug_in();
+    while (!(opened = SDL_GetGamepadFromID(SDL_GetJoystickID(Pad))))
+        SDL_Delay(1);
+    for (bool down = true; *b != SDL_GAMEPAD_BUTTON_INVALID; down = !down) {
+        button(Pad, *b, down);
+        while (SDL_GetGamepadButton(opened, *b) != down)
+            SDL_Delay(1);
+        if (!down || b[1] == SDL_GAMEPAD_BUTTON_INVALID)
+            b++;
+    }
+    return 0;
+}
+
+/* Whether the game starts with that */
+static bool launch_with_pad(const SDL_GamepadButton *buttons)
+{
+    SDL_Thread *hands = SDL_CreateThread(use_pad, "hands", (void *)buttons);
+    assert(hands);
+    bool play = shell_launch();
+    SDL_WaitThread(hands, NULL);
+    return play;
+}
+
+static void test_a_gamepad_works_on_the_launch_screen(void)
+{
+    static const struct {
+        SDL_GamepadButton buttons[4];
+        bool play;
+    } Picks[] = {
+        {{SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_INVALID}, true},
+        {{SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_INVALID}, false},
+        {{SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_INVALID},
+         false},
+        {{SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_START,
+          SDL_GAMEPAD_BUTTON_INVALID},
+         true},
+        {{SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_INVALID},
+         false},
+        {{SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_INVALID},
+         false},
+    };
+    open_launch_screen();
+    for (int i = 0; i < (int)SDL_arraysize(Picks); i++) {
+        if (i == 2) /* the rest in fullscreen */
+            press(SDL_SCANCODE_F11, 0, false);
+        assert(launch_with_pad(Picks[i].buttons) == Picks[i].play && fullscreen() == (i >= 2));
+        unplug(Pad);
+    }
+    shell_close();
+}
+
+/* a_game, and player 1's fire on the pad */
+static void a_game_with_a_pad(void)
+{
+    if (Frame == 1 && !Pad)
+        Pad = plug_in();
+    if (Frame == 10) {
+        release(SDL_SCANCODE_M);
+        release(SDL_SCANCODE_LSHIFT);
+    }
+    if (Frame == 12 || Frame == 60)
+        button(Pad, SDL_GAMEPAD_BUTTON_SOUTH, false);
+    if (Frame == 50)
+        button(Pad, SDL_GAMEPAD_BUTTON_SOUTH, true);
+    a_game();
+}
+
+/* Though what was pressed there is still held when the game starts. The pad works in both. */
+static void test_the_launch_screen_makes_no_difference_to_the_game(void)
+{
+    static const SDL_GamepadButton Fire[] = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_INVALID};
+    static const char Log[] =
+        "# The input log of a game in the port, in the format of tools/capture.c\n"
+        "KEY 20 19\nKEY 24 99\nJOY 30 80 00\nJOY 33 82 00\nJOY 40 00 00\n"
+        "JOY 50 00 80\nJOY 60 00 00\nEND 100\n";
+    uint8_t without[32], with[32];
+    Pad = NULL;
+    assert(play_empty(a_game_with_a_pad, NULL));
+    sha256(ram, RAM_SIZE, without);
+    unplug(Pad);
+    shell_close();
+    assert(file_is(SESSION, Log));
+
+    in_a_hurry(a_game_with_a_pad);
+    memset(ram, 0, RAM_SIZE);
+    assert(shell_open());
+    press(SDL_SCANCODE_M, 0, false);
+    press(SDL_SCANCODE_LSHIFT, 0, false);
+    assert(launch_with_pad(Fire));
+    assert(!SDL_WasInit(SDL_INIT_AUDIO)); /* the sound starts with the game */
+    assert(shell_play(NULL, false, &Places));
+    game_over();
+    sha256(ram, RAM_SIZE, with);
+    unplug(Pad);
+    shell_close();
+    assert(file_is(SESSION, Log));
+    assert(!memcmp(with, without, sizeof with));
+}
+
 /* The program's exit code with these arguments, up to a NULL. */
 static int run_main(void (*player)(void), const char *const *args)
 {
@@ -824,7 +1092,8 @@ static void play(int frames)
 static void test_the_game_can_be_played(void)
 {
     SDL_Joystick *pads[2];
-    assert(shell_disk(Image, &Places, true) && shell_open());
+    assert(shell_disk(Image, &Places, true));
+    open_shell();
     pads[0] = plug_in(), pads[1] = plug_in();
     for (int with = 0; with < 3; with++) {
         assert(shell_disk(Image, &Places, true)); /* the game has changed the memory */
@@ -861,7 +1130,8 @@ static void test_high_scores_last(void)
     uint8_t *sector = disk + HISCORE_SECTOR * SECTOR_SIZE, *file;
     size_t size;
     SDL_RemovePath(HISCORES);
-    assert(shell_disk(Image, &Places, true) && shell_open());
+    assert(shell_disk(Image, &Places, true));
+    open_shell();
     memcpy(images, sector, SECTOR_SIZE);
     press(SDL_SCANCODE_DELETE, 0, false);
     start_and_load_hiscores();
@@ -927,6 +1197,23 @@ static void until_3810(void)
         quit();
 }
 
+/* A key for the launch screen, before run_main */
+static void press_first(SDL_Scancode k)
+{
+    assert(SDL_Init(SDL_INIT_EVENTS));
+    press(k, 0, false);
+    release(k);
+}
+
+static void test_quit_leaves_no_session_log(void)
+{
+    const char *args[] = {Image, NULL};
+    SDL_RemovePath(SESSION);
+    press_first(SDL_SCANCODE_ESCAPE);
+    assert(run_main(nobody, args) == 0);
+    assert(!SDL_GetPathInfo(SESSION, NULL));
+}
+
 /* Both don't read hiscores.dat and don't write it, though the game writes its high scores. */
 static void test_a_replay_and_no_hiscores_leave_the_high_scores_alone(void)
 {
@@ -939,6 +1226,7 @@ static void test_a_replay_and_no_hiscores_leave_the_high_scores_alone(void)
     assert(SDL_SaveFile(HISCORES, Mine, sizeof Mine));
     memcpy(args, Recorded, sizeof Recorded);
     args[1] = Image;
+    press_first(SDL_SCANCODE_RETURN);
     assert(run_main(a_real_game, args) == 0);
     assert(rd32(rd32(HISCORE_LIST) + 0x12) == 100000 &&
            !memcmp(sector + 10, "\x00\x01\x86\xA0", 4));
@@ -947,11 +1235,13 @@ static void test_a_replay_and_no_hiscores_leave_the_high_scores_alone(void)
 
     memcpy(args, Replayed, sizeof Replayed);
     args[3] = Image;
+    press_first(SDL_SCANCODE_ESCAPE); /* it would quit on the launch screen */
     assert(run_main(until_3810, args) == 0);
     assert(printed_hash(3800, played));
     assert(!memcmp(sector + 10, "\x00\x01\x86\xA0", 4) && saved((const uint8_t *)Mine));
 
     args[0] = Image, args[1] = NULL; /* and without either, they're saved */
+    press_first(SDL_SCANCODE_RETURN);
     assert(run_main(a_real_game, args) == 0);
     assert(saved(sector));
     SDL_RemovePath(HISCORES);
@@ -963,7 +1253,8 @@ static void test_high_scores_last_though_a_save_fails(void)
 {
     uint8_t *sector = disk + HISCORE_SECTOR * SECTOR_SIZE;
     SDL_RemovePath(HISCORES);
-    assert(shell_disk(Image, &Places, true) && shell_open());
+    assert(shell_disk(Image, &Places, true));
+    open_shell();
     for (int closes = 0; closes < 2; closes++) {
         assert(SDL_CreateDirectory(HISCORES ".part"));
         sector[10]++; /* as the game does */
@@ -996,6 +1287,7 @@ int main(int argc, char **argv)
         test_high_scores_last();
         headless("none");
         test_high_scores_last_though_a_save_fails();
+        test_quit_leaves_no_session_log();
         test_a_replay_and_no_hiscores_leave_the_high_scores_alone();
         return 0;
     }
@@ -1003,12 +1295,12 @@ int main(int argc, char **argv)
     for (int i = 0; i < 2; i++) {
         headless(Drivers[i]);
         Clock = 0;
-        assert(shell_open());
+        open_shell();
         test_a_frame_takes_its_time();
         shell_close();
     }
     headless("none");
-    assert(shell_open());
+    open_shell();
     test_two_pads_are_the_two_joysticks();
     test_a_waiting_pad_takes_the_free_player();
     test_the_stick_moves_past_its_dead_zone();
@@ -1035,6 +1327,13 @@ int main(int argc, char **argv)
     test_a_log_that_cant_be_played_is_an_error();
     test_a_log_with_what_the_port_doesnt_write_is_played();
     test_a_stop_shows_why_and_can_be_replayed();
+    test_keys_pick_play_or_quit();
+    test_the_shells_keys_work_on_the_launch_screen();
+    test_a_held_key_doesnt_pick();
+    test_the_picked_line_stands_out();
+    test_the_mouse_points_and_clicks();
+    test_a_gamepad_works_on_the_launch_screen();
+    test_the_launch_screen_makes_no_difference_to_the_game();
     test_wrong_flags_print_the_usage();
     return 0;
 }

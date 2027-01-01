@@ -131,3 +131,7 @@ _Avoid_: platform, backend, runtime
 **Shell**:
 The program around the game that the player sees: the window, input and audio.
 _Avoid_: frontend
+
+**Launch screen**:
+What the shell shows before the game starts, in the look of the game's high scores. It has PLAY and QUIT. It's the port's own, and the game's clock only starts with PLAY.
+_Avoid_: menu, title screen (the game has its own), launcher (except in names)

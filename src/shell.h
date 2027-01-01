@@ -18,9 +18,10 @@ typedef struct {
 
    rodland [--log <input log> [--hash-at-end]] [--no-hiscores] [<disk image>]
 
-   --log plays that log (shell_play), and --hash-at-end goes with it. Without --log and
-   --no-hiscores, the high scores are kept (shell_disk). Anything else is 2, with the usage logged.
-   1 is for a disk image or a log that can't be used, and for a game that has stopped. */
+   The launch screen comes first (shell_launch). With --log, that log is played instead
+   (shell_play), and --hash-at-end goes with it. Without --log and --no-hiscores, the high scores
+   are kept (shell_disk). Anything else is 2, with the usage logged. 1 is for a disk image or a log
+   that can't be used, and for a game that has stopped. QUIT on the launch screen is 0. */
 int shell_main(int argc, char **argv, const ShellPlaces *places);
 
 /* Loads the disk image from the first of these that has it:
@@ -40,13 +41,17 @@ int shell_main(int argc, char **argv, const ShellPlaces *places);
    what it writes is gone afterwards. */
 bool shell_disk(const char *path, const ShellPlaces *places, bool hiscores);
 
-/* Opens the window, and the sound for a game that's about to start (host_init). False, with the
-   reason logged, if there can't be a window. */
+/* Opens the window. False, with the reason logged, if there can't be one. */
 bool shell_open(void);
 void shell_close(void);
 
-/* Plays a game from the entry image in ram until the player quits. Comes between shell_open and
-   shell_close.
+/* Shows the launch screen until the player picks PLAY. False if they quit. Comes between shell_open
+   and shell_play, and needs the entry image in ram, which it only reads. What's still held
+   afterwards doesn't reach the game. */
+bool shell_launch(void);
+
+/* Plays a game from the entry image in ram until the player quits, and opens the sound for it.
+   Comes between shell_open and shell_close.
 
    If log is NULL, the game's inputs are saved as last-session.log, or if it stops, as
    stop-<date>-<time>.log. Otherwise log is the path of an input log: the game gets its inputs, and
@@ -58,7 +63,8 @@ void shell_close(void);
 bool shell_play(const char *log, bool hash_at_end, const ShellPlaces *places);
 
 /* Comes at the start of each frame, right after host_run: shows and plays what the last frame did,
-   waits for the next one's time, and reads the inputs for it. False if the player has quit. */
+   waits for the next one's time, and reads the inputs for it. False if the player has quit. Needs
+   audio_open, as shell_play has done. */
 bool shell_frame(void);
 
 /* The disk image's path in the config at file, for SDL_free, or NULL. Saving writes the whole file:

@@ -32,6 +32,12 @@ mise run play-dev # the same on the development build
 mise run extract  # writes the entry image and every pack to out/, for the reverse-engineering tools
 ```
 
+## Launch screen
+
+The port opens on a launch screen. PLAY starts the game, and QUIT ends the port. The cursor keys, a gamepad's D-pad or the mouse move between the two. Return, Space, the gamepad's bottom face button or Start, or a click picks one. Escape or the gamepad's right face button quits, and F11, Alt+Enter and Ctrl+Q do the same as in the game.
+
+With `--log`, the port goes straight to [the replay](#replaying-a-game).
+
 ## Controls
 
 The first gamepad is player 1's joystick and the second is player 2's, with the bottom face button as fire. The keyboard has the original's own keys:

@@ -1,6 +1,6 @@
 # 04: A launch screen with PLAY and QUIT
 
-Status: ready-for-agent
+Status: ready-for-human
 
 **What to build:** The port opens on a launch screen like the Amiga port's, before the game starts. It has PLAY and QUIT for now. 05 and 07 add OPTIONS and NETPLAY.
 
@@ -15,11 +15,25 @@ Status: ready-for-agent
 
 **Blocked by:** 03 (Replay a game from its input log), because `--log` has to skip the screen.
 
-- [ ] PLAY starts the game, and QUIT, Escape, Ctrl+Q and closing the window end the port.
-- [ ] All of it works with the keyboard alone, with a gamepad alone and with the mouse alone, in a window and in fullscreen.
-- [ ] A gamepad that's plugged in on the launch screen works there, and in the game afterwards.
-- [ ] A game from PLAY has the same memory, frame for frame, as one that starts without the launch screen, however long that was open.
-- [ ] `--log` goes straight to the game.
+- [x] PLAY starts the game, and QUIT, Escape, Ctrl+Q and closing the window end the port.
+- [x] All of it works with the keyboard alone, with a gamepad alone and with the mouse alone, in a window and in fullscreen.
+- [x] A gamepad that's plugged in on the launch screen works there, and in the game afterwards.
+- [x] A game from PLAY has the same memory, frame for frame, as one that starts without the launch screen, however long that was open.
+- [x] `--log` goes straight to the game.
 - [ ] With the disk image, the screen looks like the Amiga port's next to it (for the developer to see).
-- [ ] `GLOSSARY.md` has the launch screen.
+- [x] `GLOSSARY.md` has the launch screen.
 - [ ] What every ticket has to do (`spec.md`).
+
+## Comments
+
+**2027-01-01:** `src/launcher.c` has the lines, what they look like and what the inputs do with them. The window and the loop around it are `shell_launch` in `src/shell.c`. `mise run test`'s 41 tests pass on macOS. What's left is for a human: the look, next to the Amiga port's and in a real window, with a real gamepad and mouse, and CI on all systems.
+
+**The palette at `$55B6`** has its colours in the Amiga's bit order, and `PaletteSet` turns them into the STE's. So the launch screen does that too.
+
+**The shadow isn't drawn,** because it's black on black. Nor is anything in the heading's colours yet, because no error can come up before 07.
+
+**Keys and buttons that are held when the game starts** don't count until they've been let go. The game also doesn't get the release of a key that it never got the press of. So the Return of an Alt+Enter in the game no longer leaves a stray code there either.
+
+**The sound** is opened in `shell_play` and no longer in `shell_open`, so there's none on the launch screen. The wait for a player in 06 can use that too.
+
+**What's tested where:** everything but `--log` and the missing session log after QUIT needs no disk image, so CI has it. With the disk image, a game of 3,800 frames from PLAY has the same memory as its replay, which skips the launch screen.
