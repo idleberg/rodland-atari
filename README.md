@@ -34,7 +34,7 @@ mise run extract  # writes the entry image and every pack to out/, for the rever
 
 ## Launch screen
 
-The port opens on a launch screen. PLAY starts the game, OPTIONS opens [the options](#options), and QUIT ends the port. The cursor keys, a gamepad's D-pad or the mouse move between them. Return, Space, the gamepad's bottom face button or Start, or a click picks one. Escape or the gamepad's right face button goes back, and on the first screen it quits. F11, Alt+Enter and Ctrl+Q do the same as in the game.
+The port opens on a launch screen. PLAY starts the game, NETPLAY hosts or joins [a network game](#netplay), OPTIONS opens [the options](#options), and QUIT ends the port. The cursor keys, a gamepad's D-pad or the mouse move between them. Return, Space, the gamepad's bottom face button or Start, or a click picks one. Escape or the gamepad's right face button goes back, and on the first screen it quits. F11, Alt+Enter and Ctrl+Q do the same as in the game.
 
 With `--log`, the port goes straight to [the replay](#replaying-a-game), and with `--host` and `--join` to [the network game](#netplay).
 
@@ -64,13 +64,20 @@ In [a network game](#netplay), the keyboard and both gamepads all play the playe
 
 ## Netplay
 
-Two players can play one game on two machines. The host is player 1 and the other one, who joins, is player 2. Both need the port and the disk image. The host starts first:
+Two players can play one game on two machines. The host is player 1 and the other one, who joins, is player 2. Both need the port and the disk image. On [the launch screen](#launch-screen), pick NETPLAY:
+
+1. The host picks **HOST A GAME** and START, and the port waits for a player.
+2. The other one picks **JOIN A GAME**, types or pastes the host's address into HOST, and presses Return. That can be a name, an IPv4 address or an IPv6 address.
+
+An address with its port, such as `192.168.1.20:7800` or `[2001:db8::20]:7800`, fills both HOST and PORT. Escape or the gamepad's right face button stops the wait. If something goes wrong before the game starts, such as a port that's taken or no answer from the host, the launch screen shows why in red. Correct it and pick START again.
+
+The same works from the command line, without the launch screen. This is the host:
 
 ```sh
 rodland --host
 ```
 
-Then the other one joins with the host's address, which can be a name, an IPv4 address or an IPv6 address:
+And this is the other one:
 
 ```sh
 rodland --join 192.168.1.20
@@ -81,8 +88,8 @@ On macOS, the program is `Rod-Land.app/Contents/MacOS/Rod-Land`, and `mise run p
 
 The host measures the connection for 2 seconds, and picks how long after a key is pressed it counts for both games. Then the game starts for both, and both print that delay, such as `rodland: netplay: delay 2 frames (40 ms)`. P, M and the other keys work on either machine, and for both.
 
-- **The port** is UDP 7777. For another one, the host gives it after `--host`, and the other player after the address: `--host 7800` and `--join 192.168.1.20:7800`.
-- **The delay** can be set by hand with `--delay <frames>` on the host, from 0 to 30. A frame is 20 ms. Try a longer one if the game keeps waiting for the other player.
+- **The port** is UDP 7777. For another one, both change PORT. On the command line, the host gives it after `--host`, and the other player after the address: `--host 7800` and `--join 192.168.1.20:7800`.
+- **The delay** can be set by hand on the host. Left and right change DELAY from AUTO to up to 30 frames, and on the command line it's `--delay <frames>`, from 0 to 30. A frame is 20 ms. Try a longer one if the game keeps waiting for the other player.
 - **Over the internet**, the host's router has to forward the port with IPv4, or let it through with IPv6. A VPN such as Tailscale works too.
 - **Both need the same disk image** and a port with the same version of netplay. Otherwise the host turns the other one away, and waits on. It can't be played with the Amiga port.
 - **It stops for both** if a player quits, if nothing comes from the other machine for 5 seconds, or if the two games have parted, which they should never do. The window then shows why.
@@ -99,7 +106,7 @@ On Wi-Fi, AWDL, a Mac's radio link for AirDrop and Handoff, can hold up everythi
 - **Or turn AWDL off** on both Macs, with `sudo ifconfig awdl0 down`. macOS turns it on again when something asks for it. To prevent that, turn off Handoff, AirPlay Receiver and Universal Control in System Settings, and set AirDrop to "No One". `sudo ifconfig awdl0 up` or a restart brings it back.
 - **Or use a cable** for one of the two.
 
-With AWDL on, the host picks a longer delay by itself. If the game still stutters, set a longer one with `--delay`.
+With AWDL on, the host picks a longer delay by itself. If the game still stutters, set a longer one by hand.
 
 ## Replaying a game
 

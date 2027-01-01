@@ -41,6 +41,15 @@ Net *net_host(uint16_t port, int delay, const uint8_t packs[32],
               const uint8_t hiscores[SECTOR_SIZE], char *err, size_t errlen);
 Net *net_join(const char *address, const uint8_t packs[32], char *err, size_t errlen);
 
+/* Cuts an address like that, in place, where its name ends, and gives both, or NULL for the port if
+   it has none. False if there's no sense in it. */
+#define NET_ADDRESS_SIZE 256 /* with its 0. net_join cuts a longer one */
+bool net_split(char *address, char **name, char **port);
+
+/* Whether that's a port, and what to say if it isn't */
+#define NET_BAD_PORT "the port has to be from 1 to 65535"
+bool net_is_port(const char *s);
+
 /* Ends the game for the other peer too, at once. It's told why, or that this player has left if
    that's NULL. Frees n. */
 void net_close(Net *n, const char *why);

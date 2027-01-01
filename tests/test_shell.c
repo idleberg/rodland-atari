@@ -916,44 +916,58 @@ static void test_a_stop_shows_why_and_can_be_replayed(void)
 
 #define PICKED "\xAA\xBB\xDD" /* $ABD, */
 #define OTHER "\x77\x44\x00"  /* and $740 */
+#define WRONG "\xFF\x00\x00"  /* what's wrong, as the high scores' heading */
+#define HINT "\xFF\xFF\xFF"
 
 static void open_launch_screen(void)
 {
     headless("none");
     memset(ram, 0, RAM_SIZE); /* in the font, a pixel of a letter is a 0 */
-    memcpy(ram + 0x55B8, "\x0A\xBD\x07\x40", 4);
+    memcpy(ram + 0x55B8, "\x0A\xBD\x07\x40\x0F\x00", 6);
+    memcpy(ram + 0x55B6 + 2 * 12, "\x0F\xFF\x0F\xFF", 4); /* a hint in one colour can be read */
     for (int y = 0; y < 8; y++) {
-        ram[0xE176 + 4 * y] = 0xFF;     /* colour 1 */
-        ram[0xE196 + 4 * y + 1] = 0xFF; /* and 2 */
+        ram[0xE156 + 4 * y] = ram[0xE156 + 4 * y + 1] = 0xFF; /* colour 3, */
+        ram[0xE176 + 4 * y] = 0xFF;                           /* 1 */
+        ram[0xE196 + 4 * y + 1] = 0xFF;                       /* and 2 */
     }
     assert(shell_open());
+}
+
+/* Whether the launch screen ends with PLAY, and not with QUIT */
+static bool launch(void)
+{
+    Net *net;
+    bool play = shell_launch(&net);
+    assert(!net);
+    return play;
 }
 
 /* A key for the launch screen, and whether the game starts with that. */
 static void test_keys_pick_play_or_quit(void)
 {
     static const struct {
-        SDL_Scancode keys[4];
+        SDL_Scancode keys[5];
         bool play;
     } Picks[] = {
         {{SDL_SCANCODE_RETURN}, true},
         {{SDL_SCANCODE_SPACE}, true},
-        {{SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN}, false},
-        {{SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_SPACE}, false},
+        {{SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN}, false},
+        {{SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_SPACE}, false},
         {{SDL_SCANCODE_DOWN, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN}, true},
         {{SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN}, true},
         {{SDL_SCANCODE_UP, SDL_SCANCODE_RETURN}, false}, /* round the top, */
-        {{SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN},
+        {{SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN,
+          SDL_SCANCODE_RETURN},
          true}, /* and the bottom */
         {{SDL_SCANCODE_P, SDL_SCANCODE_ESCAPE}, false},
     };
     open_launch_screen();
     for (int i = 0; i < (int)SDL_arraysize(Picks); i++) {
-        for (int k = 0; k < 4 && Picks[i].keys[k]; k++) {
+        for (int k = 0; k < 5 && Picks[i].keys[k]; k++) {
             press(Picks[i].keys[k], 0, false);
             release(Picks[i].keys[k]);
         }
-        assert(shell_launch() == Picks[i].play);
+        assert(launch() == Picks[i].play);
     }
     shell_close();
 }
@@ -962,19 +976,19 @@ static void test_the_shells_keys_work_on_the_launch_screen(void)
 {
     open_launch_screen();
     press(SDL_SCANCODE_Q, SDL_KMOD_LCTRL, false);
-    assert(!shell_launch());
+    assert(!launch());
     quit();
-    assert(!shell_launch());
+    assert(!launch());
     press(SDL_SCANCODE_RETURN, 0, false); /* and if the window is closed right after that */
     quit();
-    assert(!shell_launch());
+    assert(!launch());
 
     press(SDL_SCANCODE_F11, 0, false);
     press(SDL_SCANCODE_ESCAPE, 0, false);
-    assert(!shell_launch() && fullscreen());
+    assert(!launch() && fullscreen());
     press(SDL_SCANCODE_RETURN, SDL_KMOD_LALT, false); /* which doesn't pick PLAY */
     press(SDL_SCANCODE_ESCAPE, 0, false);
-    assert(!shell_launch() && !fullscreen());
+    assert(!launch() && !fullscreen());
     shell_close();
 }
 
@@ -985,35 +999,37 @@ static void test_a_held_key_doesnt_pick(void)
     press(SDL_SCANCODE_SPACE, 0, true);
     press(SDL_SCANCODE_UP, 0, false);
     press(SDL_SCANCODE_RETURN, 0, false);
-    assert(!shell_launch());
+    assert(!launch());
     shell_close();
 }
 
 /* A letter's 8 by 8 pixels, 3 times as large */
 #define LETTER (3 * 8 * 3 * 8)
 
-/* Whether the window has PLAY, OPTIONS and QUIT in the middle of it, in these colours, on black. */
-static bool shows_the_first_step(const char *play, const char *options, const char *quit)
+/* Whether the window has PLAY, NETPLAY, OPTIONS and QUIT in the middle of it, in these colours for
+   the first and the last, on black. */
+static bool shows_the_first_step(const char *play, const char *quit)
 {
-    const Uint8 *p = (const Uint8 *)play, *o = (const Uint8 *)options, *q = (const Uint8 *)quit;
-    return count_pixels(80, 88, p[0], p[1], p[2]) == 4 * LETTER &&
-           count_pixels(96, 104, o[0], o[1], o[2]) == 7 * LETTER &&
-           count_pixels(112, 120, q[0], q[1], q[2]) == 4 * LETTER &&
-           count_pixels(0, SCREEN_H, 0, 0, 0) == 3 * SCREEN_W * 3 * SCREEN_H - 15 * LETTER;
+    const Uint8 *p = (const Uint8 *)play, *q = (const Uint8 *)quit;
+    return count_pixels(72, 80, p[0], p[1], p[2]) == 4 * LETTER &&
+           count_pixels(88, 96, 0x77, 0x44, 0x00) == 7 * LETTER &&
+           count_pixels(104, 112, 0x77, 0x44, 0x00) == 7 * LETTER &&
+           count_pixels(120, 128, q[0], q[1], q[2]) == 4 * LETTER &&
+           count_pixels(0, SCREEN_H, 0, 0, 0) == 3 * SCREEN_W * 3 * SCREEN_H - 22 * LETTER;
 }
 
 static void test_the_picked_line_stands_out(void)
 {
     open_launch_screen();
     press(SDL_SCANCODE_RETURN, 0, false);
-    assert(shell_launch() && shows_the_first_step(PICKED, OTHER, OTHER));
+    assert(launch() && shows_the_first_step(PICKED, OTHER));
     press(SDL_SCANCODE_UP, 0, false);
     press(SDL_SCANCODE_RETURN, 0, false);
-    assert(!shell_launch() && shows_the_first_step(OTHER, OTHER, PICKED));
+    assert(!launch() && shows_the_first_step(OTHER, PICKED));
 
     memset(ram + 0x2804 + 0x3E0 + 16 * 'P', 0xF0, 16); /* half of it isn't the letter's */
     press(SDL_SCANCODE_RETURN, 0, false);
-    assert(shell_launch() && count_pixels(80, 88, 0xAA, 0xBB, 0xDD) == 4 * LETTER - LETTER / 2);
+    assert(launch() && count_pixels(72, 80, 0xAA, 0xBB, 0xDD) == 4 * LETTER - LETTER / 2);
     shell_close();
 }
 
@@ -1039,29 +1055,29 @@ static void test_the_mouse_points_and_clicks(void)
         float x, y;
         bool on_quit;
     } Places[] = {
-        {144, 112, true},  {175, 119, true},  {160, 116, true}, /* in QUIT's letters */
-        {143, 116, false}, {177, 116, false}, {-60, 116, false},
-        {160, 129, false}, {160, 180, false},
+        {144, 120, true},  {175, 127, true},  {160, 124, true}, /* in QUIT's letters */
+        {143, 124, false}, {177, 124, false}, {-60, 124, false},
+        {160, 137, false}, {160, 188, false},
     };
     open_launch_screen();
     for (int full = 0; full < 2; full++) {
         for (int i = 0; i < (int)SDL_arraysize(Places); i++) {
             mouse(Places[i].x, Places[i].y, 0);
             press(SDL_SCANCODE_RETURN, 0, false);
-            assert(shell_launch() == !Places[i].on_quit);
+            assert(launch() == !Places[i].on_quit);
             mouse(Places[i].x, Places[i].y, SDL_BUTTON_LEFT);
             press(SDL_SCANCODE_RETURN, 0, false);
-            assert(shell_launch() == !Places[i].on_quit);
+            assert(launch() == !Places[i].on_quit);
         }
-        mouse(160, 116, SDL_BUTTON_RIGHT); /* which does nothing */
+        mouse(160, 124, SDL_BUTTON_RIGHT); /* which does nothing */
         press(SDL_SCANCODE_RETURN, 0, false);
-        assert(shell_launch());
-        mouse(160, 116, 0);
-        mouse(150, 82, SDL_BUTTON_LEFT); /* and this picks PLAY by itself */
-        assert(shell_launch());
+        assert(launch());
+        mouse(160, 124, 0);
+        mouse(150, 74, SDL_BUTTON_LEFT); /* and this picks PLAY by itself */
+        assert(launch());
         press(SDL_SCANCODE_F11, 0, false);
         press(SDL_SCANCODE_ESCAPE, 0, false);
-        assert(!shell_launch() && fullscreen() == !full);
+        assert(!launch() && fullscreen() == !full);
     }
     shell_close();
 }
@@ -1092,7 +1108,7 @@ static bool launch_with_pad(const SDL_GamepadButton *buttons)
 {
     SDL_Thread *hands = SDL_CreateThread(use_pad, "hands", (void *)buttons);
     assert(hands);
-    bool play = shell_launch();
+    bool play = launch();
     SDL_WaitThread(hands, NULL);
     return play;
 }
@@ -1100,7 +1116,7 @@ static bool launch_with_pad(const SDL_GamepadButton *buttons)
 static void test_a_gamepad_works_on_the_launch_screen(void)
 {
     static const struct {
-        SDL_GamepadButton buttons[4];
+        SDL_GamepadButton buttons[5];
         bool play;
     } Picks[] = {
         {{SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_INVALID}, true},
@@ -1109,8 +1125,8 @@ static void test_a_gamepad_works_on_the_launch_screen(void)
         {{SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_START,
           SDL_GAMEPAD_BUTTON_INVALID},
          true},
-        {{SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_START,
-          SDL_GAMEPAD_BUTTON_INVALID},
+        {{SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
+          SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_INVALID},
          false},
         {{SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_INVALID},
          false},
@@ -1160,17 +1176,19 @@ static void open_options(bool swap, bool full)
     open_launch_screen();
     for (int c = ' '; c < 0x60; c++)
         ram[0x2804 + 0x3E0 + 16 * c] = (uint8_t)~c;
+    memset(ram + 0x2804 + 0x3E0 + 16 * ' ', 0xFF, 16); /* nothing of it is to be seen */
 }
 
 /* Goes to OPTIONS, presses these keys, up to a 0, and closes the window there. */
 static void in_options(const SDL_Scancode *keys)
 {
     press(SDL_SCANCODE_DOWN, 0, false);
+    press(SDL_SCANCODE_DOWN, 0, false);
     press(SDL_SCANCODE_RETURN, 0, false);
     while (*keys)
         press(*keys++, 0, false);
     quit();
-    assert(!shell_launch());
+    assert(!launch());
 }
 
 /* Whether OPTIONS has these values, and the line from 0 to 2 that's picked. Each is where it always
@@ -1223,51 +1241,53 @@ static void test_options_has_the_players_and_the_window(void)
     in_options(After[0].keys);
     assert(options_are(true, true, 0));
     in_options(back);
-    assert(!strcmp(shown(80, OTHER), "                  PLAY"));
-    assert(!strcmp(shown(96, PICKED), "                OPTIONS"));
-    assert(!strcmp(shown(112, OTHER), "                  QUIT"));
+    assert(!strcmp(shown(72, OTHER), "                  PLAY"));
+    assert(!strcmp(shown(88, OTHER), "                NETPLAY"));
+    assert(!strcmp(shown(104, PICKED), "                OPTIONS"));
+    assert(!strcmp(shown(120, OTHER), "                  QUIT"));
     shell_close();
 }
 
 static void test_the_mouse_changes_the_options(void)
 {
     open_options(false, false);
-    mouse(160, 100, SDL_BUTTON_LEFT); /* OPTIONS */
+    mouse(160, 108, SDL_BUTTON_LEFT); /* OPTIONS */
     mouse(170, 84, SDL_BUTTON_LEFT);  /* player 1's value */
     mouse(80, 116, 0);
     quit();
-    assert(!shell_launch() && options_are(true, false, 2));
-    mouse(160, 100, SDL_BUTTON_LEFT);
+    assert(!launch() && options_are(true, false, 2));
+    mouse(160, 108, SDL_BUTTON_LEFT);
     mouse(239, 100, SDL_BUTTON_LEFT); /* the end of player 2's line */
     mouse(240, 84, SDL_BUTTON_LEFT);  /* next to player 1's */
     mouse(170, 84, SDL_BUTTON_RIGHT);
     quit();
-    assert(!shell_launch() && options_are(false, false, 1));
-    mouse(160, 100, SDL_BUTTON_LEFT);
+    assert(!launch() && options_are(false, false, 1));
+    mouse(160, 108, SDL_BUTTON_LEFT);
     mouse(75, 116, SDL_BUTTON_LEFT); /* FULLSCREEN */
     quit();
-    assert(!shell_launch() && options_are(false, true, 2));
+    assert(!launch() && options_are(false, true, 2));
     shell_close();
 }
 
 static void test_a_gamepad_changes_the_options(void)
 {
     static const struct {
-        SDL_GamepadButton buttons[8];
+        SDL_GamepadButton buttons[9];
         bool swap, full;
     } After[] = {
-        {{SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_DPAD_LEFT,
-          SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_INVALID},
+        {{SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_SOUTH,
+          SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_EAST,
+          SDL_GAMEPAD_BUTTON_INVALID},
          true,
          false},
-        {{SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_DPAD_UP,
-          SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_EAST,
-          SDL_GAMEPAD_BUTTON_INVALID},
+        {{SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_START,
+          SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_EAST,
+          SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_INVALID},
          false,
          true},
-        {{SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
-          SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_EAST,
-          SDL_GAMEPAD_BUTTON_INVALID},
+        {{SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_START,
+          SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST,
+          SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_INVALID},
          true,
          false},
     };
@@ -1281,21 +1301,255 @@ static void test_a_gamepad_changes_the_options(void)
     }
 }
 
+/* Goes to one of the two forms from the first step. */
+static void go_to(bool join)
+{
+    press(SDL_SCANCODE_DOWN, 0, false);
+    press(SDL_SCANCODE_RETURN, 0, false);
+    if (join)
+        press(SDL_SCANCODE_DOWN, 0, false);
+    press(SDL_SCANCODE_RETURN, 0, false);
+}
+
+/* Whether the launch screen has had these three lines, with the one from 0 to 2 picked. */
+static bool form_was(const char *const lines[3], int picked)
+{
+    for (int i = 0; i < 3; i++)
+        if (strcmp(shown(80 + 16 * i, i == picked ? PICKED : OTHER), lines[i]))
+            return false;
+    return true;
+}
+
+/* ...once the window is closed there */
+static bool form_is(const char *const lines[3], int picked)
+{
+    quit();
+    assert(!launch());
+    return form_was(lines, picked);
+}
+
+static void test_netplay_has_a_form_for_either_side(void)
+{
+    open_options(false, false);
+    press(SDL_SCANCODE_DOWN, 0, false);
+    press(SDL_SCANCODE_RETURN, 0, false);
+    quit();
+    assert(!launch());
+    assert(!strcmp(shown(88, PICKED), "              HOST A GAME"));
+    assert(!strcmp(shown(104, OTHER), "              JOIN A GAME"));
+    go_to(false);
+    assert(form_is((const char *[]){"              PORT  7777", "              DELAY <AUTO>",
+                                    "              START"},
+                   2));
+    go_to(true);
+    assert(form_is((const char *[]){"     HOST", "     PORT 7777", "     START"}, 0));
+    go_to(true);
+    press(SDL_SCANCODE_ESCAPE, 0, false);
+    press(SDL_SCANCODE_ESCAPE, 0, false);
+    press(SDL_SCANCODE_ESCAPE, 0, false); /* and that quits */
+    assert(!launch() && !strcmp(shown(88, PICKED), "                NETPLAY"));
+    shell_close();
+}
+
+/* Types this. It has to stay where it is until it's read. */
+static void enter(const char *text)
+{
+    SDL_Event e = {.text = {.type = SDL_EVENT_TEXT_INPUT, .text = text}};
+    assert(SDL_PushEvent(&e));
+}
+
+static bool takes_text(void)
+{
+    SDL_Window **windows = SDL_GetWindows(NULL);
+    bool on = SDL_TextInputActive(windows[0]);
+    SDL_free(windows);
+    return on;
+}
+
+/* The same with just HOST and PORT, for the form to join */
+static bool join_form_was(const char *address, const char *port, int picked)
+{
+    char lines[2][SCREEN_W / 8 + 1];
+    SDL_snprintf(lines[0], sizeof lines[0], "     HOST%s%s", *address ? " " : "", address);
+    SDL_snprintf(lines[1], sizeof lines[1], "     PORT%s%s", *port ? " " : "", port);
+    return form_was((const char *[]){lines[0], lines[1], "     START"}, picked);
+}
+
+static bool join_form_is(const char *address, const char *port, int picked)
+{
+    quit();
+    assert(!launch());
+    return join_form_was(address, port, picked);
+}
+
+static void test_fields_take_what_is_typed(void)
+{
+    open_options(false, false);
+    go_to(true);
+    enter("x\xC3\xA4 y!");
+    enter("-1.Example");
+    enter("s");
+    press(SDL_SCANCODE_BACKSPACE, 0, false);
+    press(SDL_SCANCODE_DOWN, 0, false);
+    press(SDL_SCANCODE_BACKSPACE, 0, false);
+    press(SDL_SCANCODE_BACKSPACE, 0, true); /* held */
+    enter("a8:9");
+    enter("06");
+    assert(join_form_is("XY-1.EXAMPLE", "77890", 1) && takes_text());
+
+    go_to(true);
+    press(SDL_SCANCODE_BACKSPACE, 0, false);          /* there's nothing */
+    enter("2001:0db8:85a3:0000:0000:8a2e:0370:7334"); /* its end is shown */
+    assert(join_form_is("0000:0000:8A2E:0370:7334", "7777", 0));
+
+    go_to(true);
+    press(SDL_SCANCODE_UP, 0, false); /* START takes none */
+    enter("1");
+    press(SDL_SCANCODE_BACKSPACE, 0, false);
+    assert(join_form_is("", "7777", 2) && !takes_text());
+
+    go_to(false);
+    press(SDL_SCANCODE_UP, 0, false);
+    press(SDL_SCANCODE_UP, 0, false);
+    press(SDL_SCANCODE_BACKSPACE, 0, false);
+    assert(form_is((const char *[]){"              PORT  777", "              DELAY <AUTO>",
+                                    "              START"},
+                   0));
+    shell_close();
+}
+
+/* Into a field with something in it already */
+static void test_an_address_with_its_port_pasted_into_host_fills_both(void)
+{
+    static const struct {
+        const char *text, *address, *port;
+    } Pastes[] = {
+        {"192.168.1.20:7800", "192.168.1.20", "7800"},
+        {"[2001:db8::20]:7800", "2001:DB8::20", "7800"},
+        {"2001:db8::20", "2001:DB8::20", "7777"},
+        {"[::1]", "::1", "7777"},
+        {" rodland.example \r\n", "RODLAND.EXAMPLE", "7777"},
+        {"rodland.example:7800 or so", "RODLAND.EXAMPLE", "7800"},
+        {"", "OLD", "7777"},
+        {"192.168.1.20:655350", "192.168.1.20:655350", "7777"}, /* START says what's wrong */
+    };
+    open_options(false, false);
+    for (int i = 0; i < (int)SDL_arraysize(Pastes); i++) {
+        assert(SDL_SetClipboardText(Pastes[i].text));
+        go_to(true);
+        enter("old");
+        press(SDL_SCANCODE_V, i % 2 ? SDL_KMOD_LGUI : SDL_KMOD_RCTRL, false);
+        assert(join_form_is(Pastes[i].address, Pastes[i].port, 0));
+    }
+    assert(SDL_SetClipboardText("7800"));
+    go_to(true);
+    press(SDL_SCANCODE_V, 0, false); /* without Ctrl, it's just a key */
+    press(SDL_SCANCODE_DOWN, 0, false);
+    press(SDL_SCANCODE_V, SDL_KMOD_LCTRL, false);
+    assert(join_form_is("", "7800", 1));
+    shell_close();
+}
+
+/* Goes to the form to host, picks the delay there and presses these keys, up to a 0. Whether it's
+   still picked then, with this value and this line below. */
+static bool delay_is(const SDL_Scancode *keys, const char *value, const char *hint)
+{
+    char line[SCREEN_W / 8 + 1];
+    SDL_snprintf(line, sizeof line, "              DELAY <%s>", value);
+    go_to(false);
+    press(SDL_SCANCODE_UP, 0, false);
+    while (*keys)
+        press(*keys++, 0, false);
+    return form_is((const char *[]){"              PORT  7777", line, "              START"}, 1) &&
+           !strcmp(shown(152, HINT), hint) && !*shown(168, HINT);
+}
+
+static void test_the_delay_is_auto_or_up_to_30_frames(void)
+{
+    static const SDL_Scancode none[] = {0}, right[] = {SDL_SCANCODE_RIGHT, 0},
+                              left[] = {SDL_SCANCODE_LEFT, 0},
+                              picked[] = {SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE, 0},
+                              round[] = {SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, 0},
+                              back[] = {SDL_SCANCODE_RIGHT, SDL_SCANCODE_LEFT, 0};
+    static const char Auto[] = "    AUTO DELAY: PICKED FROM THE PING";
+    open_options(false, false);
+    assert(delay_is(none, "AUTO", Auto));
+    assert(delay_is(right, "   1", "           INPUT DELAY: 20 MS"));
+    assert(delay_is(left, "  30", "          INPUT DELAY: 600 MS"));
+    assert(delay_is(picked, "   2", "           INPUT DELAY: 40 MS"));
+    assert(delay_is(round, "AUTO", Auto) && delay_is(back, "AUTO", Auto));
+    go_to(false);
+    mouse(160, 100, SDL_BUTTON_LEFT);
+    assert(form_is((const char *[]){"              PORT  7777", "              DELAY <   1>",
+                                    "              START"},
+                   1));
+    shell_close();
+}
+
+static void test_a_line_below_says_what_the_picked_field_is_for(void)
+{
+    open_options(false, false);
+    go_to(true);
+    assert(join_form_is("", "7777", 0));
+    assert(!strcmp(shown(152, HINT), "     THE HOST'S NAME OR IP ADDRESS"));
+    go_to(true);
+    mouse(60, 100, SDL_BUTTON_LEFT); /* which doesn't start it */
+    assert(join_form_is("", "7777", 1));
+    assert(!strcmp(shown(152, HINT), "            THE HOST'S PORT"));
+    go_to(false);
+    mouse(130, 84, SDL_BUTTON_LEFT);
+    quit();
+    assert(!launch() && !strcmp(shown(152, HINT), "          THE PORT TO WAIT ON"));
+    go_to(false);
+    memcpy(ram + 0x55B6 + 2 * 12, "\x09\x99", 2);
+    press(SDL_SCANCODE_UP, 0, false);
+    quit();
+    assert(!launch());
+    assert(count_pixels(152, 160, 255, 255, 255) > 0);    /* it's in white, */
+    assert(count_pixels(152, 160, 0x99, 0x99, 0x99) > 0); /* and in grey */
+    go_to(false);                                         /* START needs none */
+    quit();
+    assert(!launch() && !count_pixels(130, SCREEN_H, 255, 255, 255));
+    shell_close();
+}
+
+/* Where the next letter goes, in the last two rows of a letter. In the picked line's colours too.
+ */
+static void test_a_picked_field_has_a_cursor(void)
+{
+    open_options(false, false);
+    memset(ram + 0x2804 + 0x3E0, 0xFF, 16 * 0x60); /* no letter is to be seen */
+    for (int length = 0; length < 2; length++) {
+        go_to(true);
+        if (length)
+            enter("a");
+        quit();
+        assert(!launch());
+        assert(count_pixels(0, SCREEN_H, 0xAA, 0xBB, 0xDD) == LETTER / 4);
+        assert(count_pixels(86, 88, 0xAA, 0xBB, 0xDD) == LETTER / 4);
+    }
+    go_to(false);
+    quit();
+    assert(!launch() && !count_pixels(0, SCREEN_H, 0xAA, 0xBB, 0xDD));
+    shell_close();
+}
+
 /* Before the game, so they're there though that's killed. */
 static void test_the_options_are_saved_when_the_launch_screen_ends(void)
 {
-    static const SDL_Scancode Change[] = {SDL_SCANCODE_DOWN,   SDL_SCANCODE_RETURN,
-                                          SDL_SCANCODE_LEFT,   SDL_SCANCODE_UP,
-                                          SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE};
+    static const SDL_Scancode Change[] = {
+        SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN,   SDL_SCANCODE_RETURN, SDL_SCANCODE_LEFT,
+        SDL_SCANCODE_UP,   SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE};
     for (int play = 0; play < 2; play++) {
         assert(config_save(CONFIG, &(ShellConfig){"/remembered.stx", false, false}));
         start_again();
         open_launch_screen();
         for (int i = 0; i < (int)SDL_arraysize(Change); i++)
             press(Change[i], 0, false);
-        press(play ? SDL_SCANCODE_UP : SDL_SCANCODE_DOWN, 0, false); /* from OPTIONS */
+        for (int i = 0; i < (play ? 2 : 1); i++) /* from OPTIONS */
+            press(play ? SDL_SCANCODE_UP : SDL_SCANCODE_DOWN, 0, false);
         press(SDL_SCANCODE_RETURN, 0, false);
-        assert(shell_launch() == play);
+        assert(launch() == play);
         assert(config_is(CONFIG, "/remembered.stx", true, true));
         shell_close();
     }
@@ -1481,6 +1735,51 @@ static bool netplay_host_game(void (*player)(void))
     return ok;
 }
 
+/* ...and from here on, the same from the launch screen. These pick START in a form. */
+static void enter_test_port(void)
+{
+    for (int i = 0; i < 4; i++)
+        press(SDL_SCANCODE_BACKSPACE, 0, false);
+    enter(QUOTED(NET_TEST_PORT));
+}
+
+/* With the same delay as open_netplay_host */
+static void host_on_the_launch_screen(void)
+{
+    go_to(false);
+    press(SDL_SCANCODE_UP, 0, false);
+    press(SDL_SCANCODE_RIGHT, 0, false);
+    press(SDL_SCANCODE_RIGHT, 0, false);
+    press(SDL_SCANCODE_UP, 0, false);
+    enter_test_port();
+    press(SDL_SCANCODE_UP, 0, false);
+    press(SDL_SCANCODE_RETURN, 0, false);
+}
+
+/* From the field, with the port typed after the address */
+static void join_on_the_launch_screen(void)
+{
+    go_to(true);
+    enter(NET_TEST_ADDRESS);
+    press(SDL_SCANCODE_RETURN, 0, false);
+}
+
+static bool play_from_the_launch_screen(void (*start)(void), void (*player)(void))
+{
+    Net *net;
+    SDL_TimerID timer = SDL_AddTimer(60000, too_long, NULL);
+    in_a_hurry(player);
+    memset(ram, 0, RAM_SIZE);
+    assert(shell_open());
+    start();
+    assert(shell_launch(&net) && net && net_connected(net));
+    assert(!takes_text());
+    bool ok = shell_play(NULL, false, net, &Places);
+    game_over();
+    SDL_RemoveTimer(timer);
+    return ok;
+}
+
 /* On either side: a key and both pads, with these frames after the start, and the memory's hash.
    The key for the game is pressed on both at once. */
 static void play_a_bit(long start, SDL_Scancode key)
@@ -1541,9 +1840,8 @@ static void joiners_bit(void) { play_a_bit(34, SDL_SCANCODE_M); }
 /* The netplay host's high scores in test_two_processes_play_the_same_game */
 #define NETPLAY_HOSTS_HISCORES 0x5A
 
-static void join_the_same_game(void)
+static void joiner_has_played_the_same_game(void)
 {
-    assert(!play_in(open_joiner(Packs), joiners_bit, NULL)); /* the netplay host quits first */
     shell_close();
     assert(strstr(Said, "delay 2 frames (40 ms)") && strstr(Said, GONE));
     for (unsigned i = 0; i < SECTOR_SIZE; i++)
@@ -1551,16 +1849,30 @@ static void join_the_same_game(void)
     puts(hex(Noted));
 }
 
+/* The netplay host quits first. */
+static void join_the_same_game(void)
+{
+    assert(!play_in(open_joiner(Packs), joiners_bit, NULL));
+    joiner_has_played_the_same_game();
+}
+
+static void join_the_same_game_from_the_launch_screen(void)
+{
+    assert(!play_from_the_launch_screen(join_on_the_launch_screen, joiners_bit));
+    joiner_has_played_the_same_game();
+}
+
 /* The netplay host has the players swapped, and the joiner doesn't. */
-static void test_two_processes_play_the_same_game(const char *drop)
+static void test_two_processes_play_the_same_game(const char *drop, bool launched)
 {
     char log[256];
     remove_stop_logs();
     start_with(true, false);
     memset(disk + HISCORE_SECTOR * SECTOR_SIZE, NETPLAY_HOSTS_HISCORES, SECTOR_SIZE);
     set_drop(drop);
-    FILE *joiner = start_joiner("play", drop);
-    assert(netplay_host_game(netplay_hosts_bit));
+    FILE *joiner = start_joiner(launched ? "launch" : "play", drop);
+    assert(launched ? play_from_the_launch_screen(host_on_the_launch_screen, netplay_hosts_bit)
+                    : netplay_host_game(netplay_hosts_bit));
     set_drop("0");
     assert(joiner_ends(joiner));
     shell_close();
@@ -1669,6 +1981,149 @@ static void test_a_joiner_that_is_turned_away_is_told_why(void)
     assert(!SDL_GetPathInfo(FOLDER "net-join.log", NULL)); /* there was no game */
 }
 
+/* To the form, where START is still picked */
+static void test_going_back_from_the_wait_frees_the_port(void)
+{
+    static const SDL_GamepadButton Pads[] = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST,
+                                             SDL_GAMEPAD_BUTTON_EAST,  SDL_GAMEPAD_BUTTON_EAST,
+                                             SDL_GAMEPAD_BUTTON_EAST,  SDL_GAMEPAD_BUTTON_INVALID};
+    open_options(false, false);
+    host_on_the_launch_screen();
+    press(SDL_SCANCODE_ESCAPE, 0, false);
+    press(SDL_SCANCODE_RETURN, 0, false);
+    quit();
+    assert(!launch() && !strcmp(shown(96, PICKED), "          WAITING FOR A PLAYER"));
+    host_on_the_launch_screen();
+    press(SDL_SCANCODE_ESCAPE, 0, false);
+    assert(form_is((const char *[]){"              PORT  " QUOTED(NET_TEST_PORT),
+                                    "              DELAY <   2>", "              START"},
+                   2));
+    host_on_the_launch_screen();
+    press(SDL_SCANCODE_ESCAPE, 0, false);
+    assert(!launch_with_pad(Pads)); /* from the form there, the third one back quits */
+    unplug(Pad);
+
+    join_on_the_launch_screen(); /* where nobody is */
+    quit();
+    assert(!launch() && !strcmp(shown(96, PICKED), "         CONNECTING TO THE HOST"));
+    join_on_the_launch_screen();
+    press(SDL_SCANCODE_ESCAPE, 0, false);
+    assert(join_form_is("127.0.0.1", QUOTED(NET_TEST_PORT), 0));
+    shell_close();
+}
+
+/* Whether that's in the line below the form, in red */
+static bool wrong_is(const char *why, const char *more)
+{
+    const char *line = shown(152, WRONG);
+    if (strcmp(line + strspn(line, " "), why))
+        return false;
+    line = shown(168, WRONG);
+    return !strcmp(line + strspn(line, " "), more);
+}
+
+static Net *InTheWay; /* the connection that has the port, or NULL */
+
+/* The player, when START has failed: picks it again if they can do something about it, and then
+   closes the window. */
+static void SDLCALL see_it_fail(void *userdata, int category, SDL_LogPriority priority,
+                                const char *text)
+{
+    SDL_GetDefaultLogOutputFunction()(userdata, category, priority, text);
+    if (strncmp(text, "rodland: ", 9) != 0)
+        return;
+    if (InTheWay) {
+        net_close(InTheWay, NULL);
+        press(SDL_SCANCODE_RETURN, 0, false);
+    }
+    InTheWay = NULL;
+    quit();
+}
+
+static void fill_in_and_start(const char *address, const char *port)
+{
+    go_to(address);
+    if (address)
+        enter(address);
+    press(address ? SDL_SCANCODE_DOWN : SDL_SCANCODE_UP, 0, false);
+    if (!address)
+        press(SDL_SCANCODE_UP, 0, false);
+    for (int i = 0; i < 4; i++)
+        press(SDL_SCANCODE_BACKSPACE, 0, false);
+    enter(port);
+    press(SDL_SCANCODE_RETURN, 0, false);
+}
+
+#define BAD_PORT "THE PORT HAS TO BE FROM 1 TO 65535"
+
+/* One of them takes 5 seconds. */
+static void test_what_goes_wrong_is_on_the_form_with_the_fields_as_they_were(void)
+{
+    static const struct {
+        const char *address, *port, *why;
+        bool at_once; /* without trying */
+    } Tries[] = {
+        {"", "7777", "TYPE THE HOST'S ADDRESS", true},
+        {":7800", "7777", "THAT ISN'T AN ADDRESS", true},
+        {"127.0.0.1:655350", "7777", BAD_PORT, true},
+        {"127.0.0.1:78X00", "7777", BAD_PORT, true},
+        {"127.0.0.1:", "7777", BAD_PORT, true},
+        {"127.0.0.1", "0", BAD_PORT, true},
+        {"127.0.0.1", "", BAD_PORT, true},
+        {"127.0.0.1", "65536", BAD_PORT, true},
+        {"NOBODY.INVALID", "7777", "CAN'T FIND NOBODY.INVALID", false},
+        {"127.0.0.1", "47779", "NO ANSWER FROM THE HOST", false},
+        {"127.0.0.1", QUOTED(NET_TEST_PORT), "THE HOST HAS ANOTHER DISK IMAGE", false},
+    };
+    Net *netplay_host = open_netplay_host();
+    SDL_SetAtomicInt(&Pumping, 1);
+    SDL_Thread *thread = SDL_CreateThread(pump, "netplay host", netplay_host);
+    open_options(false, false);
+    SDL_SetLogOutputFunction(see_it_fail, NULL);
+    for (int i = 0; i < (int)SDL_arraysize(Tries); i++) {
+        fill_in_and_start(Tries[i].address, Tries[i].port);
+        if (Tries[i].at_once)
+            quit();
+        assert(!launch() && join_form_was(Tries[i].address, Tries[i].port, 1));
+        assert(wrong_is(Tries[i].why, ""));
+    }
+    SDL_SetAtomicInt(&Pumping, 0);
+    SDL_WaitThread(thread, NULL);
+
+    fill_in_and_start(NULL, QUOTED(NET_TEST_PORT));
+    InTheWay = NULL;
+    assert(!launch());
+    assert(wrong_is("UDP PORT " QUOTED(NET_TEST_PORT) " IS TAKEN BY ANOTHER", "PROGRAM"));
+    fill_in_and_start(NULL, QUOTED(NET_TEST_PORT));
+    InTheWay = netplay_host;
+    assert(!launch() && !strcmp(shown(96, PICKED), "          WAITING FOR A PLAYER"));
+    assert(wrong_is("", ""));
+    SDL_SetLogOutputFunction(SDL_GetDefaultLogOutputFunction(), NULL);
+
+    fill_in_and_start(NULL, "0");
+    press(SDL_SCANCODE_DOWN, 0, false); /* it stays there */
+    quit();
+    assert(!launch() && wrong_is(BAD_PORT, ""));
+    fill_in_and_start(NULL, "0");
+    press(SDL_SCANCODE_BACKSPACE, 0, false); /* until it's corrected */
+    assert(form_is(
+        (const char *[]){"              PORT", "              DELAY <AUTO>", "              START"},
+        0));
+    assert(wrong_is("", "") && !strcmp(shown(152, HINT), "          THE PORT TO WAIT ON"));
+    fill_in_and_start(NULL, "0");
+    press(SDL_SCANCODE_BACKSPACE, 0, false);
+    enter(QUOTED(NET_TEST_PORT));
+    press(SDL_SCANCODE_RETURN, 0, false);
+    quit();
+    assert(!launch() && !strcmp(shown(96, PICKED), "          WAITING FOR A PLAYER"));
+    fill_in_and_start(NULL, "0");
+    press(SDL_SCANCODE_ESCAPE, 0, false);
+    press(SDL_SCANCODE_RETURN, 0, false); /* in again */
+    quit();
+    assert(!launch() && wrong_is("", ""));
+    shell_close();
+}
+
 static void test_the_window_works_while_it_waits_for_a_joiner(void)
 {
     SDL_RemovePath(FOLDER "net-host.log");
@@ -1727,13 +2182,19 @@ static void test_the_window_works_while_the_game_waits_for_the_other_one(void)
 }
 
 static void join_a_real_game(void);
+static void join_a_real_game_from_the_launch_screen(void);
 
 static const struct {
     const char *test;
     void (*run)(void);
 } Joiners[] = {
-    {"play", join_the_same_game},  {"real", join_a_real_game},    {"leave", join_and_leave},
-    {"part", join_one_that_parts}, {"stop", join_one_that_stops},
+    {"play", join_the_same_game},
+    {"real", join_a_real_game},
+    {"leave", join_and_leave},
+    {"part", join_one_that_parts},
+    {"stop", join_one_that_stops},
+    {"launch", join_the_same_game_from_the_launch_screen},
+    {"real-launch", join_a_real_game_from_the_launch_screen},
 };
 
 static int run_joiner(const char *test, const char *drop)
@@ -1997,7 +2458,8 @@ static void test_a_replay_and_no_hiscores_leave_the_high_scores_alone(void)
     SDL_RemovePath(HISCORES);
 }
 
-/* --- A network game with the disk image, from the command line on both sides --- */
+/* --- A network game with the disk image, where each side may start from the command line or from
+   the launch screen --- */
 
 static const char NetplayHostsTable[SECTOR_SIZE] = "the netplay host's high scores";
 
@@ -2040,10 +2502,9 @@ static void joiners_real_game(void)
 
 #define JOINERS_FOLDER FOLDER "joiner/"
 
-static void join_a_real_game(void)
+static void play_the_joiners_real_game(const char *const *args)
 {
     static const char Mine[SECTOR_SIZE] = "the joiner's own";
-    const char *args[] = {"--join", NET_TEST_ADDRESS, SDL_getenv("RODLAND_DISK"), NULL};
     size_t size;
     Places.prefs = JOINERS_FOLDER;
     assert(SDL_CreateDirectory(JOINERS_FOLDER));
@@ -2056,14 +2517,33 @@ static void join_a_real_game(void)
     puts(hex(Noted));
 }
 
+static void join_a_real_game(void)
+{
+    const char *args[] = {"--join", NET_TEST_ADDRESS, SDL_getenv("RODLAND_DISK"), NULL};
+    play_the_joiners_real_game(args);
+}
+
+static void join_a_real_game_from_the_launch_screen(void)
+{
+    const char *args[] = {SDL_getenv("RODLAND_DISK"), NULL};
+    assert(SDL_Init(SDL_INIT_EVENTS));
+    join_on_the_launch_screen();
+    play_the_joiners_real_game(args);
+}
+
 /* Each side has keys for its own player. The joiner's Del has the game write a new table of high
    scores on both, which is only for the netplay host's file. */
-static void test_a_real_network_game(void)
+static void test_a_real_network_game(bool launched, const char *joiners)
 {
-    const char *args[] = {"--host", QUOTED(NET_TEST_PORT), Image, NULL};
+    const char *flags[] = {"--host", QUOTED(NET_TEST_PORT), Image, NULL};
+    const char *const *args = launched ? flags + 2 : flags;
     const uint8_t *sector = disk + HISCORE_SECTOR * SECTOR_SIZE;
     assert(SDL_SaveFile(HISCORES, NetplayHostsTable, sizeof NetplayHostsTable));
-    FILE *joiner = start_joiner("real", "0");
+    if (launched) {
+        assert(SDL_Init(SDL_INIT_EVENTS));
+        fill_in_and_start(NULL, QUOTED(NET_TEST_PORT));
+    }
+    FILE *joiner = start_joiner(joiners, "0");
     assert(run_main(netplay_hosts_real_game, args) == 0);
     assert(strstr(Said, "ping ") && strstr(Said, "delay 2 frames")); /* it has measured */
     assert(joiner_ends(joiner));
@@ -2138,7 +2618,9 @@ int main(int argc, char **argv)
         test_high_scores_last_though_a_save_fails();
         test_quit_leaves_no_session_log();
         test_a_replay_and_no_hiscores_leave_the_high_scores_alone();
-        test_a_real_network_game();
+        test_a_real_network_game(false, "real");
+        test_a_real_network_game(true, "real");
+        test_a_real_network_game(false, "real-launch");
         test_a_network_game_that_cant_start_says_why();
         return 0;
     }
@@ -2189,12 +2671,21 @@ int main(int argc, char **argv)
     test_options_has_the_players_and_the_window();
     test_the_mouse_changes_the_options();
     test_a_gamepad_changes_the_options();
+    test_netplay_has_a_form_for_either_side();
+    test_fields_take_what_is_typed();
+    test_an_address_with_its_port_pasted_into_host_fills_both();
+    test_a_picked_field_has_a_cursor();
+    test_the_delay_is_auto_or_up_to_30_frames();
+    test_a_line_below_says_what_the_picked_field_is_for();
     test_the_options_are_saved_when_the_launch_screen_ends();
     test_options_that_couldnt_be_saved_are_saved_when_the_shell_closes();
     test_a_replay_doesnt_depend_on_the_swap();
     test_the_launch_screen_makes_no_difference_to_the_game();
-    test_two_processes_play_the_same_game("0");
-    test_two_processes_play_the_same_game("20");
+    test_two_processes_play_the_same_game("0", false);
+    test_two_processes_play_the_same_game("20", false);
+    test_two_processes_play_the_same_game("0", true);
+    test_going_back_from_the_wait_frees_the_port();
+    test_what_goes_wrong_is_on_the_form_with_the_fields_as_they_were();
     test_a_network_game_stops_for_both_with_the_reason();
     test_a_joiner_that_is_turned_away_is_told_why();
     test_the_window_works_while_it_waits_for_a_joiner();

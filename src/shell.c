@@ -772,59 +772,128 @@ bool shell_disk(const char *path, const ShellPlaces *places, bool hiscores)
     return ok;
 }
 
-bool shell_launch(void)
+/* What the player wants with e on the launch screen, if it's not for the shell itself. */
+static launch launch_event(SDL_Event *e)
+{
+    outcome what = own_event(e);
+    bool erases = e->type == SDL_EVENT_KEY_DOWN && e->key.key == SDLK_BACKSPACE;
+    if (what == QUITS)
+        return LAUNCH_QUIT;
+    if (what == TAKEN && !erases) /* that goes on while it's held */
+        return LAUNCH_NOTHING_YET;
+    SDL_ConvertEventToRenderCoordinates(Renderer, e);
+    launch wants = launcher_event(e);
+    if (wants == LAUNCH_SWAP)
+        Swapped = !Swapped;
+    else if (wants == LAUNCH_FULLSCREEN)
+        toggle_fullscreen();
+    else
+        return wants;
+    return LAUNCH_NOTHING_YET;
+}
+
+/* Opens the connection for a network game, as the joiner if join isn't NULL. NULL, with the reason
+   in err, if that can't be done.
+   ponytail: looking up a name holds up the window. A thread for it if a slow DNS is ever felt. */
+static Net *open_netplay(const char *join, uint16_t port, int delay, char *err, size_t errlen)
+{
+    /* The game loads whole sectors, so what's in the last one after its pack counts too. */
+    const size_t sectors = (PACKS_END - PACKS_START + SECTOR_SIZE - 1) / SECTOR_SIZE;
+    const uint8_t *hiscores = disk + HISCORE_SECTOR * SECTOR_SIZE;
+    uint8_t packs[32];
+    sha256(disk + PACKS_START, sectors * SECTOR_SIZE, packs);
+    return join ? net_join(join, packs, err, errlen)
+                : net_host(port, delay, packs, hiscores, err, errlen);
+}
+
+/* Until the two have found each other, or it's over, or the player wants something else, which it
+   gives back. On the launch screen, that can be to go back. */
+static launch wait_for_peer(Net *net, bool launching)
+{
+    SDL_Event e;
+    launch wants = LAUNCH_NOTHING_YET;
+    const char *says = net_is_host(net) ? "Waiting for the other player" : "Connecting to the host";
+    bool redraw = !launching; /* that has drawn itself, and says it */
+    if (launching)
+        says = NULL;
+    while (!wants && !net_over(net) && !net_connected(net)) {
+        if (redraw) /* and no more than that: it waits for VSync, and a ping would too */
+            present(says, "");
+        redraw = false;
+        while (!wants && SDL_PollEvent(&e)) {
+            redraw |= e.type == SDL_EVENT_WINDOW_EXPOSED;
+            if (launching)
+                wants = launch_event(&e);
+            else if (own_event(&e) == QUITS)
+                wants = LAUNCH_QUIT;
+        }
+        net_pump(net, SDL_GetTicks());
+        SDL_Delay(1);
+    }
+    return wants;
+}
+
+/* After START on the launch screen, which shows that it waits. PLAY, with the connection in net,
+   once there's another player, and otherwise what the player wants instead, if anything. */
+static launch launch_netplay(Net **net)
+{
+    char err[300];
+    uint16_t port;
+    int delay;
+    const char *join = launcher_netplay(&port, &delay);
+    Net *n = open_netplay(join, port, delay, err, sizeof err);
+    launch wants = n ? wait_for_peer(n, true) : LAUNCH_NOTHING_YET;
+    if (n && !wants && !net_over(n)) {
+        *net = n;
+        return LAUNCH_PLAY;
+    }
+    if (!wants) {
+        SDL_Log("rodland: %s", n ? net_over(n) : err);
+        launcher_fail(n ? net_over(n) : err);
+    }
+    if (n)
+        net_close(n, NULL);
+    return wants == LAUNCH_BACK ? LAUNCH_NOTHING_YET : wants;
+}
+
+bool shell_launch(Net **net)
 {
     static video_line picture[SCREEN_H];
     launch wants = LAUNCH_NOTHING_YET;
     SDL_Event e;
+    *net = NULL;
     launcher_start();
     for (;;) {
+        if (launcher_takes_text() != SDL_TextInputActive(Window))
+            launcher_takes_text() ? SDL_StartTextInput(Window) : SDL_StopTextInput(Window);
         launcher_draw(picture, Swapped, fullscreen());
         draw(picture);
+        if (wants == LAUNCH_NETPLAY) {
+            wants = launch_netplay(net);
+            continue;
+        }
         if (wants || !SDL_WaitEvent(&e))
             break;
         do {
-            outcome what = own_event(&e);
-            if (what == QUITS)
+            if (!wants)
+                wants = launch_event(&e);
+            else if (own_event(&e) == QUITS)
                 wants = LAUNCH_QUIT;
-            else if (what == NOT_OURS && !wants) {
-                SDL_ConvertEventToRenderCoordinates(Renderer, &e);
-                wants = launcher_event(&e);
-                if (wants == LAUNCH_SWAP)
-                    Swapped = !Swapped, wants = LAUNCH_NOTHING_YET;
-                if (wants == LAUNCH_FULLSCREEN)
-                    toggle_fullscreen(), wants = LAUNCH_NOTHING_YET;
-            }
-        } while (SDL_PollEvent(&e));
+        } while (wants != LAUNCH_NETPLAY && SDL_PollEvent(&e)); /* the rest is for the wait */
     }
     save_options();
     hold_over();
     return wants == LAUNCH_PLAY;
 }
 
-/* Waits until the two have found each other, and starts both games alike. False if the player has
-   quit, or there's nobody to play with. */
-static bool wait_for_peer(void)
+/* Once the two have found each other: both games start alike. */
+static void start_netplay(void)
 {
-    SDL_Event e;
-    bool quits = false, redraw = true;
-    draw(Picture); /* black, because nothing has run yet */
-    while (!quits && !net_over(Netplay) && !net_connected(Netplay)) {
-        if (redraw) /* and no more than that: it waits for VSync, and a ping would too */
-            present(net_is_host(Netplay) ? "Waiting for the other player"
-                                         : "Connecting to the host",
-                    "");
-        redraw = false;
-        while (SDL_PollEvent(&e)) {
-            quits |= own_event(&e) == QUITS;
-            redraw |= e.type == SDL_EVENT_WINDOW_EXPOSED;
-        }
-        net_pump(Netplay, SDL_GetTicks());
-        SDL_Delay(1);
-    }
-    if (quits || net_over(Netplay))
-        return false;
     hold_over();
+    if (!net_is_host(Netplay)) { /* its own have been loaded if it comes from the launch screen */
+        SDL_free(HiscoresFile);
+        HiscoresFile = NULL;
+    }
     SDL_memcpy(disk + HISCORE_SECTOR * SECTOR_SIZE, net_hiscores(Netplay), SECTOR_SIZE);
     int delay = net_delay(Netplay);
     uint32_t median, p95;
@@ -834,7 +903,6 @@ static bool wait_for_peer(void)
     if (net_interface_up("awdl0")) /* only Macs have it */
         SDL_Log("rodland: netplay: AWDL, which is for AirDrop and Handoff, is on. Over Wi-Fi it "
                 "can hold up the game: see \"Wi-Fi between Macs\" in the README");
-    return true;
 }
 
 /* A stop's log has a name of its own, so that no other game's replaces it. So have the logs of the
@@ -876,12 +944,17 @@ bool shell_play(const char *log, bool hash_at_end, Net *net, const ShellPlaces *
     Netplay = net;
     Waits = 0, Waited = LongestWait = 0;
     SDL_zero(Shared);
-    if (net && !wait_for_peer()) {
+    if (net) {
+        draw(Picture); /* black, because nothing has run yet */
+        bool quits = wait_for_peer(net, false) == LAUNCH_QUIT;
         ok = !net_over(net);
         if (!ok)
             tell(NO_NETPLAY, net_over(net));
-        leave(NULL);
-        return ok;
+        if (quits || !ok) {
+            leave(NULL);
+            return ok;
+        }
+        start_netplay();
     }
     if (!log)
         record_start();
@@ -917,23 +990,6 @@ bool shell_play(const char *log, bool hash_at_end, Net *net, const ShellPlaces *
     return ok;
 }
 
-/* Opens the connection for a network game, as the joiner if join isn't NULL. NULL, with the reason
-   shown, if that can't be done. */
-static Net *open_netplay(const char *join, uint16_t port, int delay)
-{
-    /* The game loads whole sectors, so what's in the last one after its pack counts too. */
-    const size_t sectors = (PACKS_END - PACKS_START + SECTOR_SIZE - 1) / SECTOR_SIZE;
-    const uint8_t *hiscores = disk + HISCORE_SECTOR * SECTOR_SIZE;
-    uint8_t packs[32];
-    char err[300];
-    sha256(disk + PACKS_START, sectors * SECTOR_SIZE, packs);
-    Net *n = join ? net_join(join, packs, err, sizeof err)
-                  : net_host(port, delay, packs, hiscores, err, sizeof err);
-    if (!n)
-        tell(NO_NETPLAY, err);
-    return n;
-}
-
 static bool is_number(const char *s)
 {
     size_t digits = 0;
@@ -948,6 +1004,7 @@ int shell_main(int argc, char **argv, const ShellPlaces *places)
     bool hash_at_end = false, hiscores = true, netplay_host = false, wrong = false;
     long port = NET_PORT, delay = NET_AUTO_DELAY;
     Net *net = NULL;
+    char err[300];
     for (int i = 1; i < argc; i++)
         if (!SDL_strcmp(argv[i], "--log") && !log && i + 1 < argc && *argv[i + 1] != '-')
             log = argv[++i];
@@ -982,9 +1039,12 @@ int shell_main(int argc, char **argv, const ShellPlaces *places)
         return 2;
     }
     bool ok = shell_disk(image, places, hiscores && !log && !join) && shell_open();
-    if (ok && (netplay_host || join))
-        ok = (net = open_netplay(join, (uint16_t)port, (int)delay));
-    if (ok && (log || net || shell_launch()))
+    if (ok && (netplay_host || join) &&
+        !(net = open_netplay(join, (uint16_t)port, (int)delay, err, sizeof err))) {
+        tell(NO_NETPLAY, err);
+        ok = false;
+    }
+    if (ok && (log || net || shell_launch(&net)))
         ok = shell_play(log, hash_at_end, net, places);
     shell_close();
     return !ok;

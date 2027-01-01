@@ -262,9 +262,7 @@ static bool look_up(const char *name, const char *port, struct sockaddr_storage 
     return true;
 }
 
-/* Cuts address, in place, where its name ends, and gives both, or NULL for the port if it has none.
-   False if there's no sense in it. */
-static bool split(char *address, char **name, char **port)
+bool net_split(char *address, char **name, char **port)
 {
     char *colon = strchr(address, ':'), *end;
     *name = address, *port = NULL;
@@ -282,7 +280,7 @@ static bool split(char *address, char **name, char **port)
     return **name;
 }
 
-static bool is_port(const char *s)
+bool net_is_port(const char *s)
 {
     size_t digits = strspn(s, "0123456789");
     return digits >= 1 && digits <= 5 && !s[digits] && atol(s) >= 1 && atol(s) <= 65535;
@@ -293,18 +291,18 @@ static bool is_port(const char *s)
    player can give the other one instead. */
 Net *net_join(const char *address, const uint8_t packs[32], char *err, size_t errlen)
 {
-    char copy[256], usual[8], *name, *port;
+    char copy[NET_ADDRESS_SIZE], usual[8], *name, *port;
     struct sockaddr_storage peer = {0};
     socklen_t size = 0;
     snprintf(copy, sizeof copy, "%s", address);
     snprintf(usual, sizeof usual, "%d", NET_PORT);
     start_sockets();
-    if (!split(copy, &name, &port)) {
+    if (!net_split(copy, &name, &port)) {
         snprintf(err, errlen, "%s isn't an address", address);
         return NULL;
     }
-    if (port && !is_port(port)) {
-        snprintf(err, errlen, "the port has to be from 1 to 65535");
+    if (port && !net_is_port(port)) {
+        snprintf(err, errlen, NET_BAD_PORT);
         return NULL;
     }
     if (!look_up(name, port ? port : usual, &peer, &size)) {

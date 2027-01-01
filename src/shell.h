@@ -29,7 +29,7 @@ typedef struct {
    scores are kept (shell_disk). Anything else is 2, with the usage logged. 1 is for a disk image or
    a log that can't be used, for a network game that can't start, and for a game that has stopped.
    QUIT on the launch screen is 0, and so is closing the window while it waits for the other
-   player. */
+   player. What goes wrong with a network game from the launch screen is shown there. */
 int shell_main(int argc, char **argv, const ShellPlaces *places);
 
 /* Loads the disk image from the first of these that has it:
@@ -55,10 +55,11 @@ bool shell_disk(const char *path, const ShellPlaces *places, bool hiscores);
 bool shell_open(void);
 void shell_close(void);
 
-/* Shows the launch screen until the player picks PLAY, and saves the options. False if they quit.
-   Comes between shell_open and shell_play, and needs the entry image in ram, which it only reads.
-   What's still held afterwards doesn't reach the game. */
-bool shell_launch(void);
+/* Shows the launch screen until the player picks PLAY, or until NETPLAY there has found the other
+   player, and saves the options. net is that connection, for shell_play, or NULL. False if they
+   quit. Comes between shell_open and shell_play, and needs the disk image in disk and the entry
+   image in ram, which it only reads. What's still held afterwards doesn't reach the game. */
+bool shell_launch(Net **net);
 
 /* Plays a game from the entry image in ram until the player quits, and opens the sound for it.
    Comes between shell_open and shell_close.
@@ -68,8 +69,9 @@ bool shell_launch(void);
    once it has run out, the player's. Nothing is saved then. With hash_at_end, the frame and a hash
    of the game's memory are logged where that was, or where the game stopped before.
 
-   If net isn't NULL, it's a network game, and log is. That waits for the other player first, and
-   then the game starts with the netplay host's high scores. The input logs are net-host.log or
+   If net isn't NULL, it's a network game, and log is. That waits for the other player first, if
+   they aren't there yet, and then the game starts with the netplay host's high scores. The joiner
+   doesn't save any. The input logs are net-host.log or
    net-join.log, and stop-host- or stop-join-<date>-<time>.log. net is closed afterwards.
 
    If the game stops, its last picture stays, with the reason over it, until the player quits. A
