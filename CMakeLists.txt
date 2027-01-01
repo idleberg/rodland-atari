@@ -161,7 +161,7 @@ if(NOT WIN32)
 endif()
 
 # The shell (ADR 0010), around the game on whichever host the program links.
-add_library(shell STATIC src/shell.c src/audio.c)
+add_library(shell STATIC src/shell.c src/inputlog.c src/audio.c)
 target_link_libraries(shell PUBLIC disk video SDL3::SDL3-static PRIVATE ym)
 
 # The game in a window: dev play, on the hybrid, and rodland, which is what ships.

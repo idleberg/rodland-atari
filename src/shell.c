@@ -6,6 +6,9 @@
 #include "audio.h"
 #include "disk.h"
 #include "host.h"
+#include "inputlog.h"
+#include "mem.h"
+#include "sha256.h"
 #include "video.h"
 
 #define DEAD_ZONE 16384 /* of 32767: how far the left stick goes before it's a direction */
@@ -18,6 +21,8 @@ static SDL_Texture *Screen;
 static SDL_Gamepad *Pads[2];          /* each player's, or NULL */
 static Uint64 Due;                    /* when the frame now running should have ended */
 static char *HiscoresFile;            /* or NULL: they aren't saved */
+static bool Replaying;                /* an input log, and it hasn't run out */
+static bool HashAtEnd;                /* print_hash still has to */
 static int SaveIn;                    /* frames until they can be, after a save that failed */
 static uint8_t Hiscores[SECTOR_SIZE]; /* as they were last loaded or saved */
 
@@ -154,6 +159,34 @@ bool shell_open(void)
     return true;
 }
 
+/* Why the game can't go on, over the top of the picture. */
+static void draw_stop(const char *why)
+{
+    enum {
+        CHAR = SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE,
+        LINE = CHAR + 2,
+        COLUMNS = SCREEN_W / CHAR - 2
+    };
+    int length = (int)SDL_strlen(why), lines = 1 + (length + COLUMNS - 1) / COLUMNS;
+    SDL_FRect box = {0, 0, SCREEN_W, (float)(CHAR + lines * LINE + CHAR)};
+    SDL_RenderFillRect(Renderer, &box);
+    SDL_SetRenderDrawColor(Renderer, 255, 255, 255, 255);
+    SDL_RenderDebugText(Renderer, CHAR, CHAR, "The game has stopped:");
+    for (int i = 1; i < lines; i++, why += COLUMNS)
+        SDL_RenderDebugTextFormat(Renderer, CHAR, (float)(CHAR + i * LINE), "%.*s", COLUMNS, why);
+    SDL_SetRenderDrawColor(Renderer, 0, 0, 0, 255);
+}
+
+/* The last picture that there was time for, and if the game has stopped, why. */
+static void present(const char *why)
+{
+    SDL_RenderClear(Renderer);
+    SDL_RenderTexture(Renderer, Screen, NULL, NULL);
+    if (why)
+        draw_stop(why);
+    SDL_RenderPresent(Renderer);
+}
+
 static void show(void)
 {
     static uint32_t px[SCREEN_H][SCREEN_W];
@@ -162,9 +195,7 @@ static void show(void)
         return;
     video_draw(Picture, px);
     SDL_UpdateTexture(Screen, NULL, px, sizeof px[0]);
-    SDL_RenderClear(Renderer);
-    SDL_RenderTexture(Renderer, Screen, NULL, NULL);
-    SDL_RenderPresent(Renderer);
+    present(NULL);
 }
 
 /* The audio device is the clock, or without one, SDL's timer (ADR 0010). */
@@ -249,6 +280,8 @@ static bool events(void)
         case SDL_EVENT_KEY_DOWN:
             if (e.key.repeat)
                 break;
+            if (e.key.key == SDLK_Q && e.key.mod & SDL_KMOD_CTRL)
+                return false;
             if (toggles_fullscreen(&e.key)) {
                 SDL_SetWindowFullscreen(Window,
                                         !(SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN));
@@ -352,6 +385,20 @@ void shell_close(void)
     SDL_Quit();
 }
 
+/* For --hash-at-end: once, where the log has run out or the game has stopped before that. */
+static void print_hash(void)
+{
+    uint8_t sum[32];
+    char hex[65];
+    if (!HashAtEnd)
+        return;
+    HashAtEnd = false;
+    sha256(ram, RAM_SIZE, sum);
+    for (int i = 0; i < 32; i++)
+        SDL_snprintf(hex + 2 * i, 3, "%02x", sum[i]);
+    SDL_Log("rodland: frame %ld: memory %s", Frame, hex);
+}
+
 bool shell_frame(void)
 {
     audio_frame(); /* before show, which waits for VSync */
@@ -360,11 +407,19 @@ bool shell_frame(void)
     pace(); /* before the inputs, so the next frame has the latest */
     if (!events())
         return false;
+    if (Replaying && !(Replaying = replay_frame()))
+        print_hash();
+    if (Replaying) { /* and what's pressed meanwhile isn't for the game */
+        KeysOut = KeysIn, JoyTaps = 0;
+        return true;
+    }
     Joystick[1] = joystick(held(Pads[0]));
     Joystick[0] = joystick(held(Pads[1]) | JoyKeys | JoyTaps);
     JoyTaps = 0;
+    uint8_t key = 0;
     if (!Key && KeysOut != KeysIn)
-        Key = Keys[KeysOut++ % sizeof Keys];
+        Key = key = Keys[KeysOut++ % sizeof Keys];
+    record_frame(key);
     return true;
 }
 
@@ -407,9 +462,24 @@ bool config_save_disk(const char *file, const char *path)
     return ok;
 }
 
-static void box(SDL_MessageBoxFlags kind, const char *text)
+#define NEEDS_DISK "Rod-Land needs the game's disk image"
+
+/* A file that the player or the config named can't be "used" or "played": says why. */
+static void complain(const char *title, const char *path, const char *what, const char *why)
 {
-    SDL_ShowSimpleMessageBox(kind, "Rod-Land needs the game's disk image", text, NULL);
+    char *text;
+    SDL_Log("rodland: %s can't be %s: %s", path, what, why);
+    if (SDL_asprintf(&text, "%s can't be %s: %s", path, what, why) < 0)
+        return;
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, NULL);
+    SDL_free(text);
+}
+
+/* The folder for the config, the high scores and the input logs, for SDL_free, or NULL. */
+static char *prefs(const ShellPlaces *places)
+{
+    return places && places->prefs ? SDL_strdup(places->prefs)
+                                   : SDL_GetPrefPath("", "rodland-atari");
 }
 
 static SDL_AtomicInt Answered; /* the file dialog's answer is in Chosen */
@@ -472,15 +542,11 @@ static char *absolute(const char *path)
 /* As load, for a file that the player or the config named: says why if it can't be used. */
 static bool use(const char *path)
 {
-    char err[1024], *text;
-    if (load(path, err, sizeof err))
-        return true;
-    SDL_Log("rodland: %s can't be used: %s", path, err);
-    if (SDL_asprintf(&text, "%s can't be used: %s", path, err) >= 0) {
-        box(SDL_MESSAGEBOX_ERROR, text);
-        SDL_free(text);
-    }
-    return false;
+    char err[1024];
+    bool ok = load(path, err, sizeof err);
+    if (!ok)
+        complain(NEEDS_DISK, path, "used", err);
+    return ok;
 }
 
 /* As load, for rodland.stx in folder. Without one, which is usual, or if it can't be used, the
@@ -497,7 +563,7 @@ static bool use_copy(const char *folder)
     return ok;
 }
 
-bool shell_disk(const char *path, const ShellPlaces *places)
+bool shell_disk(const char *path, const ShellPlaces *places, bool hiscores)
 {
     static const ShellPlaces Own = {NULL, NULL, NULL};
     if (!places)
@@ -510,8 +576,7 @@ bool shell_disk(const char *path, const ShellPlaces *places)
         return false;
     }
     char *(*choose)(void) = places->choose ? places->choose : ask;
-    char *pref = places->prefs ? SDL_strdup(places->prefs) : SDL_GetPrefPath("", "rodland-atari"),
-         *config = NULL;
+    char *pref = prefs(places), *config = NULL;
     SDL_free(HiscoresFile);
     HiscoresFile = NULL; /* until there's a disk image */
     SaveIn = 0;
@@ -527,7 +592,8 @@ bool shell_disk(const char *path, const ShellPlaces *places)
         if ((from = config_disk(config)))
             ok = use(from);
         else
-            box(SDL_MESSAGEBOX_INFORMATION, "Choose the disk image, an .stx file.");
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, NEEDS_DISK,
+                                     "Choose the disk image, an .stx file.", NULL);
         while (!ok) {
             SDL_free(from);
             if (!(from = choose()))
@@ -537,10 +603,85 @@ bool shell_disk(const char *path, const ShellPlaces *places)
     }
     if (remember && !config_save_disk(config, from))
         SDL_Log("rodland: can't save the disk image's path: %s", SDL_GetError());
-    if (ok)
+    if (ok && hiscores)
         load_hiscores(pref);
     SDL_free(pref);
     SDL_free(from);
     SDL_free(config);
     return ok;
+}
+
+/* A stop's log has a name of its own, so that no other game's replaces it. */
+static void save_log(const ShellPlaces *places, bool stopped)
+{
+    char name[40] = "last-session.log", *folder = prefs(places), *path = NULL;
+    SDL_Time now = 0;
+    SDL_DateTime t = {0};
+    if (stopped) {
+        if (SDL_GetCurrentTime(&now))
+            SDL_TimeToDateTime(now, &t, true);
+        SDL_snprintf(name, sizeof name, "stop-%04d%02d%02d-%02d%02d%02d.log", t.year, t.month,
+                     t.day, t.hour, t.minute, t.second);
+    }
+    if (folder && SDL_asprintf(&path, "%s%s", folder, name) >= 0 && record_save(path))
+        SDL_Log("rodland: the game's input log is %s", path);
+    else
+        SDL_Log("rodland: can't save the game's input log: %s", SDL_GetError());
+    SDL_free(path);
+    SDL_free(folder);
+}
+
+bool shell_play(const char *log, bool hash_at_end, const ShellPlaces *places)
+{
+    char err[1024];
+    bool ok;
+    Replaying = log;
+    HashAtEnd = hash_at_end;
+    if (!log)
+        record_start();
+    else if (!replay_start(log, err, sizeof err)) {
+        complain("Rod-Land can't play this input log", log, "played", err);
+        return false;
+    }
+    host_init();
+    while ((ok = host_run(Frame + 1, err, sizeof err)) && shell_frame())
+        ;
+    if (!ok) {
+        SDL_Log("rodland: %s", err);
+        print_hash();
+    }
+    if (!log)
+        save_log(places, !ok);
+    if (!ok)
+        do {
+            present(err);
+            SDL_Delay(20);
+        } while (events()); /* the sound ends by itself, with what's queued */
+    return ok;
+}
+
+int shell_main(int argc, char **argv, const ShellPlaces *places)
+{
+    const char *image = NULL, *log = NULL;
+    bool hash_at_end = false, hiscores = true, wrong = false;
+    for (int i = 1; i < argc; i++)
+        if (!SDL_strcmp(argv[i], "--log") && !log && i + 1 < argc && *argv[i + 1] != '-')
+            log = argv[++i];
+        else if (!SDL_strcmp(argv[i], "--hash-at-end"))
+            hash_at_end = true;
+        else if (!SDL_strcmp(argv[i], "--no-hiscores"))
+            hiscores = false;
+        else if (*argv[i] != '-' && !image)
+            image = argv[i];
+        else
+            wrong = true;
+    if (wrong || (hash_at_end && !log)) {
+        SDL_Log(
+            "usage: rodland [--log <input log> [--hash-at-end]] [--no-hiscores] [<disk image>]");
+        return 2;
+    }
+    bool ok = shell_disk(image, places, hiscores && !log) && shell_open() &&
+              shell_play(log, hash_at_end, places);
+    shell_close();
+    return !ok;
 }

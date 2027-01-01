@@ -15,7 +15,8 @@
    The input log is text, a line for each thing, in the order of the frames:
      HATARI 2.6.1       the Hatari it was recorded on, and
      ENTRY 950 8788     the VBL and cycle at which that got to the entry point. A log that was
-                        written by hand has neither. A replay that differs in one is refused.
+                        written by hand or by the port has neither. A replay that differs in one is
+                        refused.
      JOY 850 00 80      from frame 850 on, the joystick reply has $00 for port 0 and $80 for port
                         1, player 1's. Before the first JOY both are $00. $80 is fire, 1 up, 2
                         down, 4 left, 8 right

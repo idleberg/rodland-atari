@@ -18,7 +18,7 @@ The port needs the game's disk image, an `.stx` file, and reads all graphics, so
 
 If the file on the command line can't be used, the port says why and exits.
 
-High scores are saved in a file of their own, `hiscores.dat`, next to the port's settings: in `~/Library/Application Support/rodland-atari` on macOS, `%APPDATA%\rodland-atari` on Windows and `~/.local/share/rodland-atari` on Linux. Delete it to get the disk's own back.
+High scores are saved in a file of their own, `hiscores.dat`, next to the port's settings: in `~/Library/Application Support/rodland-atari` on macOS, `%APPDATA%\rodland-atari` on Windows and `~/.local/share/rodland-atari` on Linux. Delete it to get the disk's own back. With `--no-hiscores`, the game starts with the disk's own and doesn't save any.
 
 ## Building
 
@@ -42,7 +42,31 @@ The first gamepad is player 1's joystick and the second is player 2's, with the 
 | P | pause |
 | M | music on or off |
 | Escape | give up the game |
-| F11 or Alt+Enter | fullscreen, which is the port's own |
+| F11 or Alt+Enter | fullscreen |
+| Ctrl+Q | quit |
+
+The last two are the port's own.
+
+## Replaying a game
+
+The port writes down the inputs of every game as an input log, next to the high scores. `last-session.log` is the last game's, and the next one replaces it. A game that's killed, such as with Ctrl+C in the terminal, leaves none.
+
+If the game can't go on, its last picture stays in the window with the reason over it. Closing the window or Ctrl+Q quits. Such a game's log is `stop-<date>-<time>.log`, and nothing replaces that.
+
+This plays a log in the window, and when it runs out, you go on from there:
+
+```sh
+rodland --log <input log> [<disk image>]
+```
+
+On macOS, the program is `Rod-Land.app/Contents/MacOS/Rod-Land`, and `mise run play -- --log <input log>` works too. A replay isn't written down, and it neither reads nor saves the high scores.
+
+With `--hash-at-end`, the port also prints the frame and a hash of the game's memory where the log ran out, or where the game stopped before that. Two builds that play a log the same way print the same.
+
+A replay can part from the game that was played in two cases:
+
+- **The log was recorded in Hatari.** Loads don't take exactly as long in the port, so later inputs come at other moments. The port's own logs don't have this problem.
+- **The game had other high scores.** A replay starts with the disk image's own, so the two can part where a name is entered.
 
 ## Development
 

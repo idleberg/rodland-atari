@@ -83,8 +83,12 @@ A run whose input log was written by hand, or by a program with random inputs, a
 _Avoid_: test run, demo (the game has its own)
 
 **Input log**:
-The port's own record of a run's inputs: both bytes of the joystick reply for each frame, and the keys. Committed.
+The port's own record of a run's inputs: both bytes of the joystick reply for each frame, and the keys. Those of the master runs and the scripted runs are committed.
 _Avoid_: recording, replay file
+
+**Session log**:
+The input log that the shell writes of every game that's played in the window, but not of a replay: `last-session.log`, or `stop-<date>-<time>.log` if the game stopped. Never committed.
+_Avoid_: recording, save, crash log
 
 **Reference dump**:
 The original's memory and hardware state at the start of one frame's VBL handler, taken in Hatari and used as ground truth.

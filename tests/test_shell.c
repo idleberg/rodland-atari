@@ -9,6 +9,7 @@
 #include "disk.h"
 #include "host.h"
 #include "mem.h"
+#include "sha256.h"
 #include "shell.h"
 
 #define UP 0x01
@@ -134,15 +135,24 @@ static void test_a_waiting_pad_takes_the_free_player(void)
 
 static void press(SDL_Scancode k, SDL_Keymod mod, bool repeat)
 {
-    SDL_Event e = {
-        .key = {
-            .type = SDL_EVENT_KEY_DOWN, .scancode = k, .mod = mod, .down = true, .repeat = repeat}};
+    SDL_Event e = {.key = {.type = SDL_EVENT_KEY_DOWN,
+                           .scancode = k,
+                           .key = SDL_GetKeyFromScancode(k, 0, true),
+                           .mod = mod,
+                           .down = true,
+                           .repeat = repeat}};
     assert(SDL_PushEvent(&e));
 }
 
 static void release(SDL_Scancode k)
 {
     SDL_Event e = {.key = {.type = SDL_EVENT_KEY_UP, .scancode = k}};
+    assert(SDL_PushEvent(&e));
+}
+
+static void quit(void)
+{
+    SDL_Event e = {.type = SDL_EVENT_QUIT};
     assert(SDL_PushEvent(&e));
 }
 
@@ -284,11 +294,18 @@ static void test_f11_and_alt_enter_are_the_shells(void)
     assert(next_key() == 0x1C && !fullscreen());
 }
 
-static void test_closing_the_window_quits(void)
+static void test_closing_the_window_and_ctrl_q_quit(void)
 {
-    SDL_Event quit = {.type = SDL_EVENT_QUIT};
-    assert(SDL_PushEvent(&quit));
+    quit();
     assert(!shell_frame());
+    assert(shell_frame()); /* SDL has left a mark in its queue, where that frame's events end */
+    press(SDL_SCANCODE_Q, SDL_KMOD_RCTRL, false);
+    assert(!shell_frame());
+    assert(shell_frame());
+    press(SDL_SCANCODE_Q, 0, false);
+    assert(next_key() == 0x10); /* without Ctrl, it's the game's */
+    release(SDL_SCANCODE_Q);
+    assert(next_key() == 0x90);
 }
 
 /* A picture with colour 1 on its first line and 0 below, red and blue, 3 times as large. */
@@ -368,9 +385,15 @@ static char *pick(void)
 
 static const ShellPlaces Places = {FOLDER, PROGRAM, pick};
 
+#define STOP "there's no task and no handler at $000000"
+
 static void SDLCALL note(void *userdata, int category, SDL_LogPriority priority, const char *text)
 {
+    if (strstr(text, "a gap in the sound")) /* in_a_hurry */
+        return;
     SDL_strlcat(Said, text, sizeof Said);
+    if (strstr(text, STOP)) /* the player closes the window, after having seen it */
+        quit();
     SDL_GetDefaultLogOutputFunction()(userdata, category, priority, text);
 }
 
@@ -380,7 +403,7 @@ static bool find(const char *path)
     Asked = 0;
     Said[0] = 0;
     SDL_SetLogOutputFunction(note, NULL);
-    bool ok = shell_disk(path, &Places);
+    bool ok = shell_disk(path, &Places, true);
     SDL_SetLogOutputFunction(SDL_GetDefaultLogOutputFunction(), NULL);
     return ok;
 }
@@ -473,6 +496,311 @@ static void test_a_relative_path_is_remembered_as_an_absolute_one(void)
     nowhere();
 }
 
+/* --- Whole games in an empty memory, which needs no disk image: it goes on loading. --- */
+
+#define SESSION FOLDER "last-session.log"
+
+static SDL_Renderer *renderer(void)
+{
+    SDL_Window **windows = SDL_GetWindows(NULL);
+    SDL_Renderer *r = SDL_GetRenderer(windows[0]);
+    SDL_free(windows);
+    return r;
+}
+
+static void (*Player)(
+    void); /* called at the start of each frame: what it presses is there for it */
+
+/* For VblHook. Neither the sound nor VSync has the game wait, so it runs as fast as it can. */
+static void start_frame(void)
+{
+    if (Frame == 1)
+        SDL_SetRenderVSync(renderer(), 0);
+    Player();
+}
+
+static void in_a_hurry(void (*player)(void))
+{
+    headless("dummy");
+    SDL_SetHint(SDL_HINT_AUDIO_DUMMY_TIMESCALE, "0"); /* the device takes all at once */
+    Player = player;
+    VblHook = start_frame;
+    Said[0] = 0;
+    SDL_SetLogOutputFunction(note, NULL);
+}
+
+static void game_over(void)
+{
+    VblHook = NULL;
+    SDL_SetLogOutputFunction(SDL_GetDefaultLogOutputFunction(), NULL);
+}
+
+/* Plays a game, or log if it isn't NULL, with the hash. The window is still open afterwards. */
+static bool play_empty(void (*player)(void), const char *log)
+{
+    in_a_hurry(player);
+    memset(ram, 0, RAM_SIZE);
+    assert(shell_open());
+    bool ok = shell_play(log, log != NULL, &Places);
+    game_over();
+    return ok;
+}
+
+/* Whether the shell has printed this frame with a hash of the memory as it is now. */
+static bool printed_hash(long frame, const uint8_t hash[32])
+{
+    char line[128];
+    int n = SDL_snprintf(line, sizeof line, "rodland: frame %ld: memory ", frame);
+    for (int i = 0; i < 32; i++)
+        n += SDL_snprintf(line + n, sizeof line - (size_t)n, "%02x", hash[i]);
+    return strstr(Said, line);
+}
+
+static bool file_is(const char *path, const char *text)
+{
+    char *file = SDL_LoadFile(path, NULL);
+    bool same = file && !strcmp(file, text);
+    SDL_Log("%s: %s", path, file ? file : SDL_GetError());
+    SDL_free(file);
+    return same;
+}
+
+#define GAME                                                                                       \
+    "# The input log of a game in the port, in the format of tools/capture.c\n"                    \
+    "KEY 20 19\nKEY 24 99\nJOY 30 80 00\nJOY 33 82 00\nJOY 40 00 00\nEND 100\n"
+
+static void a_game(void)
+{
+    switch (Frame) {
+    case 20:
+        press(SDL_SCANCODE_P, 0, false);
+        break;
+    case 24:
+        release(SDL_SCANCODE_P);
+        break;
+    case 30:
+        press(SDL_SCANCODE_LSHIFT, 0, false);
+        break;
+    case 33:
+        press(SDL_SCANCODE_DOWN, 0, false);
+        break;
+    case 40:
+        release(SDL_SCANCODE_DOWN);
+        release(SDL_SCANCODE_LSHIFT);
+        break;
+    case 100:
+        quit();
+    }
+}
+
+static void test_a_game_is_written_down(void)
+{
+    assert(play_empty(a_game, NULL));
+    shell_close();
+    assert(file_is(SESSION, GAME));
+}
+
+static void nobody(void)
+{
+    if (Frame == 110)
+        quit();
+}
+
+static void test_a_replay_has_the_games_memory(void)
+{
+    uint8_t played[32];
+    play_empty(a_game, NULL);
+    sha256(ram, RAM_SIZE, played);
+    shell_close();
+    assert(play_empty(nobody, SESSION));
+    shell_close();
+    assert(printed_hash(100, played));
+
+    /* and it's the inputs that make it so */
+    assert(SDL_SaveFile(FOLDER "other.log", "KEY 20 32\nEND 100\n", 19));
+    assert(play_empty(nobody, FOLDER "other.log"));
+    shell_close();
+    assert(strstr(Said, "frame 100: memory ") && !printed_hash(100, played));
+}
+
+/* The game's bit for M, while it's held */
+#define M_HELD (rd8(0x124CA + 6) & 4)
+
+/* Presses keys all along while the log is played, and then some for the game. */
+static void an_impatient_player(void)
+{
+    static const SDL_Scancode keys[] = {SDL_SCANCODE_M, SDL_SCANCODE_LSHIFT};
+    bool down = Frame % 2 || Frame == 101;
+    for (int i = 0; i < 2 && (Frame < 99 || Frame == 101 || Frame == 102); i++)
+        down ? press(keys[i], 0, false) : release(keys[i]);
+    if (Frame == 101)
+        assert(!M_HELD && !Joystick[0]); /* nothing of it has waited for the end */
+    if (Frame == 102)
+        assert(M_HELD && Joystick[0] == FIRE);
+    if (Frame == 110)
+        quit();
+}
+
+static void test_the_player_takes_over_when_the_log_runs_out(void)
+{
+    uint8_t played[32];
+    play_empty(a_game, NULL);
+    sha256(ram, RAM_SIZE, played);
+    shell_close();
+    assert(play_empty(an_impatient_player, SESSION));
+    shell_close();
+    assert(printed_hash(100, played)); /* what was pressed meanwhile made no difference */
+    assert(file_is(SESSION, GAME));    /* and the replay hasn't been written down */
+}
+
+static void test_a_log_that_cant_be_played_is_an_error(void)
+{
+    static const struct {
+        const char *text, *why;
+    } Logs[] = {
+        {"KEY 20 19\nno log\nEND 100\n", "line 2 "},
+        {"JOY 20 80\nEND 100\n", "line 1 "},            /* a number is missing, */
+        {"KEY 20 19 00\nEND 100\n", "line 1 "},         /* or there's one too many, */
+        {"KEY 20 119\nEND 100\n", "line 1 "},           /* or it's no byte */
+        {"KEY 20 19\nKEY 19 99\nEND 100\n", "line 2 "}, /* back in time */
+        {"END 100\nKEY 120 19\n", "line 2 "},
+        {"KEY 20 19\n", "no END"},
+        {"", "no END"},
+    };
+    assert(!play_empty(nobody, FOLDER "missing.log"));
+    shell_close();
+    assert(strstr(Said, FOLDER "missing.log can't be played: ") && strstr(Said, "Couldn't open"));
+    for (int i = 0; i < (int)SDL_arraysize(Logs); i++) {
+        assert(SDL_SaveFile(FOLDER "other.log", Logs[i].text, strlen(Logs[i].text)));
+        assert(!play_empty(nobody, FOLDER "other.log"));
+        shell_close();
+        assert(strstr(Said, FOLDER "other.log can't be played: ") && strstr(Said, Logs[i].why));
+    }
+}
+
+/* As Hatari's are, or those written by hand. */
+static void test_a_log_with_what_the_port_doesnt_write_is_played(void)
+{
+    static const char Text[] = "# by hand\r\nHATARI 2.6.1\r\nENTRY 950 8788\r\n\r\nSHOT 90\r\n"
+                               "END 100\r\n";
+    assert(SDL_SaveFile(FOLDER "other.log", Text, sizeof Text - 1));
+    assert(play_empty(nobody, FOLDER "other.log"));
+    shell_close();
+    assert(strstr(Said, "frame 100: memory "));
+}
+
+/* The game stops a frame after player 2 has fired, because there's nothing at its VBL vector then.
+   Its picture is red. */
+static void firing_stops_it(void)
+{
+    wr16(0x13822, 0x0F00); /* the next palette's first colour */
+    if (Joystick[0] & FIRE)
+        wr32(VEC_VBL, 0);
+}
+
+static void a_game_that_stops(void)
+{
+    firing_stops_it();
+    if (Frame == 50) {
+        press(SDL_SCANCODE_LSHIFT, 0, false);
+        release(SDL_SCANCODE_LSHIFT);
+    }
+}
+
+/* How many stops have left a log, and the path of one of them in path. */
+static int stop_logs(char path[256])
+{
+    int n = 0;
+    char **names = SDL_GlobDirectory(FOLDER, "stop-*.log", 0, &n);
+    assert(names);
+    if (n)
+        SDL_snprintf(path, 256, FOLDER "%s", names[0]);
+    SDL_free(names);
+    return n;
+}
+
+/* How many pixels of the window have this colour, from line y0 of the Atari's up to y1. */
+static int count_pixels(int y0, int y1, Uint8 r, Uint8 g, Uint8 b)
+{
+    SDL_Surface *s = SDL_RenderReadPixels(renderer(), NULL);
+    int n = 0;
+    assert(s && s->h == 3 * SCREEN_H);
+    for (int y = 3 * y0; y < 3 * y1; y++)
+        for (int x = 0; x < s->w; x++) {
+            Uint8 is[4];
+            assert(SDL_ReadSurfacePixel(s, x, y, &is[0], &is[1], &is[2], &is[3]));
+            n += is[0] == r && is[1] == g && is[2] == b;
+        }
+    SDL_DestroySurface(s);
+    return n;
+}
+
+static void test_a_stop_shows_why_and_can_be_replayed(void)
+{
+    uint8_t stopped[32];
+    char log[256];
+    while (stop_logs(log)) /* of a test that failed */
+        assert(SDL_RemovePath(log));
+    assert(SDL_SaveFile(SESSION, "the last one", 12));
+
+    assert(!play_empty(a_game_that_stops, NULL));
+    sha256(ram, RAM_SIZE, stopped);
+    assert(strstr(Said, "frame 51: " STOP));
+    assert(count_pixels(0, 40, 255, 255, 255) > 1000);                        /* the reason */
+    assert(count_pixels(100, SCREEN_H, 255, 0, 0) == 3 * SCREEN_W * 3 * 100); /* the picture */
+    shell_close();
+
+    assert(stop_logs(log) == 1 && strstr(Said, log));
+    assert(file_is(log, "# The input log of a game in the port, in the format of tools/capture.c\n"
+                        "JOY 50 80 00\nJOY 51 00 00\nEND 52\n"));
+    assert(file_is(SESSION, "the last one"));
+    assert(!play_empty(firing_stops_it, log));
+    shell_close();
+    assert(strstr(Said, "frame 51: " STOP) && printed_hash(51, stopped));
+    assert(stop_logs(log) == 1); /* the replay has left none */
+    SDL_RemovePath(log);
+}
+
+/* The program's exit code with these arguments, up to a NULL. */
+static int run_main(void (*player)(void), const char *const *args)
+{
+    char *argv[8] = {"rodland"};
+    int argc = 1;
+    while (*args)
+        argv[argc++] = (char *)*args++;
+    in_a_hurry(player);
+    int code = shell_main(argc, argv, &Places);
+    game_over();
+    return code;
+}
+
+static void test_wrong_flags_print_the_usage(void)
+{
+    static const char *const Wrong[][6] = {
+        {"--nothing"},
+        {"--log"},
+        {"--log", "--hash-at-end"},
+        {"--hash-at-end"},
+        {"--hash-at-end", BAD},
+        {BAD, BAD},
+        {"--log", SESSION, "--log", SESSION, BAD},
+    };
+    static const char *const Right[][6] = {
+        {BAD},
+        {"--no-hiscores", BAD},
+        {"--log", SESSION, BAD},
+        {BAD, "--no-hiscores", "--hash-at-end", "--log", SESSION},
+    };
+    for (int i = 0; i < (int)SDL_arraysize(Wrong); i++) {
+        assert(run_main(nobody, Wrong[i]) == 2);
+        assert(strstr(Said, "usage: rodland [--log "));
+    }
+    for (int i = 0; i < (int)SDL_arraysize(Right); i++) {
+        assert(run_main(nobody, Right[i]) == 1);
+        assert(!strstr(Said, "usage") && strstr(Said, "can't be used: not a .stx disk image"));
+    }
+}
+
 /* The game's: $FF00 for a player who's in */
 #define PLAYER_1_IN 0x1358C
 #define PLAYER_2_IN 0x135DC
@@ -496,10 +824,10 @@ static void play(int frames)
 static void test_the_game_can_be_played(void)
 {
     SDL_Joystick *pads[2];
-    assert(shell_disk(Image, &Places) && shell_open());
+    assert(shell_disk(Image, &Places, true) && shell_open());
     pads[0] = plug_in(), pads[1] = plug_in();
     for (int with = 0; with < 3; with++) {
-        assert(shell_disk(Image, &Places)); /* the game has changed the memory */
+        assert(shell_disk(Image, &Places, true)); /* the game has changed the memory */
         host_init();
         run_to(900);
         assert(!rd16(PLAYER_1_IN) && !rd16(PLAYER_2_IN));
@@ -533,7 +861,7 @@ static void test_high_scores_last(void)
     uint8_t *sector = disk + HISCORE_SECTOR * SECTOR_SIZE, *file;
     size_t size;
     SDL_RemovePath(HISCORES);
-    assert(shell_disk(Image, &Places) && shell_open());
+    assert(shell_disk(Image, &Places, true) && shell_open());
     memcpy(images, sector, SECTOR_SIZE);
     press(SDL_SCANCODE_DELETE, 0, false);
     start_and_load_hiscores();
@@ -545,12 +873,12 @@ static void test_high_scores_last(void)
     memcpy(file + 10, "\x00\x0F\x42\x3F", 4); /* 999,999 */
     assert(SDL_SaveFile(HISCORES, file, size));
     SDL_free(file);
-    assert(shell_disk(Image, &Places));
+    assert(shell_disk(Image, &Places, true));
     start_and_load_hiscores();
     assert(rd32(rd32(HISCORE_LIST) + 0x12) == 999999);
 
     assert(SDL_SaveFile(HISCORES, "cut short", 9));
-    assert(shell_disk(Image, &Places));
+    assert(shell_disk(Image, &Places, true));
     assert(!memcmp(sector, images, SECTOR_SIZE));
     assert(!SDL_GetPathInfo(HISCORES, NULL)); /* the next save would have replaced it */
     file = SDL_LoadFile(HISCORES ".bad", &size);
@@ -569,13 +897,73 @@ static bool saved(const uint8_t *sector)
     return same;
 }
 
+/* Del while the game starts has it write a new table of high scores. Then player 2 starts a game,
+   and pauses it in the first level. */
+static void a_real_game(void)
+{
+    static const struct {
+        long frame;
+        SDL_Scancode key;
+        bool down;
+    } Keys[] = {
+        {1, SDL_SCANCODE_DELETE, true},    {1000, SDL_SCANCODE_DELETE, false},
+        {1900, SDL_SCANCODE_RSHIFT, true}, {1908, SDL_SCANCODE_RSHIFT, false},
+        {3700, SDL_SCANCODE_LEFT, true},   {3760, SDL_SCANCODE_LEFT, false},
+        {3770, SDL_SCANCODE_LSHIFT, true}, {3774, SDL_SCANCODE_LSHIFT, false},
+        {3790, SDL_SCANCODE_P, true},      {3794, SDL_SCANCODE_P, false},
+    };
+    for (int i = 0; i < (int)SDL_arraysize(Keys); i++)
+        if (Keys[i].frame == Frame)
+            Keys[i].down ? press(Keys[i].key, 0, false) : release(Keys[i].key);
+    if (Frame == 3800) {
+        assert(rd16(PLAYER_2_IN) == 0xFF00);
+        press(SDL_SCANCODE_Q, SDL_KMOD_LCTRL, false);
+    }
+}
+
+static void until_3810(void)
+{
+    if (Frame == 3810)
+        quit();
+}
+
+/* Both don't read hiscores.dat and don't write it, though the game writes its high scores. */
+static void test_a_replay_and_no_hiscores_leave_the_high_scores_alone(void)
+{
+    static const char *const Recorded[] = {"--no-hiscores", NULL, NULL};
+    static const char *const Replayed[] = {"--log", SESSION, "--hash-at-end", NULL, NULL};
+    static const char Mine[SECTOR_SIZE] = "the player's own";
+    const char *args[5] = {0};
+    const uint8_t *sector = disk + HISCORE_SECTOR * SECTOR_SIZE;
+    uint8_t played[32];
+    assert(SDL_SaveFile(HISCORES, Mine, sizeof Mine));
+    memcpy(args, Recorded, sizeof Recorded);
+    args[1] = Image;
+    assert(run_main(a_real_game, args) == 0);
+    assert(rd32(rd32(HISCORE_LIST) + 0x12) == 100000 &&
+           !memcmp(sector + 10, "\x00\x01\x86\xA0", 4));
+    assert(saved((const uint8_t *)Mine));
+    sha256(ram, RAM_SIZE, played);
+
+    memcpy(args, Replayed, sizeof Replayed);
+    args[3] = Image;
+    assert(run_main(until_3810, args) == 0);
+    assert(printed_hash(3800, played));
+    assert(!memcmp(sector + 10, "\x00\x01\x86\xA0", 4) && saved((const uint8_t *)Mine));
+
+    args[0] = Image, args[1] = NULL; /* and without either, they're saved */
+    assert(run_main(a_real_game, args) == 0);
+    assert(saved(sector));
+    SDL_RemovePath(HISCORES);
+}
+
 /* With a folder where the new file goes first. It's tried again after a while, and when the shell
    closes. */
 static void test_high_scores_last_though_a_save_fails(void)
 {
     uint8_t *sector = disk + HISCORE_SECTOR * SECTOR_SIZE;
     SDL_RemovePath(HISCORES);
-    assert(shell_disk(Image, &Places) && shell_open());
+    assert(shell_disk(Image, &Places, true) && shell_open());
     for (int closes = 0; closes < 2; closes++) {
         assert(SDL_CreateDirectory(HISCORES ".part"));
         sector[10]++; /* as the game does */
@@ -608,6 +996,7 @@ int main(int argc, char **argv)
         test_high_scores_last();
         headless("none");
         test_high_scores_last_though_a_save_fails();
+        test_a_replay_and_no_hiscores_leave_the_high_scores_alone();
         return 0;
     }
     static const char *const Drivers[] = {"none", "dummy"}; /* SDL's timer paces, and the device */
@@ -632,7 +1021,7 @@ int main(int argc, char **argv)
     test_the_second_pad_and_the_keys_play_together();
     test_f11_and_alt_enter_are_the_shells();
     test_the_window_shows_the_picture();
-    test_closing_the_window_quits();
+    test_closing_the_window_and_ctrl_q_quit();
     shell_close();
     test_the_config_keeps_the_disk_images_path();
     headless("none");
@@ -640,5 +1029,12 @@ int main(int argc, char **argv)
     test_with_no_file_anywhere_the_player_is_asked();
     test_a_file_that_cant_be_used_leads_to_the_next_place();
     SDL_Quit();
+    test_a_game_is_written_down();
+    test_a_replay_has_the_games_memory();
+    test_the_player_takes_over_when_the_log_runs_out();
+    test_a_log_that_cant_be_played_is_an_error();
+    test_a_log_with_what_the_port_doesnt_write_is_played();
+    test_a_stop_shows_why_and_can_be_replayed();
+    test_wrong_flags_print_the_usage();
     return 0;
 }
