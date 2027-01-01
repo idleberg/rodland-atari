@@ -332,7 +332,25 @@ const trap Traps[] = {
     {0x71E6, 0x722C, TRAP_PART, NULL, NULL},
     {0x6EEE, 0x71B4, TRAP_TASK, TaskBoss19B, NULL},
     {0x71B4, 0x71E6, TRAP_TASK, TaskBoss19Spark, NULL},
+    {0x7438, 0x7494, TRAP_PART, NULL, NULL},
+    {0x74E4, 0x74EC, TRAP_PART, NULL, NULL},
+    {0x75D0, 0x75D8, TRAP_PART, NULL, NULL},
+    {0x768C, 0x76A0, TRAP_PART, NULL, NULL},
     {0x722C, 0x7438, TRAP_TASK, TaskBoss19C, NULL},
+    {0x75C4, 0x75D0, TRAP_PART, NULL, NULL},
+    {0x7494, 0x74D0, TRAP_TASK, TaskBoss19Halo, NULL},
+    {0x756E, 0x75C4, TRAP_PART, NULL, NULL},
+    {0x74EC, 0x7566, TRAP_TASK, TaskBoss19HandL, NULL},
+    {0x75D8, 0x7652, TRAP_TASK, TaskBoss19HandR, NULL},
+    {0x7820, 0x7828, TRAP_PART, NULL, NULL},
+    {0x7892, 0x789A, TRAP_PART, NULL, NULL},
+    {0x76A0, 0x7820, TRAP_TASK, TaskBoss19D, NULL},
+    {0x79FE, 0x7A5A, TRAP_PART, NULL, NULL},
+    {0x7828, 0x7892, TRAP_TASK, TaskBoss19Mouth, NULL},
+    {0x794C, 0x796E, TRAP_PART, NULL, NULL},
+    {0x789A, 0x791A, TRAP_TASK, TaskBoss19Eyes, NULL},
+    {0x796E, 0x79FA, TRAP_TASK, TaskBoss19Drop, NULL},
+    {0x7A5A, 0x7AFE, TRAP_TASK, TaskBoss19Fireball, NULL},
     {0x7EF2, 0x7EFC, TRAP_PART, NULL, NULL},
     {0x7F98, 0x7FA0, TRAP_PART, NULL, NULL},
     {0x801E, 0x8026, TRAP_PART, NULL, NULL},
@@ -608,8 +626,3 @@ bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at)
 }
 
 void BankFreeAll(void) { call_original(0xBF50); }
-void Boss19HaloOut(void) { call_original(0x748C); }
-void Boss19HandLOut(void) { call_original(0x74E4); }
-void Boss19HandROut(void) { call_original(0x75D0); }
-void Boss19CTouch(void) { call_original(0x768C); }
-void Boss19CHit(void) { call_original(0x7438); }

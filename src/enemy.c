@@ -1722,10 +1722,10 @@ static void reach_out(uint32_t at, uint32_t entry)
 
 #define REACH_TIP 0x170 /* and for its other half, how far the first one is */
 
-/* A player who touches it dies. at is right after PlayerTouching. */
-static void deadly(uint32_t at)
+/* A player who's closer than reach_to dies. at is right after PlayerTouching. */
+static void deadly(uint32_t at, uint16_t reach_to)
 {
-    uint32_t player = PlayerTouching(12, 12);
+    uint32_t player = PlayerTouching(reach_to, reach_to);
     charge(at, 12);
     if (player) {
         charge(at + 0x2, -4 + 16);
@@ -1736,7 +1736,7 @@ static void deadly(uint32_t at)
 /* A tick of something that is. True once it has expired. */
 static bool deadly_step(uint32_t at)
 {
-    deadly(at);
+    deadly(at, 12);
     charge(at + 0x6, 20);
     bool expired = ObjectStep();
     charge(at + 0xA, 12);
@@ -1856,7 +1856,7 @@ void TaskBoomerang(void)
             wr32(object + BOOM_DDY, -rd32(object + BOOM_DDY));
         }
         charge(0xA11A, 28);
-        deadly(0xA122);
+        deadly(0xA122, 12);
         charge(0xA128, 80);
         wr16(Shot, (uint16_t)obj_x());
         wr16(Shot + 2, (uint16_t)obj_y());
@@ -2669,7 +2669,7 @@ static bool BossHit(void)
     return true;
 }
 
-/* $8912, $8C88, $810E and $6EDA: a player who touches it dies. */
+/* $8912, $8C88, $810E, $6EDA, $7218 and $768C: a player who touches it dies. */
 static void BossTouch(uint32_t at, uint16_t dx, uint16_t dy)
 {
     charge(at, 28);
@@ -3332,12 +3332,21 @@ void TaskBossMinion(void)
 #define SPOUT_Y 0x16C     /* the boss's at the start. The spout is over once that changes */
 #define SPOUT_TICKS 0x16E /* until the next minion */
 
-/* Whether there's a rod where the boss is now. It takes a hit then. With parts, BossPartHit tells
-   them. With spark, a spark comes out. The original doesn't set a priority for that, so it has what
-   PlaySfx left. */
-static void boss_rod_check(uint32_t at, uint16_t dx, uint16_t dy, bool parts, bool spark)
+/* What a hit does besides */
+typedef enum {
+    HIT_ONLY,
+    HIT_PARTS,       /* BossPartHit tells the boss's parts... */
+    HIT_PARTS_FIRST, /* ...or does it before the hit counts */
+    HIT_SPARK,       /* a spark comes out. The original doesn't set a priority for that, so it has
+                        what PlaySfx left */
+} hit_does;
+
+/* Whether there's a rod where the boss is now. It takes a hit then. */
+static void boss_rod_check(uint32_t at, uint16_t dx, uint16_t dy, hit_does does)
 {
-    uint32_t object = CurrentTask, end = at + (parts ? 0x26 : spark ? 0x2A : 0x22);
+    static const uint8_t ends[] = {
+        [HIT_ONLY] = 0x22, [HIT_PARTS] = 0x26, [HIT_PARTS_FIRST] = 0x26, [HIT_SPARK] = 0x2A};
+    uint32_t object = CurrentTask, end = at + ends[does];
     charge(at, 28);
     uint32_t player = PlayerHolding(dx, dy);
     charge(at + 0x8, 12);
@@ -3345,19 +3354,23 @@ static void boss_rod_check(uint32_t at, uint16_t dx, uint16_t dy, bool parts, bo
         charge(at + 0xA, -4 + 36);
         wr32(object + OBJ_RECORD, player);
         uint16_t prio = BossHitFlash();
-        if (spark) {
+        if (does == HIT_SPARK) {
             charge(at + 0x12, 28);
             ObjectAlloc((int16_t)prio, 0x71B4); /* TaskBoss19Spark */
             at += 0x8;
         }
-        charge(at + 0x12, 24);
+        charge(at + 0x12, does == HIT_PARTS_FIRST ? 40 : 24);
+        if (does == HIT_PARTS_FIRST) {
+            wr8(BossPartHit, 0xFF);
+            at += 0x4;
+        }
         uint16_t hits = rd16(object + E_HITS);
         if (hits) {
             charge(at + 0x18, -4 + 16);
             wr16(object + E_HITS, (uint16_t)(hits - 1));
         }
-        charge(at + 0x1C, parts ? 32 : 16);
-        if (parts)
+        charge(at + 0x1C, does == HIT_PARTS ? 32 : 16);
+        if (does == HIT_PARTS)
             wr8(BossPartHit, 0xFF);
         wr16(object + B_REST, 10);
     }
@@ -3365,7 +3378,7 @@ static void boss_rod_check(uint32_t at, uint16_t dx, uint16_t dy, bool parts, bo
 }
 
 /* $8572 */
-static void BossPartCheck(void) { boss_rod_check(0x8572, 0x20, 0x10, true, false); }
+static void BossPartCheck(void) { boss_rod_check(0x8572, 0x20, 0x10, HIT_PARTS); }
 
 static void move_x(int16_t d) { wr16(CurrentTask + OBJ_X, (uint16_t)(obj_x() + d)); }
 
@@ -3852,7 +3865,7 @@ static bool boss_beaten(uint32_t at, uint32_t end, uint32_t touch, uint16_t reac
 }
 
 /* $80DC */
-static void Boss18RodCheck(void) { boss_rod_check(0x80DC, 0x30, 0x30, true, false); }
+static void Boss18RodCheck(void) { boss_rod_check(0x80DC, 0x30, 0x30, HIT_PARTS); }
 
 /* $80AC */
 static bool Boss18Hit(void) { return boss_hit(0x80AC, Boss18RodCheck, 100, true); }
@@ -4370,13 +4383,17 @@ void TaskBoss18EyeHigh(void) { boss18_eye(true); }
 
 /* It has four forms, and lets out the next one each time that it's beaten. Four parts show it
    changing then. The first form jumps on the floor, always to a player. The second one flies, and
-   goes up and down over them. The third one stays in one place for a while, and then in another. */
+   goes up and down over them. The third one stays in one place for a while, and then in another,
+   with a halo and two hands that shoot. The fourth one is a face in the background. Its mouth spits
+   fireballs, and with its eyes it lets drops fall. */
 #define PART_FRAMES 0x16C /* a part's: a byte for each BossPose. With bit 7, it isn't drawn */
 #define FALL_POSES 0x16C  /* bits of BossPose that change */
 #define B_DX_SET 0x16C    /* the second form has chosen a side in this state */
+#define PART_TICKS 0x16C  /* a hand's or the mouth's, until it starts again */
+#define SHOT_TICKS 0x16C  /* a drop's or a fireball's until it comes out, and a fireball's since */
 
 /* $6D40 */
-static void Boss19RodCheck(void) { boss_rod_check(0x6D40, 0x18, 0xC, false, false); }
+static void Boss19RodCheck(void) { boss_rod_check(0x6D40, 0x18, 0xC, HIT_ONLY); }
 
 /* $6D14 */
 static bool Boss19Hit(void) { return boss_hit(0x6D14, Boss19RodCheck, 100, false); }
@@ -4695,7 +4712,7 @@ static void boss19_form_comes(uint32_t at, uint16_t x, uint16_t y, uint16_t pose
 }
 
 /* $7188 */
-static void Boss19BRodCheck(void) { boss_rod_check(0x7188, 0x18, 0x18, false, true); }
+static void Boss19BRodCheck(void) { boss_rod_check(0x7188, 0x18, 0x18, HIT_SPARK); }
 
 /* $715C */
 static bool Boss19BHit(void) { return boss_hit(0x715C, Boss19BRodCheck, 100, false); }
@@ -4955,12 +4972,18 @@ static void Boss19Jump(void)
     charge(0x7436, 16);
 }
 
+/* $7464 */
+static void Boss19CRodCheck(void) { boss_rod_check(0x7464, 0x18, 0x40, HIT_PARTS_FIRST); }
+
+/* $7438 */
+static bool Boss19CHit(void) { return boss_hit(0x7438, Boss19CRodCheck, 100, false); }
+
 /* $7356: state 11. It stays there, and its hands are at work. */
 static void boss19_stays(void)
 {
     uint32_t object = CurrentTask;
     charge(0x7356, 20);
-    Boss19CTouch();
+    BossTouch(0x768C, 0x20, 0x40);
     charge(0x735A, 36);
     wr8(BossBusy, 0xFF);
     Boss19CHit();
@@ -5029,15 +5052,147 @@ static void Boss19CThink(void)
     }
 }
 
+/* $75C4: what goes with a form waits until that has changed. */
+static void Boss19WaitPose(void)
+{
+    do {
+        charge(0x75C4, 20);
+        WaitFrame();
+        charge(0x75C8, 24);
+    } while (rd16(BossPose));
+    charge(0x75CE, -4 + 16);
+}
+
+/* How something starts that goes with a form, and a tick of it where that is. It's over once that
+   returns false: the form changes. */
+static void boss19_part_starts(uint32_t at, int cycles)
+{
+    Boss19WaitPose();
+    charge(at, cycles);
+    set_flags(2);
+    wr16(CurrentTask + TASK_PRIO, 0);
+}
+static bool boss19_part_goes(uint32_t at)
+{
+    charge(at, 72);
+    boss_part_at(0, 0);
+    return !rd16(BossPose);
+}
+
+/* $7494: the third form's halo */
+void TaskBoss19Halo(void)
+{
+    uint32_t object = CurrentTask;
+    bool expired = false;
+    charge(0x7494, 20);
+    boss19_part_starts(0x7498, 36);
+    do {
+        if (!boss19_part_goes(0x74A2))
+            break;
+        charge(0x74B6, -4 + 40);
+        if (rd32(object + OBJ_ANIM_START) != 0x74D0) {
+            charge(0x74C2, 20);
+            ObjectAnim(0x74D0, 15);
+        }
+        charge(0x74C6, 20);
+        expired = ObjectStep();
+        charge(0x74CA, 12);
+    } while (!expired);
+    charge(0x74CC, expired ? -4 + 12 : 12);
+    ObjectExit();
+}
+
+/* $756E: five minions of bank 27 out of a hand, so far from it. They fly apart. */
+static void Boss19Shots(int16_t dx, int16_t dy, uint8_t flags)
+{
+    uint16_t angle = 0x28;
+    charge(0x756E, 44);
+    for (int left = 5; left; left--) {
+        charge(0x757A, 28);
+        uint32_t shot = ObjectSpawnChild(0x8926); /* TaskBossMinion */
+        charge(0x7582, 12);
+        charge(0x7584, -4 + 72);
+        circle_point speed = CirclePoint(angle, 0x100);
+        angle += 12;
+        charge(0x7598, 136);
+        wr32(shot + OBJ_DX, speed.x);
+        wr32(shot + OBJ_DY, speed.y);
+        wr16(shot + OBJ_X, (uint16_t)(rd16(shot + OBJ_X) + dx));
+        wr16(shot + OBJ_Y, (uint16_t)(rd16(shot + OBJ_Y) + dy));
+        wr8(shot + OBJ_FLAGS, rd8(shot + OBJ_FLAGS) | flags);
+        wr8(shot + OBJ_FRAME, 27);
+        charge(0x75BA, 24);
+    }
+    charge(0x75BE, -4 + 24);
+}
+
+/* A hand of the third form. While that stays in a place, it shoots every 200 ticks. */
+static void boss19_hand(bool right)
+{
+    uint32_t object = CurrentTask, at = right ? 0x75E8 : 0x74FE, step = right ? 0x7648 : 0x755C,
+             shoots = right ? 0x7652 : 0x7566;
+    bool expired = false;
+    charge(right ? 0x75D8 : 0x74EC, 20);
+    boss19_part_starts(at - 0xE, 52);
+    wr16(object + PART_TICKS, 0);
+    do {
+        if (!boss19_part_goes(at))
+            break;
+        charge(at + 0x14, -4 + 24);
+        uint16_t left = rd16(object + PART_TICKS);
+        if (!rd8(BossBusy)) {
+            charge(at + 0x28, 36);
+            wr16(object + PART_TICKS, 0);
+            ObjectAnimStop();
+            charge(at + 0x30, 28);
+            wr8(object + OBJ_FRAME + 1, right ? 16 : 19);
+        } else {
+            charge(at + 0x1A, -4 + 24);
+            if (!left) {
+                charge(at + 0x20, -4 + 28);
+                wr16(object + PART_TICKS, 200);
+            } else {
+                charge(at + 0x38, 44);
+                wr16(object + PART_TICKS, --left);
+                if (left == 70) {
+                    charge(at + 0x44, -4 + 32);
+                    ObjectAnim(shoots, 10);
+                }
+                charge(at + 0x4E, 28);
+                if (left == 30) {
+                    charge(at + 0x56, -4 + 32);
+                    Boss19Shots(right ? 0x1C : -0x10, right ? -0x1A : -2, right);
+                }
+            }
+        }
+        charge(step, 20);
+        expired = ObjectStep();
+        charge(step + 0x4, 12);
+    } while (!expired);
+    charge(step + 0x6, expired ? -4 + 12 : 12);
+    ObjectExit();
+}
+
+/* $74EC and $75D8 */
+void TaskBoss19HandL(void) { boss19_hand(false); }
+void TaskBoss19HandR(void) { boss19_hand(true); }
+
+/* What starts something that goes with a form. Its task is right behind that. */
+static void boss19_lets_out(uint32_t at)
+{
+    charge(at, 20);
+    ObjectSpawnChildRetry(at + 0x8);
+}
+
 /* $722C */
 void TaskBoss19C(void)
 {
     boss19_form_starts(0x722C, 15, 7, 84);
-    Boss19HaloOut();
+    boss19_lets_out(0x748C); /* TaskBoss19Halo */
     charge(0x7276, 20);
-    Boss19HandLOut();
+    boss19_lets_out(0x74E4); /* TaskBoss19HandL */
     charge(0x727A, 20);
-    Boss19HandROut();
+    boss19_lets_out(0x75D0); /* TaskBoss19HandR */
     boss19_runs(0x727E, Boss19CThink);
 }
 
@@ -5110,4 +5265,291 @@ void TaskBoss19Fall(void)
     charge(0x6E0C, 28);
     wr16(EnemiesLeft, (uint16_t)(rd16(EnemiesLeft) - 1));
     ObjectExit();
+}
+
+/* $77F8 */
+static void Boss19DRodCheck(void) { boss_rod_check(0x77F8, 0x20, 0x60, HIT_PARTS_FIRST); }
+
+/* $77CC */
+static bool Boss19DHit(void) { return boss_hit(0x77CC, Boss19DRodCheck, 100, false); }
+
+/* $7714: a tick of the fourth form, by E_STATE */
+static void Boss19DThink(void)
+{
+    static const uint8_t states[] = {14, 11, 9};
+    if (!state_in(0x7714, states, sizeof states))
+        return;
+    switch (rd16(CurrentTask + E_STATE)) {
+    case 9: /* its shots end, too, and the game is won */
+        charge(0x77A0, 36);
+        wr16(ShotEpoch, (uint16_t)(rd16(ShotEpoch) + 1));
+        ObjectReappear();
+        charge(0x77A8, 20);
+        Boss19Beaten();
+        charge(0x77AC, 28);
+        WaitTicks(500);
+        charge(0x77B4, 12);
+        ObjectExpire();
+        break;
+    case 11:
+        charge(0x77B8, 20);
+        Boss19DHit();
+        frame_set(0x77BC, 0, 22, 36);
+        ObjectVanish();
+        charge(0x77CA, 16);
+        break;
+    default: /* 14 */
+        boss19_form_comes(0x7732, 0x80, 0x70, 15, 22, 11);
+    }
+}
+
+/* $7A5A: a fireball comes out of the mouth. It flies to the floor, and along that to a side. */
+void TaskBoss19Fireball(void)
+{
+    uint32_t object = CurrentTask;
+    bool expired;
+    charge(0x7A5A, 28);
+    ObjectWatch(ShotEpoch);
+    charge(0x7A62, 52);
+    wr16(object + OBJ_Y, (uint16_t)(obj_y() - 0x3C));
+    WaitTicks((int16_t)rd16(object + SHOT_TICKS));
+    charge(0x7A70, 68);
+    wr8(object + OBJ_FRAME, 27);
+    set_flags(2);
+    wr16(object + TASK_PRIO, 0xFF);
+    wr16(object + SHOT_TICKS, 0);
+    do {
+        charge(0x7A86, 60);
+        uint16_t ticks = (uint16_t)(rd16(object + SHOT_TICKS) + 1), frame = ticks >> 3;
+        wr16(object + SHOT_TICKS, ticks);
+        if (frame >= 3) { /* it's as large as it gets, and flickers */
+            int before = -4;
+            do {
+                charge(0x7A96, before + 20);
+                frame = RandomNext() & 3;
+                charge(0x7A9A, 20);
+                before = 0;
+            } while (!frame);
+            charge(0x7AA0, -4 + 4);
+            frame += 2;
+        }
+        charge(0x7AA2, 40);
+        wr8(object + OBJ_FRAME + 1, (uint8_t)(frame + 3));
+        if (!rd8(FrameSkip)) {
+            charge(0x7AAE, -4 + 20);
+            wr8(object + OBJ_FLAGS, rd8(object + OBJ_FLAGS) ^ 1);
+        }
+        charge(0x7AB4, 108);
+        add_long(OBJ_X, rd32(object + OBJ_DX));
+        add_long(OBJ_Y, rd32(object + OBJ_DY));
+        deadly(0x7ACA, 16);
+        charge(0x7AD0, 20);
+        expired = ObjectStep();
+        charge(0x7AD4, 12);
+        if (expired)
+            break;
+        charge(0x7AD6, -4 + 28);
+        if (obj_y() > 0xC8) {
+            uint32_t dx = 0x10000;
+            charge(0x7ADE, -4 + 32);
+            if ((int16_t)rd16(object + OBJ_DX) < 0) {
+                charge(0x7AE8, -4 + 8);
+                dx = -dx;
+            }
+            charge(0x7AEA, 40);
+            wr32(object + OBJ_DX, dx);
+            wr32(object + OBJ_DY, 0);
+        }
+        charge(0x7AF2, 28);
+    } while (rd16(object + OBJ_X) < 0x100);
+    charge(0x7AFA, expired ? 12 : -4 + 12);
+    ObjectExit();
+}
+
+/* $79FE: six fireballs to the mouth's player, one after the other. The next ones go to the other
+   player. */
+static void Boss19Fire(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0x79FE, 120);
+    wr16(object + OBJ_DY, 1);
+    uint32_t player = rd32(object + E_TARGET);
+    wr32(object + OBJ_DX, (uint32_t)(int16_t)(rd16(player + P_X) - obj_x()) << 9);
+    for (uint16_t left = 6; left; left--) {
+        charge(0x7A1E, 28);
+        uint32_t ball = ObjectSpawnChild(0x7A5A); /* TaskBoss19Fireball */
+        charge(0x7A26, 12);
+        charge(0x7A28, -4 + 108 + mulu_cycles(12, 4));
+        wr32(ball + E_TARGET, rd32(object + E_TARGET));
+        wr32(ball + OBJ_DX, rd32(object + OBJ_DX));
+        wr32(ball + OBJ_DY, rd32(object + OBJ_DY));
+        wr16(ball + SHOT_TICKS, (uint16_t)(left * 12 + 1));
+        charge(0x7A46, 24);
+    }
+    charge(0x7A4A, -4 + 44);
+    player = PlayerOther(rd32(object + E_TARGET));
+    charge(0x7A54, 32);
+    wr32(object + E_TARGET, player);
+}
+
+/* $7828: the fourth form's mouth opens, and fires before it shuts. */
+void TaskBoss19Mouth(void)
+{
+    static const uint8_t opens[] = {140, 110, 80}; /* the ticks left for each frame */
+    uint32_t object = CurrentTask;
+    bool expired = false;
+    charge(0x7828, 36);
+    wr16(object + PART_TICKS, 200);
+    boss19_part_starts(0x7832, 36);
+    do {
+        if (!boss19_part_goes(0x783C))
+            break;
+        charge(0x7850, -4 + 72);
+        uint16_t left = (rd16(object + PART_TICKS) - 1) & 0xFF;
+        wr16(object + PART_TICKS, left);
+        uint8_t n = 0;
+        for (; n < 3 && left <= opens[n]; n++)
+            charge(0x7866 + 8u * n, -4 + 24);
+        if (left == 70) {
+            charge(0x787E, -4 + 20);
+            Boss19Fire();
+            charge(0x7882, 4);
+        }
+        charge(0x7884, 32);
+        wr8(object + OBJ_FRAME + 1, 23 + n);
+        expired = ObjectStep();
+        charge(0x788C, 12);
+    } while (!expired);
+    charge(0x788E, expired ? -4 + 12 : 12);
+    ObjectExit();
+}
+
+/* $796E: a drop falls from the top, anywhere. */
+void TaskBoss19Drop(void)
+{
+    uint32_t object = CurrentTask;
+    bool expired;
+    charge(0x796E, 28);
+    ObjectWatch(ShotEpoch);
+    charge(0x7976, 32);
+    WaitTicks((int16_t)rd16(object + SHOT_TICKS));
+    charge(0x797E, 72);
+    wr8(object + OBJ_FRAME, 27);
+    set_flags(2);
+    wr16(object + TASK_PRIO, 0xFF);
+    uint32_t random = RandomNext();
+    charge(0x7994, 16);
+    if (random & 0x80) {
+        charge(0x7998, -4 + 20);
+        set_flags(1);
+    }
+    charge(0x799E, 32);
+    ObjectAnim(0x79FA, 5);
+    charge(0x79A8, 20);
+    random = RandomNext();
+    charge(0x79AC, 60);
+    wr16(object + OBJ_X, random & 0xFF);
+    wr16(object + OBJ_Y, (uint16_t)-8);
+    wr32(object + OBJ_DY, 0);
+    do {
+        charge(0x79BE, 56);
+        uint32_t dy = rd32(object + OBJ_DY) + 0x2000;
+        if ((int32_t)dy > 0x40000) {
+            charge(0x79D0, 4);
+            dy = 0x40000;
+        }
+        charge(0x79D2, 68);
+        wr32(object + OBJ_DY, dy);
+        add_long(OBJ_Y, dy);
+        deadly(0x79E2, 20);
+        charge(0x79E8, 20);
+        expired = ObjectStep();
+        charge(0x79EC, 12);
+        if (expired)
+            break;
+        charge(0x79EE, -4 + 28);
+    } while (obj_y() <= 0xF0);
+    charge(0x79F6, expired ? 12 : -4 + 12);
+    ObjectExit();
+}
+
+/* $794C: eight drops, one after the other */
+static void Boss19Rain(void)
+{
+    charge(0x794C, 12);
+    for (uint16_t left = 8; left; left--) {
+        charge(0x7950, 28);
+        uint32_t drop = ObjectSpawnChild(0x796E); /* TaskBoss19Drop */
+        charge(0x7958, 12);
+        charge(0x795A, -4 + 24 + mulu_cycles(10, 4));
+        wr16(drop + SHOT_TICKS, (uint16_t)(left * 10 + 1));
+        charge(0x7966, 24);
+    }
+    charge(0x796A, -4 + 24);
+}
+
+/* $789A: the fourth form's eyes. They shut before each rain, and are in the background as long as
+   they look the same. */
+void TaskBoss19Eyes(void)
+{
+    uint32_t object = CurrentTask;
+    bool expired = false;
+    charge(0x789A, 20);
+    boss19_part_starts(0x789E, 68);
+    wr16(object + E_TIMER, 200);
+    wr8(object + OBJ_FRAME + 1, 27);
+    do {
+        if (!boss19_part_goes(0x78B4))
+            break;
+        charge(0x78C8, -4 + 28);
+        uint16_t left = (uint16_t)(rd16(object + E_TIMER) - 1);
+        wr16(object + E_TIMER, left);
+        if (!left) {
+            charge(0x78CE, -4 + 20);
+            Boss19Rain();
+            charge(0x78D2, 20);
+            Quake();
+            charge(0x78D6, 16);
+            left = 300;
+            wr16(object + E_TIMER, left);
+        }
+        charge(0x78DC, 40);
+        uint8_t frame = 29;
+        left = (uint16_t)(left - 3);
+        if (left >= 20) {
+            charge(0x78EA, -4 + 24);
+            frame = 28;
+            if (left >= 30) {
+                charge(0x78F2, -4 + 4);
+                frame = 27;
+            }
+        }
+        charge(0x78F4, 24);
+        if (frame != rd8(object + OBJ_FRAME + 1)) {
+            charge(0x78FA, -4 + 28);
+            ObjectReappear();
+            charge(0x7900, 32);
+            wr8(object + OBJ_FRAME + 1, frame);
+        } else {
+            charge(0x7908, 20);
+            ObjectVanish();
+        }
+        charge(0x790C, 20);
+        expired = ObjectStep();
+        charge(0x7910, 12);
+    } while (!expired);
+    charge(0x7912, expired ? -4 + 20 : 20);
+    ObjectReappear();
+    charge(0x7916, 12);
+    ObjectExit();
+}
+
+/* $76A0 */
+void TaskBoss19D(void)
+{
+    boss19_form_starts(0x76A0, 40, 12, 84);
+    boss19_lets_out(0x7820); /* TaskBoss19Mouth */
+    charge(0x76EA, 20);
+    boss19_lets_out(0x7892); /* TaskBoss19Eyes */
+    boss19_runs(0x76EE, Boss19DThink);
 }
