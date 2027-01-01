@@ -1546,7 +1546,7 @@ static void enemy_dies(uint32_t player)
     uint32_t bonus = rd32(CurrentTask + OBJ_PATH);
     if (rd8(HurryPaused)) {
         charge(0x918C, -4 + 8);
-        bonus = 0xAF3E; /* a letter, in BonusTaken */
+        bonus = 0xAF3E; /* TaskBonusExtra */
     }
     charge(0x9190, 20);
     ObjectSpawnChild(bonus);

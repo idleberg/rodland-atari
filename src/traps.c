@@ -186,6 +186,11 @@ static void object_step_until(uint32_t *r)
     answer(r, true);
 }
 static void object_anim(uint32_t *r) { ObjectAnim(r[A0], (uint16_t)r[D0]); }
+static void circle_point_at(uint32_t *r)
+{
+    circle_point p = CirclePoint((uint16_t)r[D0], (uint16_t)r[D1]);
+    r[D0] = p.x, r[D1] = p.y;
+}
 static void player_input(uint32_t *r) /* PlayerRod looks at the sign */
 {
     uint8_t in = PlayerInput();
@@ -224,6 +229,7 @@ static void floor_ladder_near(uint32_t *r)
     answer(r, FloorLadderNear((int16_t)r[D0], (int16_t)r[D1]));
 }
 static void score_popup(uint32_t *r) { ScorePopup((uint16_t)r[D0]); }
+static void extra_bonus(uint32_t *r) { ExtraBonus(r[A4]); }
 static void wait_ticks_abortable(uint32_t *r) { WaitTicksAbortable((int16_t)r[D0]); }
 
 const trap Traps[] = {
@@ -299,6 +305,7 @@ const trap Traps[] = {
     {0x606A, 0x607E, TRAP_ROUTINE, NULL, object_anim},
     {0x58A8, 0x58E8, TRAP_ROUTINE, LoadingScreen, NULL},
     {0x5914, 0x598C, TRAP_TASK, TaskLoading, NULL},
+    {0x64EE, 0x650A, TRAP_ROUTINE, NULL, circle_point_at},
     {0x670A, 0x672A, TRAP_ROUTINE, ObjectVanish, NULL},
     {0x672A, 0x6758, TRAP_ROUTINE, ObjectReappear, NULL},
     {0x6786, 0x67BE, TRAP_ROUTINE, LevelLifts, NULL},
@@ -363,6 +370,9 @@ const trap Traps[] = {
     {0xA2B2, 0xA2EC, TRAP_TASK, TaskFireworks, NULL},
     {0xA2EC, 0xA310, TRAP_TASK, TaskBurst, NULL},
     {0xA310, 0xA382, TRAP_TASK, TaskSpark, NULL},
+    {0xA466, 0xA4DE, TRAP_TASK, TaskFlowersAll, NULL},
+    {0xA4DE, 0xA4E6, TRAP_TASK, TaskFlowersMessage1, NULL},
+    {0xA4E6, 0xA50C, TRAP_TASK, TaskFlowersMessage2, NULL},
     {0xA50C, 0xA552, TRAP_TASK, TaskHurry, NULL},
     {0xA552, 0xA594, TRAP_TASK, TaskLevelEnd, NULL},
     {0xA594, 0xA59E, TRAP_ROUTINE, NULL, player_input},
@@ -379,6 +389,7 @@ const trap Traps[] = {
     {0xAA22, 0xAA8A, TRAP_TASK, TaskBonus6, NULL},
     {0xAB48, 0xAB8E, TRAP_TASK, TaskBonus4, NULL},
     {0xAE72, 0xAF3E, TRAP_ROUTINE, BonusOut, NULL},
+    {0xAF3E, 0xB03E, TRAP_TASK, TaskBonusExtra, NULL},
     {0xB0E0, 0xB10E, TRAP_ROUTINE, NULL, score_popup},
     {0xB10E, 0xB156, TRAP_TASK, TaskScorePopup, NULL},
     {0xB180, 0xB186, TRAP_TASK, TaskLadderDown, NULL},
@@ -486,6 +497,17 @@ const trap Traps[] = {
     {0xE032, 0xE060, TRAP_TASK, TaskWalker2, NULL},
     {0xE060, 0xE08A, TRAP_TASK, TaskWalker0, NULL},
     {0xE08A, 0xE146, TRAP_TASK, TaskWalker1, NULL},
+    {0xE1B6, 0xE1E8, TRAP_TASK, TaskExtraFlash, NULL},
+    {0xE34C, 0xE370, TRAP_PART, NULL, NULL},
+    {0xE4A0, 0xE4F4, TRAP_PART, NULL, NULL},
+    {0xE514, 0xE522, TRAP_PART, NULL, NULL},
+    {0xE1E8, 0xE314, TRAP_ROUTINE, NULL, extra_bonus},
+    {0xE370, 0xE37A, TRAP_TASK, ExtraLetterE, NULL},
+    {0xE37A, 0xE384, TRAP_TASK, ExtraLetterX, NULL},
+    {0xE384, 0xE38E, TRAP_TASK, ExtraLetterT, NULL},
+    {0xE38E, 0xE398, TRAP_TASK, ExtraLetterR, NULL},
+    {0xE398, 0xE452, TRAP_TASK, ExtraLetterA, NULL},
+    {0xE452, 0xE47E, TRAP_TASK, ExtraBadge, NULL},
     {0xE522, 0xE554, TRAP_ROUTINE, TitlePictureLoad, NULL},
     {0xE554, 0xE560, TRAP_ROUTINE, TitlePictureFree, NULL},
     {0xE69E, 0xE6AE, TRAP_PART, NULL, NULL},
@@ -578,9 +600,4 @@ void BonusBall4(uint32_t place, int16_t dx, int16_t dy)
     set(A1, place);
     set(D0, (uint16_t)dx), set(D1, (uint16_t)dy);
     call_original(0xAB8E);
-}
-void ExtraBonus(uint32_t player)
-{
-    set(A4, player);
-    call_original(0xE1E8);
 }

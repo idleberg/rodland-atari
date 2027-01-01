@@ -57,6 +57,19 @@ static bool floor_at(int16_t x, int16_t y)
     return rd16(FloorMap + 2 * (uint32_t)(y >> 4)) >> (x >> 4 & 31) & 1;
 }
 
+/* $AE8A and $AF74: 28 pixels up, more and more slowly */
+static void jump_out(uint32_t at)
+{
+    charge(at, 12);
+    for (uint16_t n = 16; n; n--) {
+        charge(at + 0x4, 56);
+        wr16(CurrentTask + OBJ_Y, (uint16_t)(obj_y() - (n >> 2)));
+        ObjectStep();
+        charge(at + 0x10, 24);
+    }
+    charge(at + 0x14, -4 + 8);
+}
+
 /* $AE72: it jumps out of the enemy, falls to the floor and waits for a player. If that takes too
    long, its task ends here. */
 void BonusOut(void)
@@ -71,14 +84,7 @@ void BonusOut(void)
     WaitTicks(10);
     charge(0xAE84, 24);
     PlaySfx(6);
-    charge(0xAE8A, 12);
-    for (uint16_t n = 16; n; n--) {
-        charge(0xAE8E, 56);
-        wr16(object + OBJ_Y, (uint16_t)(obj_y() - (n >> 2)));
-        ObjectStep();
-        charge(0xAE9A, 24);
-    }
-    charge(0xAE9E, -4 + 8);
+    jump_out(0xAE8A);
     for (;;) {
         charge(0xAEA0, 20);
         bool taken = BonusTaken();
@@ -401,5 +407,115 @@ void TaskBonusBall(void)
         beam_free();
     }
     charge(0xAA16, 12);
+    ObjectExit();
+}
+
+/* A letter's fields, past an object's */
+#define L_TICKS 0x16C  /* until it's the next one */
+#define L_LETTER 0x16E /* 0 to 4 */
+
+/* $AFBC: the letter that it is, or a frame without one in its last 8 ticks */
+static void ExtraShow(void)
+{
+    uint32_t object = CurrentTask;
+    uint16_t ticks = (uint16_t)(rd16(object + L_TICKS) - 1);
+    charge(0xAFBC, 28);
+    wr16(object + L_TICKS, ticks);
+    if (!ticks) {
+        uint16_t letter = (uint16_t)(rd16(object + L_LETTER) + 1);
+        charge(0xAFC2, -4 + 60);
+        ticks = 80;
+        wr16(object + L_TICKS, ticks);
+        if (letter >= 5) {
+            charge(0xAFD4, -4 + 16);
+            letter = 0;
+        }
+        wr16(object + L_LETTER, letter);
+    }
+    charge(0xAFD8, 72);
+    clear_flags(1);
+    wr8(object + OBJ_FRAME + 1, rd8(object + L_LETTER + 1));
+    if (ticks < 8) {
+        charge(0xAFEE, -4 + 36);
+        wr8(object + OBJ_FRAME + 1, 6);
+        if (ticks < 4) {
+            charge(0xAFFA, -4 + 20);
+            set_flags(1);
+        }
+    }
+    charge(0xB000, 16);
+}
+
+/* $B002: a player who touches it has that letter, and gets 500 points. With all five, the enemies
+   are gone and the level is over. */
+static bool ExtraTaken(void)
+{
+    uint32_t object = CurrentTask;
+    charge(0xB002, 28);
+    uint32_t player = PlayerNear(10, 8);
+    charge(0xB00A, 12);
+    if (!player) {
+        charge(0xB03A, 20);
+        return false;
+    }
+    charge(0xB00C, -4 + 72);
+    wr32(object + OBJ_RECORD, player);
+    uint8_t got = (uint8_t)(rd8(player + P_EXTRA) | 1u << (rd16(object + L_LETTER) & 7));
+    wr8(player + P_EXTRA, got);
+    if (got == 0x1F) {
+        charge(0xB020, -4 + 32);
+        wr16(EnemyEpoch, (uint16_t)(rd16(EnemyEpoch) + 1));
+        wr8(GameQuit, 0xFF); /* TaskLevelEnd doesn't wait then */
+    }
+    charge(0xB028, 28);
+    ScorePopup(500);
+    charge(0xB030, 24);
+    PlaySfx(12);
+    charge(0xB036, 20);
+    return true;
+}
+
+/* $AF3E: a letter of EXTRA, instead of a bonus. It starts with any of them, and is another one
+   every 80 ticks, until a player takes it or the time for it is over. */
+void TaskBonusExtra(void)
+{
+    uint32_t object = CurrentTask;
+    int before = -4;
+    charge(0xAF3E, 44);
+    wr16(BonusesOut, (uint16_t)(rd16(BonusesOut) + 1));
+    ObjectWatch(ShotEpoch);
+    charge(0xAF4A, 24);
+    WaitTicks(10);
+    charge(0xAF50, 36);
+    wr16(object + L_TICKS, 80);
+    uint32_t random = RandomNext();
+    charge(0xAF5A, 208);
+    wr16(object + L_LETTER, (uint16_t)((random >> 16) % 5));
+    wr16(object + OBJ_FRAME, 0x1005);
+    PlaySfx(6);
+    jump_out(0xAF74);
+    for (;;) {
+        charge(0xAF8A, 20);
+        bool taken = ExtraTaken();
+        charge(0xAF8E, 12);
+        if (taken) {
+            before = 0;
+            break;
+        }
+        charge(0xAF90, -4 + 96);
+        if (!floor_at(obj_x(), (int16_t)(obj_y() + 16))) {
+            charge(0xAFA8, 16);
+            wr16(object + OBJ_Y, (uint16_t)(obj_y() + 1));
+        }
+        charge(0xAFAC, 20);
+        ExtraShow();
+        charge(0xAFAE, 20);
+        bool expired = ObjectStep();
+        charge(0xAFB2, 12);
+        if (expired)
+            break;
+    }
+    charge(0xAFB4, before + 28);
+    wr16(BonusesOut, (uint16_t)(rd16(BonusesOut) - 1));
     ObjectExit();
 }

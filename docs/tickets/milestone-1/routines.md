@@ -115,12 +115,12 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$601C` `ObjectAnimStep` | same | 20 | 60 | `ObjectAnimStep`, object.c | 06 | 1741 | 1643 | 1643 | 1411 | 783 | 1722 |  |
 | `$6058` `ObjectAnimStop` | same | 5 | 18 | `ObjectAnimStop`, object.c | 09 | 3747 | 2271 | 2263 | 2035 | 1395 | 2355 |  |
 | `$606A` `ObjectAnim` | same | 5 | 20 | `ObjectAnim`, object.c | 06 | 1741 | 1643 | 1643 | 1411 | 783 | 1722 |  |
-| `$64EE` | same | 9 | 28 | in `ExtraOrbit`, flow.c | 18 |  |  |  |  | 4702 | 5573 |  |
+| `$64EE` `CirclePoint` | same | 9 | 28 | in `ExtraOrbit`, flow.c | 18 |  |  |  |  | 4702 | 5573 |  |
 | `$670A` `ObjectVanish` | same | 8 | 32 | `ObjectVanish`, object.c | 13 |  |  |  | 9936 |  | 18117 |  |
 | `$672A` `ObjectReappear` | same | 9 | 34 | `ObjectReappear`, object.c | 13 |  |  |  | 9949 |  | 18124 |  |
 | `$674C` `ObjectStepShown` | same | 1 | 4 | `ObjectStepShown`, object.c | 13 |  |  |  | 9936 |  | 18117 |  |
 | `$6750` | same | 3 | 8 | in `ObjectStepShown`, object.c | 13 |  |  |  | 9936 |  | 18117 |  |
-| `$A466` | same | 33 | 120 | `TaskFlowersAll`, object.c | 18 |  |  |  |  | 1959 | 3127 |  |
+| `$A466` `TaskFlowersAll` | same | 33 | 120 | `TaskFlowersAll`, object.c | 18 |  |  |  |  | 1959 | 3127 |  |
 | `$A50C` `TaskHurry` | same | 20 | 70 | `TaskHurry`, object.c | done | 3693 | 2207 | 2199 | 1971 |  |  |  |
 | `$A552` `TaskLevelEnd` | same | 21 | 66 | `TaskLevelEnd`, object.c | 08 | 3693 | 2207 | 2199 | 1971 | 1343 | 2291 |  |
 | `$A594` `PlayerInput` | same | 3 | 10 | in `PlayerControl`, player.c | 08 | 3735 | 2249 | 2241 | 2013 | 1385 | 2333 |  |
@@ -212,7 +212,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$A2EC` `TaskBurst` | same | 5 | 12 | `TaskBurst`, flow.c | 13 |  |  |  | 10223 |  | 21706 |  |
 | `$A2F8` | same | 9 | 24 | in `TaskBurst`, flow.c | 13 |  |  |  | 10223 |  | 21706 |  |
 | `$A310` `TaskSpark` | same | 32 | 114 | `TaskSpark`, flow.c | 13 |  |  |  | 10223 |  | 21706 |  |
-| `$A4DE` | near | 3 | 8 | `ExtraLetterX`, flow.c | 18 |  |  |  |  | 1960 | 3128 |  |
+| `$A4DE` `TaskFlowersMessage1` | near | 3 | 8 | `TaskFlowersMessage1`, object.c | 18 |  |  |  |  | 1960 | 3128 |  |
 | `$BCAE` `PlayersInit` | near | 25 | 76 | `PlayersInit`, flow.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$BCFA` `PlayerInit` | same | 23 | 84 | `PlayerInit`, flow.c | 02 | 1 | 1 | 1 | 1 | 1 | 1 |  |
 | `$BD4E` `TaskPlayer` | same | 14 | 40 | `TaskPlayer`, flow.c | 03 | 2 | 2 | 2 | 2 | 2 | 2 |  |
@@ -250,21 +250,21 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$E032` `TaskWalker2` | same, 3 constants | 9 | 46 | `TaskWalker2`, flow.c | 06 | 1741 |  |  |  |  | 102522 |  |
 | `$E060` `TaskWalker0` | same, 2 constants | 8 | 42 | `TaskWalker0`, flow.c | 06 | 1741 |  |  |  |  | 102522 |  |
 | `$E08A` `TaskWalker1` | same, 6 constants | 49 | 188 | `TaskWalker1`, flow.c | 06 | 1741 |  |  |  |  | 102522 | 4 |
-| `$E1B6` | same | 9 | 26 | `TaskExtraFlash`, flow.c | 18 |  |  |  |  | 4974 | 5996 |  |
+| `$E1B6` `TaskExtraFlash` | same | 9 | 26 | `TaskExtraFlash`, flow.c | 18 |  |  |  |  | 4974 | 5996 |  |
 | `$E1D0` | same | 3 | 12 | in `TaskExtraFlash`, flow.c | 18 |  |  |  |  | 4974 | 5996 |  |
 | `$E1DC` | same | 3 | 12 | in `TaskExtraFlash`, flow.c | 18 |  |  |  |  | 4974 | 5996 |  |
-| `$E1E8` | near | 77 | 300 | `ExtraBonus`, flow.c | 18 |  |  |  |  | 4596 | 5467 |  |
-| `$E34C` | same | 11 | 36 | `ExtraLetterIn`, flow.c | 18 |  |  |  |  | 4612 | 5483 |  |
-| `$E370` | same | 4 | 10 | `ExtraLetterX`, flow.c | 18 |  |  |  |  | 4613 | 5484 |  |
-| `$E37A` | same | 4 | 10 | `ExtraLetterT`, flow.c | 18 |  |  |  |  | 4633 | 5504 |  |
-| `$E384` | same | 4 | 10 | `ExtraLetterR`, flow.c | 18 |  |  |  |  | 4653 | 5524 |  |
-| `$E38E` | same | 4 | 10 | `ExtraLetterA`, flow.c | 18 |  |  |  |  | 4673 | 5544 |  |
-| `$E398` | same, 1 constant | 48 | 156 | `ExtraBadge`, flow.c | 18 |  |  |  |  | 4613 | 5484 |  |
-| `$E434` | same | 7 | 30 | `ExtraOrbit`, flow.c | 18 |  |  |  |  | 4702 | 5573 |  |
-| `$E452` | same, 1 constant | 11 | 44 | in `ExtraOrbit`, flow.c | 18 |  |  |  |  | 4982 | 6005 |  |
-| `$E4A0` | same | 13 | 48 | in `ExtraOrbit`, flow.c | 18 |  |  |  |  | 4712 | 5583 |  |
-| `$E4D0` | near | 10 | 36 | in `ExtraOrbit`, flow.c | 18 |  |  |  |  | 4973 | 5995 |  |
-| `$E514` | near | 4 | 14 | in `ExtraOrbit`, flow.c | 18 |  |  |  |  | 4980 | 6003 |  |
+| `$E1E8` `ExtraBonus` | near | 77 | 300 | `ExtraBonus`, flow.c | 18 |  |  |  |  | 4596 | 5467 |  |
+| `$E34C` `ExtraLetterIn` | same | 11 | 36 | `ExtraLetterIn`, flow.c | 18 |  |  |  |  | 4612 | 5483 |  |
+| `$E370` `ExtraLetterE` | same | 4 | 10 | `ExtraLetterE`, flow.c | 18 |  |  |  |  | 4613 | 5484 |  |
+| `$E37A` `ExtraLetterX` | same | 4 | 10 | `ExtraLetterX`, flow.c | 18 |  |  |  |  | 4633 | 5504 |  |
+| `$E384` `ExtraLetterT` | same | 4 | 10 | `ExtraLetterT`, flow.c | 18 |  |  |  |  | 4653 | 5524 |  |
+| `$E38E` `ExtraLetterR` | same | 4 | 10 | `ExtraLetterR`, flow.c | 18 |  |  |  |  | 4673 | 5544 |  |
+| `$E398` `ExtraLetterA` | same, 1 constant | 48 | 156 | `ExtraLetterA`, flow.c | 18 |  |  |  |  | 4613 | 5484 |  |
+| `$E434` `ExtraOrbit` | same | 7 | 30 | `ExtraOrbit`, flow.c | 18 |  |  |  |  | 4702 | 5573 |  |
+| `$E452` `ExtraBadge` | same, 1 constant | 11 | 44 | `ExtraBadge`, flow.c | 18 |  |  |  |  | 4982 | 6005 |  |
+| `$E4A0` `ExtraPictureLoad` | same | 13 | 48 | in `ExtraBonus`, flow.c | 18 |  |  |  |  | 4712 | 5583 |  |
+| `$E4D0` `ExtraPictureShow` | near | 10 | 36 | in `ExtraBonus`, flow.c | 18 |  |  |  |  | 4973 | 5995 |  |
+| `$E514` `ExtraPictureFree` | near | 4 | 14 | in `ExtraBonus`, flow.c | 18 |  |  |  |  | 4980 | 6003 |  |
 | `$E522` `TitlePictureLoad` | same | 13 | 50 | `TitlePictureLoad`, flow.c | 04 | 478 | 478 | 478 | 478 |  | 478 |  |
 | `$E554` `TitlePictureFree` | same | 3 | 12 | `TitlePictureFree`, flow.c | 05 |  | 855 | 855 | 855 |  | 929 |  |
 | `$E560` `AttractTitle` | same | 17 | 64 | `AttractTitle`, flow.c | 05 | 705 | 705 | 705 | 705 |  | 705 |  |
@@ -529,9 +529,9 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$AE28` `TaskBonusHalf` | same | 20 | 70 | `TaskBonusHalf`, bonus.c | 17 |  |  |  |  |  | 8957 |  |
 | `$AE72` `BonusOut` | same | 41 | 120 | `BonusOut`, bonus.c | 11 |  | 3211 | 3031 | 8876 |  | 7646 |  |
 | `$AEEA` `BonusTaken` | same | 26 | 84 | `BonusTaken`, bonus.c | 11 |  | 3237 | 3057 | 8901 |  | 7672 |  |
-| `$AF3E` | same | 40 | 126 | in `BonusTaken`, bonus.c | 18 |  |  |  |  | 2093 | 3275 |  |
-| `$AFBC` | same | 17 | 70 | `ExtraShow`, bonus.c | 18 |  |  |  |  | 2119 | 3301 |  |
-| `$B002` | same, 1 constant | 19 | 60 | `ExtraTaken`, bonus.c | 18 |  |  |  |  | 2119 | 3301 |  |
+| `$AF3E` `TaskBonusExtra` | same | 40 | 126 | `TaskBonusExtra`, bonus.c | 18 |  |  |  |  | 2093 | 3275 |  |
+| `$AFBC` `ExtraShow` | same | 17 | 70 | `ExtraShow`, bonus.c | 18 |  |  |  |  | 2119 | 3301 |  |
+| `$B002` `ExtraTaken` | same, 1 constant | 19 | 60 | `ExtraTaken`, bonus.c | 18 |  |  |  |  | 2119 | 3301 |  |
 | `$B03E` | same | 38 | 118 | `TaskBonusPoints`, bonus.c | 17 |  |  |  |  |  | 7949 |  |
 | `$B0B4` | same, 1 constant | 11 | 34 | `PointsTaken`, bonus.c | 17 |  |  |  |  |  | 7949 |  |
 
@@ -640,7 +640,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$5556` `TaskCopperSwap` | near | 14 | 48 | `TaskCopperSwapLoop`, gfx.c | 03 | 2 | 2 | 2 | 2 | 2 | 2 |  |
 | `$5586` `WaitFireUp` | same | 5 | 12 | in `TaskCopperSwapLoop`, gfx.c | 05 | 3153 | 855 | 855 | 855 | 389 | 929 |  |
 | `$5D18` `TaskListSort` | same | 24 | 68 | `TaskListSort`, gfx.c | 03 | 2 | 2 | 2 | 2 | 2 | 2 |  |
-| `$A4E6` | new | 9 | 38 |  | 18 |  |  |  |  | 1960 | 3128 |  |
+| `$A4E6` `TaskFlowersMessage2` | new | 9 | 38 | `TaskFlowersMessage2`, object.c | 18 |  |  |  |  | 1960 | 3128 |  |
 | `$C5BA` `PlanesCopy` | new | 16 | 46 |  | 05 | 710 | 710 | 710 | 710 | 643 | 710 |  |
 | `$C5E8` `PictureBlit` | new | 30 | 82 |  | 05 | 710 | 710 | 710 | 710 | 643 | 710 |  |
 | `$C63A` `TextErase` | near | 4 | 14 | in `PictureBlit`, gfx.c | 05 |  |  |  |  | 5011 | 6291 |  |

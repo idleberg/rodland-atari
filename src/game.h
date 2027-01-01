@@ -127,8 +127,12 @@
 #define PictureStrip 0x136D0u /* its next image */
 #define TitlePictureSize 0x136D4u
 #define TitlePicture 0x136D8u
+#define ExtraPictureSize 0x136DCu
+#define ExtraPicture 0x136E0u
 #define ColorCycleCount 0x136E4u /* 0 to 7. Below 0 there is no ColorCycle */
 #define RenderInGame 0x136E6u    /* TaskRender has a level to draw */
+#define ExtraOut 0x136E9u        /* the letters of ExtraBonus go */
+#define ExtraPlayer 0x136EAu     /* and whose they are */
 #define TileMasks 0x136EEu       /* a block of a mask for each tile */
 #define FadeTint 0x136F2u        /* $100: all white */
 #define FadeDark 0x136F4u        /* $100: all black */
@@ -183,6 +187,7 @@
 #define SongLevel 0x13C20u
 #define MusicVolume 0x13C22u /* up to 200, for all of it */
 #define MusicOff 0x13C24u
+#define SineTable 0x650Au /* a word for each of 256 angles, with 256 for 1 */
 #define SongTable 0xFDA6u /* the four tracks of each of the 10 songs */
 #define PackTable 0xFBA2u /* 8 bytes a pack: its sector, how many there are, and its size */
 
@@ -298,6 +303,9 @@ static inline int mulu_cycles(uint16_t by, int operand)
         cycles += 2;
     return (cycles + 3) & ~3;
 }
+
+/* The same for muls.w of two registers: 2 more for each bit of by that differs from the next one */
+static inline int muls_cycles(uint16_t by) { return mulu_cycles((uint16_t)(by ^ by << 1), 0); }
 
 /* The CPU's interrupt mask: at 4 the VBL waits, and at 3 it comes. */
 void cpu_mask(unsigned level);
@@ -461,6 +469,9 @@ static inline void clear_flags(uint8_t bits)
 
 void TaskHud(void); /* hud.c */
 /* object.c */
+void TaskFlowersAll(void);
+void TaskFlowersMessage1(void);
+void TaskFlowersMessage2(void);
 void TaskHurry(void);
 void TaskLevelEnd(void);
 void TaskLoading(void);
@@ -484,6 +495,11 @@ void ObjectOnLift(void);      /* sets OBJ_ON_LIFT, and Y with it */
 void ObjectVanish(void);      /* it's in the background from now on, or ObjectReappear: not */
 void ObjectReappear(void);
 void ObjectExit(void); /* doesn't return */
+typedef struct {
+    uint32_t x, y; /* 16.16 */
+} circle_point;
+/* A place on a circle, from its middle. A whole turn is 256, and 256 is a radius of a pixel. */
+circle_point CirclePoint(uint16_t angle, uint16_t radius);
 /* player.c */
 void TaskPlayerObject(void);
 void TaskLadder(void);
@@ -543,6 +559,7 @@ void TaskBonusBeam(void);
 void TaskBonusBall(void);
 void TaskBonus4(void);
 void TaskBonus6(void);
+void TaskBonusExtra(void);
 /* flow.c */
 void TaskGameFlow(void);
 void TitleScreen(void);
@@ -578,6 +595,14 @@ void RunDemo(void);
 void PlayGame(void);
 void LevelPlay(void);
 void ExtraCheck(void);
+void ExtraBonus(uint32_t player); /* for all the letters of EXTRA */
+void ExtraLetterE(void);
+void ExtraLetterX(void);
+void ExtraLetterT(void);
+void ExtraLetterR(void);
+void ExtraLetterA(void);
+void ExtraBadge(void);
+void TaskExtraFlash(void);
 void LevelPictures(void);
 void LevelAfter(void);
 void GameOverScreen(void);
@@ -725,6 +750,5 @@ void BankFreeAll(void);
 void Boss19Parts(void);         /* it changes, by BossPose */
 void BonusBolt(uint32_t place); /* one of a record in Beams, if it's free. It takes 3 ticks */
 void BonusBall4(uint32_t place, int16_t dx, int16_t dy); /* there, and it goes that way */
-void ExtraBonus(uint32_t player);                        /* for all the letters of EXTRA */
 
 #endif

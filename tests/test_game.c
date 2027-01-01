@@ -936,6 +936,19 @@ static void test_RandomNext(void)
     compare("RandomNext", 0x5508);
 }
 
+/* Any angle and radius, and those of the letters of EXTRA and of the last boss. */
+static void test_CirclePoint(void)
+{
+    begin();
+    for (uint32_t i = 0; i < 200; i++) {
+        set_d(0, rnd(0x10000));
+        set_d(1, rnd(2) ? rnd(0x10000) : rnd(0x65) << 8);
+        call(0x64EE);
+        store_d(3, RESULTS + 8 * i);
+    }
+    compare("CirclePoint", 0x64EE);
+}
+
 /* Objects with children, which have some too. Each ends after a few frames, before its parent or
    after it. No run has any of these. */
 #define CHILDREN_LEFT (RESULTS + 0x100)
@@ -2641,21 +2654,18 @@ static void test_the_names(void)
 }
 
 /* Demos and games, with two players. After some levels there's a picture of the story, or a boss.
-   The enemies are there, but they don't count, so TaskLevelEnd ends each level by itself. The bonus
-   for EXTRA, which the original still has, only counts. */
+   The enemies are there, but they don't count, so TaskLevelEnd ends each level by itself. And
+   sometimes somebody has all of EXTRA. */
 static void test_the_games(void)
 {
     static const uint32_t routines[] = {0x501A, 0x508A, 0x5132, 0x5166, 0x518A, 0x52CA,
                                         0x52E2, 0x52FE, 0x54A2, 0x55EE, 0x57C2, 0x58A8,
                                         0x686C, 0x6A08, 0x6A0E, 0x6A24, 0xA2B2, 0xA2EC,
-                                        0xA310, 0xBD76, 0xCA3E, 0xCB56, 0};
+                                        0xA310, 0xBD76, 0xCA3E, 0xCB56, 0xE1E8, 0};
     LoadEndHook = no_wait;
     for (uint32_t i = 0; i < 8; i++) {
         begin();
         set_screens();
-        Code = 0xE1E8;                  /* ExtraBonus */
-        op_long(0x52B9, TASK + 0x3000); /* addq.l #1,TASK+$3000 */
-        op(0x4E75);                     /* rts */
         Code = TASK;
         set_byte(Player1, 0xFF);
         call(0x501A); /* RunDemo, but not with a player */
@@ -2957,6 +2967,122 @@ static void test_TaskWalkDrop(void)
     }
 }
 
+/* A letter of EXTRA falls to a floor and changes, until a player takes it or it's over. Now and
+   then it's the last one that the player needs. A player comes to each once it has landed, with one
+   missing: at random places, most seeds never get to the last one. */
+static void test_a_letter(void)
+{
+    static const uint32_t routines[] = {0x5508, 0x999A, 0xAF3E, 0xB0E0, 0};
+    uint32_t last = 0;
+    for (uint32_t i = 0; i < 6; i++) {
+        uint32_t floor = 0, x[3] = {0};
+        begin();
+        wr32(RandomSeed, rnd(0x1000000));
+        set_screens();
+        write_frames();
+        begin_tasks();
+        call(0xEF80); /* AudioInit */
+        spawn_recorder(0x5C84, TASKS, RESULTS);
+        for (uint32_t turn = 0; turn < 600; turn++) {
+            uint32_t player = rnd(2) ? Player1 : Player2, phase = turn % 150;
+            if (phase == 0) {
+                floor = 4 + rnd(9);
+                for (uint32_t row = 0; row < 14; row++)
+                    set_word(FloorMap + 2 * row, row == floor ? 0xFFFF : 0);
+                set_a(5, PARENT);
+                for (int n = 0; n < 3; n++) {
+                    set_a(0, 0xAF3E);
+                    call(0x5DD2); /* ObjectSpawn */
+                    x[n] = rnd(256);
+                    set_a0_long(OBJ_X, x[n] << 16);
+                    set_a0_long(OBJ_Y, (16 * floor + 10 - rnd(50)) << 16);
+                }
+            }
+            if (!rnd(4)) {
+                set_byte(player, rnd(4) ? 0xFF : 0);
+                set_long(player + P_X, rnd(256) << 16 | rnd(0xC0));
+            }
+            if (!rnd(8))
+                set_byte(player + P_EXTRA, rnd(2) ? 0 : 0x1F & ~(1 << rnd(5)));
+            if (phase >= 70 && phase % 30 == 10) {
+                set_byte(player, 0xFF);
+                set_byte(player + P_EXTRA, 0x1F & ~(1 << rnd(5)));
+                set_long(player + P_X, x[(phase - 70) / 30] << 16 | (16 * floor - 16));
+            }
+            if (!rnd(i & 1 ? 50 : 500)) /* over early, or it gets to change */
+                set_word(ShotEpoch, turn);
+            run_tick();
+        }
+        compare_each("a letter", routines);
+        last += rd8(GameQuit) == 0xFF && rd16(EnemyEpoch);
+    }
+    assert(last);
+}
+
+/* The scene for all five letters, from its start to its end. Fire cuts it short, but not in the
+   first round, and in some of them its objects end early. */
+static void test_the_extra_bonus(void)
+{
+    static const uint32_t routines[] = {0x64EE, 0xE1B6, 0xE1E8, 0xE370, 0xE37A,
+                                        0xE384, 0xE38E, 0xE398, 0xE452, 0};
+    LoadEndHook = no_wait;
+    for (uint32_t i = 0; i < 4; i++) {
+        uint32_t player = i % 2 ? Player2 : Player1;
+        begin();
+        set_screens();
+        wr32(Player1 + P_JOY, JoyPort1), wr32(Player2 + P_JOY, JoyPort0);
+        wr32(player + P_NAME, i % 2 ? 0xED7C : 0xED66);
+        wr16(player + P_LIVES, 2);
+        wr32(player + P_SCORE, 12340);
+        wr8(AbortOnFire, 0xFF);
+        Code = TASK;
+        set_a(4, player);
+        call(0xE1E8);
+        op_long(0x4EF9, 0x5BD0); /* jmp TaskExit */
+        begin_pictures();
+        for (uint32_t turn = 0; turn < 1100; turn++) {
+            if (i)
+                set_byte(JoyPort1 + 1, rnd(30) ? 0 : 0x80);
+            if (i > 1 && !rnd(300))
+                set_word(ObjectEpoch, 0x100 + turn);
+            run_tick();
+            call(0x5BAC); /* RunTaskListMain */
+        }
+        compare_each("the EXTRA bonus", routines);
+        /* it got to its end, and all the letters are used up */
+        assert(rd16(TaskCount) == 3 && !rd16(BankRefs + 2 * 0x10) && !rd8(player + P_EXTRA));
+        assert(rd16(player + P_LIVES) == 3 && rd32(player + P_SCORE) == 22340);
+    }
+    LoadEndHook = NULL;
+}
+
+/* The time after the last flower is (70 - level) * 16 ticks, or until the level is over. There's
+   none once the enemies hurry, or if none is left. */
+static void test_TaskFlowersAll(void)
+{
+    for (uint32_t i = 0; i < 16; i++) {
+        uint32_t level = rnd(40), ticks = 40 + 16 * (70 - level) + 50;
+        bool cut = i % 4 == 1;
+        begin();
+        wr16(LevelIndex, (uint16_t)level);
+        wr16(EnemiesLeft, i % 8 != 2);
+        wr8(HurryOn, i % 8 == 6 ? 0xFF : 0);
+        wr16(SongLevel, 5);
+        compare_task(
+            "TaskFlowersAll", 0xA466, 0, false, (change){0, 0, 0},
+            (change){(uint16_t)(cut ? 2 + rnd(ticks - 2) : 0xFFFF), ObjectEpoch + 1, 0x55});
+        compare_with_c("TaskFlowersMessage1", 0xA4DE);
+        compare_with_c("TaskFlowersMessage2", 0xA4E6);
+        compare_with_c("TaskFlowersAll", EVERYTHING);
+        assert(rd16(TaskCount) == 0 && !rd8(ObjectsFrozen));
+        if (i % 4 == 2)
+            assert(Count < 5 && !rd8(HurryPaused) && !rd16(ShotEpoch));
+        else if (!cut)
+            assert(Count >= (int)ticks && Count < (int)ticks + 5 && !rd8(HurryPaused) &&
+                   rd16(ShotEpoch) == 2 && rd16(SongRequest) == 5);
+    }
+}
+
 int main(void)
 {
     static uint8_t file[4 << 20];
@@ -3024,5 +3150,9 @@ int main(void)
     test_TaskLevelEnd();
     test_TaskLoading();
     test_TaskWalkDrop();
+    test_CirclePoint();
+    test_TaskFlowersAll();
+    test_a_letter();
+    test_the_extra_bonus();
     return 0;
 }

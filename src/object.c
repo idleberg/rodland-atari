@@ -168,6 +168,17 @@ void ObjectAnimStop(void)
     wr16(object + OBJ_ANIM_LEFT, 0);
 }
 
+/* $64EE */
+circle_point CirclePoint(uint16_t angle, uint16_t radius)
+{
+    if (ORIGINAL(0x64EE, D0, angle, D1, radius))
+        return (circle_point){cpu_reg(D0), cpu_reg(D1)};
+    int16_t sine = (int16_t)rd16(SineTable + 2u * (angle & 0xFF)),
+            cosine = (int16_t)rd16(SineTable + 2u * ((angle + 0x40) & 0xFF));
+    charge(0x64EE, 76 + muls_cycles(radius) + muls_cycles((uint16_t)sine));
+    return (circle_point){(uint32_t)(cosine * (int16_t)radius), (uint32_t)(sine * (int16_t)radius)};
+}
+
 /* $601C: the next frame, if it's time. After the last one, $FF starts again, $FE stops, and any
    other byte from $80 on also ends the object. */
 static void ObjectAnimStep(void)
@@ -506,6 +517,80 @@ void ObjectExit(void)
     charge(0x5ECE, 20);
     ObjectUnlinkParent();
     charge(0x5ED2, 12);
+    TaskExit();
+}
+
+/* $A4EE: it's there as long as everything stands still, and three frames more */
+static void flowers_message(uint16_t frame, uint16_t y)
+{
+    uint32_t object = CurrentTask;
+    charge(0xA4EE, 84);
+    wr16(object + OBJ_FRAME, frame);
+    wr16(object + OBJ_Y, y);
+    wr16(object + OBJ_X, 0x7F);
+    set_flags(2);
+    ObjectSteps(3);
+    charge(0xA508, 12);
+    ObjectExit();
+}
+
+/* $A4DE and $A4E6 */
+void TaskFlowersMessage1(void)
+{
+    charge(0xA4DE, 24);
+    flowers_message(0x1500, 0x50);
+}
+void TaskFlowersMessage2(void)
+{
+    charge(0xA4E6, 16);
+    flowers_message(0x1501, 0x90);
+}
+
+/* $A466: the last flower is picked. If the enemies don't hurry yet, there's other music for a
+   while, and enemies leave letters (HurryPaused). What they've thrown is gone at its start and its
+   end. */
+void TaskFlowersAll(void)
+{
+    charge(0xA466, 28);
+    ObjectWatch(ObjectEpoch);
+    charge(0xA46E, 24);
+    bool starts = !rd8(HurryOn);
+    if (starts) {
+        charge(0xA474, -4 + 24);
+        starts = rd16(EnemiesLeft);
+    }
+    if (starts) {
+        charge(0xA47A, -4 + 36);
+        ObjectSpawnPrio(500, 0xA4DE); /* TaskFlowersMessage1 */
+        charge(0xA486, 36);
+        ObjectSpawnPrio(500, 0xA4E6); /* TaskFlowersMessage2 */
+        charge(0xA492, 56);
+        wr16(SongRequest, 3);
+        wr8(ObjectsFrozen, 0xFF);
+        WaitTicks(40);
+        charge(0xA4A2, 96);
+        wr8(ObjectsFrozen, 0);
+        wr8(HurryPaused, 0xFF);
+        wr16(ShotEpoch, (uint16_t)(rd16(ShotEpoch) + 1));
+        WaitTicks((int16_t)((70 - rd16(LevelIndex)) << 4));
+        charge(0xA4BA, 20);
+        bool expired = ObjectExpired();
+        charge(0xA4BE, 12);
+        if (!expired) {
+            charge(0xA4C0, -4 + 44);
+            wr16(SongRequest, rd16(SongLevel));
+            WaitTicks(50);
+            charge(0xA4CC, 20);
+            expired = ObjectExpired();
+            charge(0xA4D0, 12);
+            if (!expired) {
+                charge(0xA4D2, -4 + 32);
+                wr8(HurryPaused, 0);
+                wr16(ShotEpoch, (uint16_t)(rd16(ShotEpoch) + 1));
+            }
+        }
+    }
+    charge(0xA4DA, 12);
     TaskExit();
 }
 

@@ -15,6 +15,7 @@ It exits 1 while either of the first two has anything in it. Each gap is closed 
 - Ticket 02 has the reasons why these are dead, too: `HardwareInit`, `VarsClear`, `$59EC`, `SpawnTaskMainRetry`, `SpawnTaskFrameRetry` and `$5D10`.
 - The end of `BankLoad` (`$C09A` to `$C0A8`) is dead too (ticket 04). It's for a read that has failed, and `DiskReadRetry` only returns after one that hasn't. Its second try, and `HiScoreLoad`'s way around a failed read, are in C and can't run in the hybrid, where `DiskIo` never fails.
 - `HiScoreSave`'s second try (`$DB5E` to `$DB74`) is dead in the same way, and isn't translated (ticket 16). It formats the track after a write that has failed.
+- `$E314` to `$E32B` and `$E47E` to `$E49F`, in the EXTRA scene, have no caller and aren't translated (ticket 18).
 - `BankFreeAll` is called, but only if less than 64 KB is free when banks are loaded. No run has had that.
 
 **Blocked by:** 17 (The other bonuses), 18 (The EXTRA bonus), 20 (The last boss, second half).

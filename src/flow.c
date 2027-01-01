@@ -1199,19 +1199,27 @@ void TaskWalker2(void)
     Walk();
 }
 
+/* $E522 and $E4A0: a pack goes into a block of its own. Its size goes to size, and the block after
+   that. */
+static uint32_t picture_read(uint32_t at, uint16_t pack, uint32_t size)
+{
+    charge(at, 24);
+    pack_place place = PackLookup(pack);
+    charge(at + 0x6, 84);
+    wr32(size, place.size + PACK_SPACE);
+    uint32_t block = AllocMemWait(place.size + PACK_SPACE);
+    charge(at + 0x18, 76);
+    wr32(size + 4, block);
+    DiskReadRetry(place.sector, place.count, 0, block);
+    return block;
+}
+
 /* $E522 */
 void TitlePictureLoad(void)
 {
     if (ORIGINAL(0xE522))
         return;
-    charge(0xE522, 24);
-    pack_place place = PackLookup(0x25);
-    charge(0xE528, 84);
-    wr32(TitlePictureSize, place.size + PACK_SPACE);
-    uint32_t block = AllocMemWait(place.size + PACK_SPACE);
-    charge(0xE53A, 76);
-    wr32(TitlePicture, block);
-    DiskReadRetry(place.sector, place.count, 0, block);
+    uint32_t block = picture_read(0xE522, 0x25, TitlePictureSize);
     charge(0xE548, 20);
     DiskMotorOff();
     charge(0xE54C, 28);
@@ -1649,6 +1657,298 @@ void LevelPlay(void)
     charge(0x5486, 16);
 }
 
+/* The fields of what circles in ExtraBonus, past an object's */
+#define C_ANGLE 0x16C
+#define C_RADIUS 0x16E
+#define C_SPIN 0x170 /* how fast it goes around, 16 for a step in each tick */
+/* and what it circles around */
+#define MIDDLE_X 0xA2
+#define MIDDLE_Y 0x52
+
+/* $E434: a tick at an angle, so many pixels from the middle. True once it's over. */
+static bool ExtraOrbit(uint16_t angle, uint16_t radius)
+{
+    uint32_t object = CurrentTask;
+    charge(0xE434, 40);
+    circle_point at = CirclePoint(angle, (uint16_t)(radius << 8));
+    charge(0xE43A, 76);
+    wr32(object + OBJ_X, at.x + (MIDDLE_X << 16) + 0x8000);
+    wr32(object + OBJ_Y, at.y + (MIDDLE_Y << 16) + 0x8000);
+    return ObjectStep();
+}
+
+/* $E3A0: a letter stands at its place in the word, and after some ticks it circles out from there,
+   faster and faster, until ExtraOut has it circle into the middle. */
+static void extra_letter(int16_t dx, uint16_t wait, uint8_t frame)
+{
+    uint32_t object = CurrentTask;
+    charge(0xE3A0, 152);
+    wr16(object + C_ANGLE, 0x80);
+    wr16(object + C_RADIUS, (uint16_t)-dx);
+    wr16(object + C_SPIN, 0);
+    wr16(object + OBJ_X, (uint16_t)(dx + MIDDLE_X));
+    wr16(object + OBJ_Y, MIDDLE_Y);
+    wr8(object + OBJ_FRAME + 1, frame);
+    wr8(object + OBJ_FRAME, 0x10);
+    ObjectSteps((uint16_t)(50 + wait));
+    bool expired;
+    do {
+        int16_t spin = (int16_t)(rd16(object + C_SPIN) + 1);
+        charge(0xE3D2, 36);
+        if (spin >= 0x40) {
+            charge(0xE3DE, -4 + 4);
+            spin = 0x40;
+        }
+        uint16_t angle = (uint16_t)(rd16(object + C_ANGLE) - (spin >> 4));
+        int16_t radius = (int16_t)(rd16(object + C_RADIUS) + 1);
+        charge(0xE3E0, 92);
+        wr16(object + C_SPIN, (uint16_t)spin);
+        wr16(object + C_ANGLE, angle);
+        if (radius > 100) {
+            charge(0xE3FC, -4 + 4);
+            radius = 100;
+        }
+        charge(0xE3FE, 32);
+        wr16(object + C_RADIUS, (uint16_t)radius);
+        expired = ExtraOrbit(angle, (uint16_t)radius);
+        charge(0xE404, 12);
+        if (expired)
+            break;
+        charge(0xE406, -4 + 24);
+    } while (!rd8(ExtraOut));
+    int before = expired ? 0 : -4;
+    while (!expired) {
+        int16_t spin = (int16_t)(rd16(object + C_SPIN) + 4);
+        uint16_t angle = (uint16_t)(rd16(object + C_ANGLE) - (spin >> 4));
+        uint16_t radius = (uint16_t)(rd16(object + C_RADIUS) - 1);
+        charge(0xE40C, before + 112);
+        before = 0;
+        wr16(object + C_SPIN, (uint16_t)spin);
+        wr16(object + C_ANGLE, angle);
+        wr16(object + C_RADIUS, radius);
+        if (!radius)
+            break;
+        charge(0xE42C, -4 + 20);
+        expired = ExtraOrbit(angle, radius);
+        charge(0xE42E, 12);
+        before = expired ? -4 : 0;
+    }
+    charge(0xE430, before + 12);
+    ObjectExit();
+}
+
+/* $E370 to $E398 */
+void ExtraLetterE(void)
+{
+    charge(0xE370, 28);
+    extra_letter(-36, 40, 0);
+}
+void ExtraLetterX(void)
+{
+    charge(0xE37A, 28);
+    extra_letter(-18, 30, 1);
+}
+void ExtraLetterT(void)
+{
+    charge(0xE384, 28);
+    extra_letter(0, 20, 2);
+}
+void ExtraLetterR(void)
+{
+    charge(0xE38E, 28);
+    extra_letter(18, 10, 3);
+}
+void ExtraLetterA(void)
+{
+    charge(0xE398, 16);
+    extra_letter(36, 0, 4);
+}
+
+/* $E452: the badge goes around in a small circle. The original never sets its first angle, so it's
+   what an earlier object has left in the block (ADR 0006). */
+void ExtraBadge(void)
+{
+    uint32_t object = CurrentTask;
+    bool expired;
+    charge(0xE452, 64);
+    wr8(object + OBJ_FRAME, 0x10);
+    wr8(object + OBJ_FRAME + 1, 5);
+    wr16(object + OBJ_X, MIDDLE_X);
+    wr16(object + OBJ_Y, MIDDLE_Y);
+    do {
+        uint16_t angle = (uint16_t)(rd16(object + C_ANGLE) - 2);
+        charge(0xE46A, 52);
+        wr16(object + C_ANGLE, angle);
+        expired = ExtraOrbit(angle, 5);
+        charge(0xE478, 12);
+    } while (!expired);
+    charge(0xE47A, -4 + 12);
+    ObjectExit();
+}
+
+/* $E1DC */
+static void flash_frame(void)
+{
+    charge(0xE1DC, 36);
+    PaletteSet(rd32(PaletteCurrent));
+    charge(0xE1E4, 12);
+    WaitFrame();
+}
+
+/* $E1B6: the picture flashes white three times, and comes back from it. */
+void TaskExtraFlash(void)
+{
+    int16_t tint;
+    for (uint32_t at = 0xE1B6; at < 0xE1BC; at += 2) {
+        charge(at, 20);
+        charge(0xE1D0, 36);
+        wr16(FadeTint, 0);
+        flash_frame();
+        charge(0xE1D6, 16);
+        wr16(FadeTint, 0x100);
+        flash_frame();
+    }
+    do {
+        charge(0xE1BC, 20);
+        flash_frame();
+        charge(0xE1BE, 32);
+        tint = (int16_t)(rd16(FadeTint) - 6);
+        wr16(FadeTint, (uint16_t)tint);
+    } while (tint >= 0);
+    charge(0xE1C6, -4 + 36);
+    wr16(FadeTint, 0);
+    flash_frame();
+    charge(0xE1CC, 12);
+    TaskExit();
+}
+
+/* $E34C: one more letter, and the HUD has one less. */
+static void ExtraLetterIn(uint32_t letter)
+{
+    charge(0xE34C, 32);
+    ObjectSpawn(letter);
+    charge(0xE352, 96);
+    wr16(TextCol, 0);
+    uint32_t player = rd32(ExtraPlayer);
+    wr8(player + P_EXTRA, (uint8_t)(rd8(player + P_EXTRA) << 1 & 0x1F));
+    WaitTicks(20);
+}
+
+/* $E4A0 */
+static void ExtraPictureLoad(void)
+{
+    uint32_t block = picture_read(0xE4A0, 0x2C, ExtraPictureSize);
+    charge(0xE4C6, 36);
+    Unpack(block);
+    charge(0xE4CE, 16);
+}
+
+/* $E4D0 */
+static void ExtraPictureShow(void)
+{
+    charge(0xE4D0, 28);
+    PaletteSet(0xE4F4);
+    charge(0xE4D8, 20);
+    ScreenFill();
+    charge(0xE4DC, 64);
+    PictureBlit(0x10, 256, 200, 0x1C00, rd32(ExtraPicture), false);
+}
+
+/* $E514 */
+static void ExtraPictureFree(void)
+{
+    charge(0xE514, 52);
+    FreeMem(rd32(ExtraPicture), rd32(ExtraPictureSize));
+    charge(0xE520, 16);
+}
+
+#define EXTRA_COLOURS 0xE32Cu
+#define EXTRA_TEXT 0xED32u
+#define EXTRA_TEXT_POINTS 0xED92u
+
+/* $E1E8: the scene for all five letters. They come in one by one, circle, and go. Then there's a
+   picture with a badge, 10,000 points and a life. What tasks of the VBL look at has its own
+   charges. */
+void ExtraBonus(uint32_t player)
+{
+    static const uint32_t letters[] = {0xE370, 0xE37A, 0xE384, 0xE38E, 0xE398};
+    static void (*const calls[])(void) = {BankFreeUnused, MapPackFreeStale, BankLoadPending,
+                                          FadeOut,        ScreenClear,      BlitQueueWait};
+    if (ORIGINAL(0xE1E8, A4, player))
+        return;
+    charge(0xE1E8, 104);
+    wr32(ExtraPlayer, player);
+    wr8(player + P_EXTRA, 0x1F);
+    wr8(ExtraOut, 0);
+    wr8(0x136E7, 0); /* nothing reads these two */
+    wr8(0x136E8, 0);
+    BankRef(0x10);
+    call_each(0xE204, calls, 6);
+    charge(0xE21C, 36);
+    wr16(FadeDark, 0);
+    PaletteRefresh();
+    charge(0xE224, 28);
+    PaletteSet(0x55B6);
+    for (uint32_t i = 0; i < 5; i++) {
+        charge(0xE22C + 8 * i, 28);
+        ExtraLetterIn(letters[i]);
+    }
+    charge(0xE254, 20);
+    ExtraPictureLoad();
+    charge(0xE258, 28);
+    WaitTicksAbortable(150);
+    charge(0xE260, 16);
+    wr8(ExtraOut, 0xFF);
+    charge(0xE264, 24);
+    WaitTicks(100);
+    charge(0xE26A, 40);
+    SpawnTaskVbl(-100, 0x116, 0xE1B6); /* TaskExtraFlash */
+    epoch_ends(0xE278, ObjectEpoch);
+    charge(0xE27C, 20);
+    ExtraPictureShow();
+    charge(0xE280, 20);
+    ExtraPictureFree();
+    charge(0xE284, 40);
+    ObjectSpawn(0xE452); /* ExtraBadge */
+    charge(0xE28E, 36);
+    WaitTicksAbortable(50);
+    charge(0xE296, 20);
+    TextToLists();
+    charge(0xE29A, 84);
+    wr32(PrintColours, EXTRA_COLOURS);
+    wr16(PrintDelay, 4);
+    wr8(PrintFireCuts, 0xFF);
+    PrintString(EXTRA_TEXT);
+    charge(0xE2B4, 24);
+    WaitTicksAbortable(50);
+    charge(0xE2BA, 20);
+    TextErase();
+    charge(0xE2BE, 24);
+    WaitTicksAbortable(30);
+    charge(0xE2C4, 68);
+    wr16(PrintDelay, 0);
+    PrintString(rd32(rd32(ExtraPlayer) + P_NAME));
+    charge(0xE2D4, 28);
+    PrintString(EXTRA_TEXT_POINTS);
+    charge(0xE2DC, 76);
+    player = rd32(ExtraPlayer);
+    wr32(player + P_SCORE, rd32(player + P_SCORE) + 10000);
+    WaitTicksAbortable(100);
+    epoch_ends(0xE2F0, ObjectEpoch);
+    charge(0xE2F4, 52);
+    player = rd32(ExtraPlayer);
+    wr16(player + P_LIVES, (uint16_t)(rd16(player + P_LIVES) + 1));
+    FadeOut();
+    charge(0xE300, 20);
+    ScreenClear();
+    charge(0xE304, 36);
+    wr16(FadeDark, 0);
+    PaletteRefresh();
+    charge(0xE30C, 24);
+    BankUnref(0x10);
+    charge(0xE312, 16);
+}
+
 /* $54BC */
 static void PlayerExtraCheck(uint32_t player)
 {
@@ -1666,7 +1966,7 @@ static void PlayerExtraCheck(uint32_t player)
     charge(0x54D4, 16);
 }
 
-/* $54A2: whoever has all of EXTRA gets a life. */
+/* $54A2: whoever has all of EXTRA gets the bonus. */
 void ExtraCheck(void)
 {
     if (ORIGINAL(0x54A2))
