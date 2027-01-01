@@ -346,13 +346,137 @@ static void test_the_config_keeps_the_disk_images_path(void)
     SDL_RemovePath(File);
 }
 
+#define FOLDER "test_shell_files/" /* and not the developer's own config and high scores */
+#define CONFIG FOLDER "config.txt"
+#define HISCORES FOLDER "hiscores.dat"
+#define PROGRAM FOLDER "program/" /* as if the program were there */
+#define BESIDE PROGRAM "rodland.stx"
+#define BAD FOLDER "bad.stx"
+
+static const char *Image; /* RODLAND_DISK, or NULL */
+static const char *Pick;  /* what the player picks when they're next asked, or NULL: they cancel */
+static int Asked;         /* how often they were */
+static char Said[4096];   /* what the shell has logged */
+
+static char *pick(void)
+{
+    const char *path = Pick;
+    Asked++;
+    Pick = NULL;
+    return path ? SDL_strdup(path) : NULL;
+}
+
+static const ShellPlaces Places = {FOLDER, PROGRAM, pick};
+
+static void SDLCALL note(void *userdata, int category, SDL_LogPriority priority, const char *text)
+{
+    SDL_strlcat(Said, text, sizeof Said);
+    SDL_GetDefaultLogOutputFunction()(userdata, category, priority, text);
+}
+
+/* Looks for the disk image, with path on the command line or NULL. */
+static bool find(const char *path)
+{
+    Asked = 0;
+    Said[0] = 0;
+    SDL_SetLogOutputFunction(note, NULL);
+    bool ok = shell_disk(path, &Places);
+    SDL_SetLogOutputFunction(SDL_GetDefaultLogOutputFunction(), NULL);
+    return ok;
+}
+
+static bool remembered(const char *path)
+{
+    char *was = config_disk(CONFIG);
+    bool same = path ? was && !strcmp(was, path) : !was;
+    SDL_free(was);
+    return same;
+}
+
+/* path from the root on, for SDL_free. */
+static char *whole(const char *path)
+{
+    char *here = SDL_GetCurrentDirectory(), *full;
+    assert(here && SDL_asprintf(&full, "%s%s", here, path) >= 0);
+    SDL_free(here);
+    return full;
+}
+
+static void nowhere(void)
+{
+    assert(SDL_RemovePath(CONFIG) && SDL_RemovePath(BESIDE));
+    assert(SDL_SaveFile(BAD, "no disk", 7));
+}
+
+static void test_a_bad_file_on_the_command_line_is_an_error(void)
+{
+    char *bad = whole(BAD);
+    nowhere();
+    assert(config_save_disk(CONFIG, "/remembered.stx"));
+    assert(!find(BAD) && !Asked);
+    assert(strstr(Said, bad) && strstr(Said, "not a .stx disk image"));
+    SDL_free(bad);
+    assert(!find(FOLDER "missing.stx") && !Asked);
+    assert(strstr(Said, FOLDER "missing.stx can't be used"));
+    assert(remembered("/remembered.stx"));
+}
+
+static void test_with_no_file_anywhere_the_player_is_asked(void)
+{
+    nowhere();
+    assert(!find(NULL) && Asked == 1 && !*Said); /* they cancel */
+    assert(remembered(NULL));
+}
+
+static void test_a_file_that_cant_be_used_leads_to_the_next_place(void)
+{
+    nowhere();
+    assert(SDL_SaveFile(BESIDE, "no disk", 7));
+    assert(config_save_disk(CONFIG, "/remembered.stx"));
+    Pick = BAD;
+    assert(!find(NULL) && Asked == 2); /* again after the bad one, and then they cancel */
+    const char *beside = strstr(Said, BESIDE), *config = strstr(Said, "/remembered.stx");
+    assert(beside && config && beside < config && config < strstr(Said, BAD));
+    assert(remembered("/remembered.stx"));
+}
+
+/* Each place in turn, from the last one up, with the ones after it there too or broken.
+   RODLAND_DISK is set all along, and the shell takes no notice. */
+static void test_the_first_place_with_the_disk_image_wins(void)
+{
+    nowhere();
+    Pick = Image;
+    assert(find(NULL) && Asked == 1 && remembered(Image));
+    assert(find(NULL) && !Asked && remembered(Image));
+    assert(SDL_SaveFile(BESIDE, "no disk", 7));
+    assert(find(NULL) && !Asked && strstr(Said, BESIDE)); /* passed over */
+
+    assert(config_save_disk(CONFIG, "/remembered.stx"));
+    assert(SDL_CopyFile(Image, BESIDE));
+    assert(find(NULL) && !Asked && !*Said);
+    assert(remembered("/remembered.stx")); /* and not the copy */
+
+    assert(SDL_SaveFile(BESIDE, "no disk", 7));
+    assert(find(Image) && !Asked && !*Said && remembered(Image));
+    nowhere();
+}
+
+static void test_a_relative_path_is_remembered_as_an_absolute_one(void)
+{
+    char *copy = whole(FOLDER "copy.stx");
+    nowhere();
+    assert(SDL_CopyFile(Image, FOLDER "copy.stx"));
+    assert(find(FOLDER "copy.stx") && remembered(copy));
+    assert(find(NULL) && !Asked);
+    SDL_free(copy);
+    SDL_RemovePath(FOLDER "copy.stx");
+    nowhere();
+}
+
 /* The game's: $FF00 for a player who's in */
 #define PLAYER_1_IN 0x1358C
 #define PLAYER_2_IN 0x135DC
 #define HISCORE_LIST 0x136B4 /* its first entry, whose score is at $12 */
-
-#define FOLDER "test_shell_files/" /* and not the developer's own config and high scores */
-#define HISCORES FOLDER "hiscores.dat"
 
 static void run_to(long frame)
 {
@@ -372,10 +496,10 @@ static void play(int frames)
 static void test_the_game_can_be_played(void)
 {
     SDL_Joystick *pads[2];
-    assert(shell_disk(NULL, FOLDER) && shell_open()); /* RODLAND_DISK's */
+    assert(shell_disk(Image, &Places) && shell_open());
     pads[0] = plug_in(), pads[1] = plug_in();
     for (int with = 0; with < 3; with++) {
-        assert(shell_disk(NULL, FOLDER)); /* the game has changed the memory */
+        assert(shell_disk(Image, &Places)); /* the game has changed the memory */
         host_init();
         run_to(900);
         assert(!rd16(PLAYER_1_IN) && !rd16(PLAYER_2_IN));
@@ -409,7 +533,7 @@ static void test_high_scores_last(void)
     uint8_t *sector = disk + HISCORE_SECTOR * SECTOR_SIZE, *file;
     size_t size;
     SDL_RemovePath(HISCORES);
-    assert(shell_disk(NULL, FOLDER) && shell_open());
+    assert(shell_disk(Image, &Places) && shell_open());
     memcpy(images, sector, SECTOR_SIZE);
     press(SDL_SCANCODE_DELETE, 0, false);
     start_and_load_hiscores();
@@ -421,12 +545,12 @@ static void test_high_scores_last(void)
     memcpy(file + 10, "\x00\x0F\x42\x3F", 4); /* 999,999 */
     assert(SDL_SaveFile(HISCORES, file, size));
     SDL_free(file);
-    assert(shell_disk(NULL, FOLDER));
+    assert(shell_disk(Image, &Places));
     start_and_load_hiscores();
     assert(rd32(rd32(HISCORE_LIST) + 0x12) == 999999);
 
     assert(SDL_SaveFile(HISCORES, "cut short", 9));
-    assert(shell_disk(NULL, FOLDER));
+    assert(shell_disk(Image, &Places));
     assert(!memcmp(sector, images, SECTOR_SIZE));
     assert(!SDL_GetPathInfo(HISCORES, NULL)); /* the next save would have replaced it */
     file = SDL_LoadFile(HISCORES ".bad", &size);
@@ -451,7 +575,7 @@ static void test_high_scores_last_though_a_save_fails(void)
 {
     uint8_t *sector = disk + HISCORE_SECTOR * SECTOR_SIZE;
     SDL_RemovePath(HISCORES);
-    assert(shell_disk(NULL, FOLDER) && shell_open());
+    assert(shell_disk(Image, &Places) && shell_open());
     for (int closes = 0; closes < 2; closes++) {
         assert(SDL_CreateDirectory(HISCORES ".part"));
         sector[10]++; /* as the game does */
@@ -468,11 +592,16 @@ static void test_high_scores_last_though_a_save_fails(void)
 
 int main(int argc, char **argv)
 {
+    assert(SDL_CreateDirectory(PROGRAM));
     if (argc > 1 && !strcmp(argv[1], "data")) {
-        const char *path = SDL_getenv("RODLAND_DISK");
-        if (!path || !*path)
+        Image = SDL_getenv("RODLAND_DISK");
+        if (!Image || !*Image)
             return 77;
-        assert(SDL_CreateDirectory(FOLDER));
+        Image = SDL_strdup(Image); /* SDL_Quit frees the other one */
+        headless("none");
+        test_the_first_place_with_the_disk_image_wins();
+        test_a_relative_path_is_remembered_as_an_absolute_one();
+        SDL_Quit();
         headless("none");
         test_the_game_can_be_played();
         headless("none");
@@ -506,5 +635,10 @@ int main(int argc, char **argv)
     test_closing_the_window_quits();
     shell_close();
     test_the_config_keeps_the_disk_images_path();
+    headless("none");
+    test_a_bad_file_on_the_command_line_is_an_error();
+    test_with_no_file_anywhere_the_player_is_asked();
+    test_a_file_that_cant_be_used_leads_to_the_next_place();
+    SDL_Quit();
     return 0;
 }

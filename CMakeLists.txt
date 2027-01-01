@@ -222,6 +222,10 @@ add_executable(test_shell tests/test_shell.c)
 target_link_libraries(test_shell PRIVATE shell release)
 add_test(NAME shell COMMAND test_shell)
 add_test(NAME shell_data COMMAND test_shell data)
+# they share test_shell_files
+set_tests_properties(shell shell_data PROPERTIES RESOURCE_LOCK test_shell_files)
+# the shell takes no notice of it
+set_tests_properties(shell PROPERTIES ENVIRONMENT "RODLAND_DISK=/not/the/disk/image")
 add_executable(test_hybrid tests/test_hybrid.c)
 target_link_libraries(test_hybrid PRIVATE hybrid)
 add_test(NAME hybrid COMMAND test_hybrid)

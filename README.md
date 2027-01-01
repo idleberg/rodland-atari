@@ -9,7 +9,16 @@ The whole game is translated, and nothing of the original program runs any more.
 
 ## Game data
 
-The port needs the game's disk image, an `.stx` file, and reads all graphics, sound and levels from it. It asks for the file the first time, unless it's on the command line or in `RODLAND_DISK`, and then remembers where it is. It never writes to it. High scores are saved in a file of their own, `hiscores.dat`, next to the port's settings: in `~/Library/Application Support/rodland-atari` on macOS, `%APPDATA%\rodland-atari` on Windows and `~/.local/share/rodland-atari` on Linux. Delete it to get the disk's own back.
+The port needs the game's disk image, an `.stx` file, and reads all graphics, sound and levels from it. It never writes to it. It looks for the file in this order:
+
+1. the path on the command line
+2. `rodland.stx` next to the program, which in the macOS app is the folder `Contents/Resources`
+3. the path that it used last, from the command line or the dialog
+4. a file dialog
+
+If the file on the command line can't be used, the port says why and exits.
+
+High scores are saved in a file of their own, `hiscores.dat`, next to the port's settings: in `~/Library/Application Support/rodland-atari` on macOS, `%APPDATA%\rodland-atari` on Windows and `~/.local/share/rodland-atari` on Linux. Delete it to get the disk's own back.
 
 ## Building
 

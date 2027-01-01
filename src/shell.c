@@ -427,7 +427,7 @@ static void SDLCALL file_chosen(void *userdata, const char *const *files, int fi
 }
 
 /* The file that the player picks, for SDL_free, or NULL if they cancel. */
-static char *choose(void)
+static char *ask(void)
 {
     static const SDL_DialogFileFilter filters[] = {{"Disk image (.stx)", "stx"}};
     SDL_Event e;
@@ -452,8 +452,56 @@ static bool load(const char *path, char *err, size_t errlen)
     return ok;
 }
 
-bool shell_disk(const char *path, const char *folder)
+/* path, for SDL_free, as it can be used from any folder.
+   ponytail: on Windows, \a and C:a stay as they are, so they're only found again from the same
+   drive or folder. _wfullpath if that's ever missed. */
+static char *absolute(const char *path)
 {
+#ifdef SDL_PLATFORM_WINDOWS
+    bool whole = *path == '\\' || *path == '/' || SDL_strchr(path, ':');
+#else
+    bool whole = *path == '/';
+#endif
+    char *here = whole ? NULL : SDL_GetCurrentDirectory(), *full = NULL;
+    if (here && SDL_asprintf(&full, "%s%s", here, path) < 0)
+        full = NULL;
+    SDL_free(here);
+    return full ? full : SDL_strdup(path);
+}
+
+/* As load, for a file that the player or the config named: says why if it can't be used. */
+static bool use(const char *path)
+{
+    char err[1024], *text;
+    if (load(path, err, sizeof err))
+        return true;
+    SDL_Log("rodland: %s can't be used: %s", path, err);
+    if (SDL_asprintf(&text, "%s can't be used: %s", path, err) >= 0) {
+        box(SDL_MESSAGEBOX_ERROR, text);
+        SDL_free(text);
+    }
+    return false;
+}
+
+/* As load, for rodland.stx in folder. Without one, which is usual, or if it can't be used, the
+   search goes on. */
+static bool use_copy(const char *folder)
+{
+    char err[1024], *path;
+    if (!folder || SDL_asprintf(&path, "%srodland.stx", folder) < 0)
+        return false;
+    bool there = SDL_GetPathInfo(path, NULL), ok = there && load(path, err, sizeof err);
+    if (there && !ok)
+        SDL_Log("rodland: %s is passed over: %s", path, err);
+    SDL_free(path);
+    return ok;
+}
+
+bool shell_disk(const char *path, const ShellPlaces *places)
+{
+    static const ShellPlaces Own = {NULL, NULL, NULL};
+    if (!places)
+        places = &Own;
     SDL_SetAppMetadata("Rod-Land", NULL, NULL);
     /* else Ctrl+C is an event too, and one that waits until the game asks for it */
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
@@ -461,32 +509,33 @@ bool shell_disk(const char *path, const char *folder)
         SDL_Log("rodland: %s", SDL_GetError());
         return false;
     }
-    char *pref = folder ? SDL_strdup(folder) : SDL_GetPrefPath("", "rodland-atari"), *config = NULL;
+    char *(*choose)(void) = places->choose ? places->choose : ask;
+    char *pref = places->prefs ? SDL_strdup(places->prefs) : SDL_GetPrefPath("", "rodland-atari"),
+         *config = NULL;
     SDL_free(HiscoresFile);
     HiscoresFile = NULL; /* until there's a disk image */
     SaveIn = 0;
     if (pref)
         SDL_asprintf(&config, "%sconfig.txt", pref);
 
-    if (!path)
-        path = SDL_getenv("RODLAND_DISK");
-    char *from = path && *path ? SDL_strdup(path) : config_disk(config);
-    bool picked = !from, ok = false;
-    if (picked) {
-        box(SDL_MESSAGEBOX_INFORMATION, "Choose the disk image, an .stx file.");
-        from = choose();
-    }
-    char err[1024], *text;
-    while (from && !(ok = load(from, err, sizeof err))) {
-        if (SDL_asprintf(&text, "%s can't be used: %s", from, err) >= 0) {
-            box(SDL_MESSAGEBOX_ERROR, text);
-            SDL_free(text);
+    char *from = NULL;
+    bool ok, remember = false;
+    if (path) {
+        from = absolute(path);
+        ok = remember = use(from);
+    } else if (!(ok = use_copy(places->program ? places->program : SDL_GetBasePath()))) {
+        if ((from = config_disk(config)))
+            ok = use(from);
+        else
+            box(SDL_MESSAGEBOX_INFORMATION, "Choose the disk image, an .stx file.");
+        while (!ok) {
+            SDL_free(from);
+            if (!(from = choose()))
+                break;
+            ok = remember = use(from);
         }
-        SDL_free(from);
-        from = choose();
-        picked = true;
     }
-    if (ok && picked && !config_save_disk(config, from))
+    if (remember && !config_save_disk(config, from))
         SDL_Log("rodland: can't save the disk image's path: %s", SDL_GetError());
     if (ok)
         load_hiscores(pref);
