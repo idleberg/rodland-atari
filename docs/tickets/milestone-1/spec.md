@@ -26,9 +26,9 @@ A slice that waits for a master run is `needs-triage`. It gets its frame once th
 
 | Group | Routines | Instructions | Bytes | What it means |
 |---|---|---|---|---|
-| same | 433 | 7,427 | 25,214 | every instruction is in the Amiga version, in the same order. Only addresses and offsets differ, and in 18 routines a constant or more |
+| same | 434 | 7,440 | 25,264 | every instruction is in the Amiga version, in the same order. Only addresses and offsets differ, and in 18 routines a constant or more |
 | near | 75 | 1,970 | 6,670 | at least 70% of them are |
-| new | 94 | 2,376 | 6,716 | fewer than that, or nothing like it there |
+| new | 93 | 2,363 | 6,666 | fewer than that, or nothing like it there |
 
 18 routines with 611 instructions are in C already (ticket 08 of `bootstrap`). Another 389, all new, are `DiskIo`'s own. In the hybrid that's a trap which reads the disk image, so only the release build needs a version of it.
 
@@ -53,7 +53,7 @@ A slice that waits for a master run is `needs-triage`. It gets its frame once th
 | 16 The last boss's start, the ending and the names | 25 | 442 | 208 | 406 | 36 | 0 | end | end | end | end | 1958 | 3126 |
 | 18 The EXTRA bonus | 22 | 342 | 129 | 239 | 94 | 9 | end | end | end | end | end | 7948 |
 | 17 The other bonuses | 20 | 361 | 145 | 333 | 6 | 22 | end | end | end | end | end | 93161 |
-| 19 The last boss, first half | 15 | 421 | 185 | 408 | 0 | 13 | end | end | end | end | end | 95258 |
+| 19 The last boss, first half | 15 | 421 | 185 | 421 | 0 | 0 | end | end | end | end | end | 95258 |
 | 20 The last boss, second half | 23 | 439 | 197 | 439 | 0 | 0 | end | end | end | end | end | end |
 | 21 Coverage audit | 4 | 33 | 17 | 33 | 0 | 0 | | | | | | |
 | 22 The release build | 23 | 389 | 139 | 0 | 0 | 389 | | | | | | |

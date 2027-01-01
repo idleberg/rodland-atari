@@ -17,12 +17,12 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | Game flow, menus and high scores | 91 | 1,065 | 522 | 0 | 1,587 | 5,604 |
 | Levels and maps | 40 | 393 | 150 | 58 | 601 | 1,858 |
 | Players | 21 | 487 | 177 | 0 | 664 | 2,256 |
-| Enemies and bosses | 150 | 3,728 | 188 | 13 | 3,929 | 13,818 |
+| Enemies and bosses | 150 | 3,741 | 188 | 0 | 3,929 | 13,818 |
 | Bonuses | 26 | 629 | 30 | 0 | 659 | 2,232 |
 | HUD and text | 27 | 135 | 143 | 126 | 404 | 1,330 |
 | Music and sound | 60 | 126 | 205 | 277 | 608 | 1,946 |
 | Drawing, screens and colours | 49 | 127 | 88 | 1,184 | 1,399 | 3,640 |
-| All | 602 | 7,427 | 1,970 | 2,376 | 11,773 | 38,600 |
+| All | 602 | 7,440 | 1,970 | 2,363 | 11,773 | 38,600 |
 
 ## Start, memory and the VBL
 
@@ -360,33 +360,33 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$6D40` `Boss19RodCheck` | same | 11 | 36 | in `Boss19Hit`, enemy.c | 16 |  |  |  | 32781 |  | 91622 |  |
 | `$6D64` `Boss19Move` | same | 12 | 46 | `Boss19Move`, enemy.c | 16 |  |  |  | 32781 |  | 91622 |  |
 | `$6D92` `Boss19Beaten` | same | 4 | 16 | `Boss19Beaten`, enemy.c | 19 |  |  |  |  |  | 97978 |  |
-| `$6DA2` | same | 30 | 114 | `TaskBoss19Fall`, enemy.c | 19 |  |  |  |  |  | 97980 |  |
-| `$6E14` | same | 10 | 30 | `Boss19Flicker`, enemy.c | 19 |  |  |  |  |  | 97980 |  |
+| `$6DA2` `TaskBoss19Fall` | same | 30 | 114 | `TaskBoss19Fall`, enemy.c | 19 |  |  |  |  |  | 97980 |  |
+| `$6E14` `Boss19Flicker` | same | 10 | 30 | `Boss19Flicker`, enemy.c | 19 |  |  |  |  |  | 97980 |  |
 | `$6E38` `Boss19Parts` | same | 12 | 36 | `Boss19Parts`, enemy.c | 19 |  |  |  |  |  | 93162 |  |
-| `$6E9C` | same | 15 | 62 | `TaskBoss19Part`, enemy.c | 19 |  |  |  |  |  | 93162 |  |
+| `$6E9C` `TaskBoss19Part` | same | 15 | 62 | `TaskBoss19Part`, enemy.c | 19 |  |  |  |  |  | 93162 |  |
 | `$6EDA` | same | 7 | 20 | in `TaskBoss19Part`, enemy.c | 16 |  |  |  | 32781 |  | 91622 |  |
 | `$6EEE` `TaskBoss19B` | same | 24 | 108 | `TaskBoss19B`, enemy.c | 19 |  |  |  |  |  | 93162 |  |
-| `$6F5A` | same | 132 | 502 | `Boss19BThink`, enemy.c | 19 |  |  |  |  |  | 93162 | 6 |
-| `$715C` | same | 13 | 44 | `Boss19Hit`, enemy.c | 19 |  |  |  |  |  | 93363 |  |
-| `$7188` | same | 13 | 44 | in `Boss19Hit`, enemy.c | 19 |  |  |  |  |  | 93363 |  |
-| `$71B4` | new | 13 | 50 |  | 19 |  |  |  |  |  | 93677 |  |
-| `$71E6` | same | 12 | 50 | `Boss19Drift`, enemy.c | 19 |  |  |  |  |  | 93363 |  |
+| `$6F5A` `Boss19BThink` | same | 132 | 502 | `Boss19BThink`, enemy.c | 19 |  |  |  |  |  | 93162 | 6 |
+| `$715C` `Boss19BHit` | same | 13 | 44 | `Boss19Hit`, enemy.c | 19 |  |  |  |  |  | 93363 |  |
+| `$7188` `Boss19BRodCheck` | same | 13 | 44 | in `Boss19Hit`, enemy.c | 19 |  |  |  |  |  | 93363 |  |
+| `$71B4` `TaskBoss19Spark` | same | 13 | 50 | `TaskBoss19Spark`, enemy.c | 19 |  |  |  |  |  | 93677 |  |
+| `$71E6` `Boss19Drift` | same | 12 | 50 | `Boss19Drift`, enemy.c | 19 |  |  |  |  |  | 93363 |  |
 | `$7218` | same | 7 | 20 | in `Boss19Drift`, enemy.c | 19 |  |  |  |  |  | 93363 |  |
-| `$722C` | same | 27 | 120 | `TaskBoss19C`, enemy.c | 19 |  |  |  |  |  | 95259 |  |
-| `$72A4` | same | 74 | 294 | `Boss19CThink`, enemy.c | 19 |  |  |  |  |  | 95259 | 3 |
-| `$73CA` | same | 35 | 110 | in `Boss19Next`, enemy.c | 19 |  |  |  |  |  | 95612 |  |
-| `$7438` | same | 13 | 44 | `Boss19Hit`, enemy.c | 20 |  |  |  |  |  | 95463 |  |
+| `$722C` `TaskBoss19C` | same | 27 | 120 | `TaskBoss19C`, enemy.c | 19 |  |  |  |  |  | 95259 |  |
+| `$72A4` `Boss19CThink` | same | 74 | 294 | `Boss19CThink`, enemy.c | 19 |  |  |  |  |  | 95259 | 3 |
+| `$73CA` `Boss19Jump` | same | 35 | 110 | `Boss19Jump`, enemy.c | 19 |  |  |  |  |  | 95612 |  |
+| `$7438` `Boss19CHit` | same | 13 | 44 | `Boss19Hit`, enemy.c | 20 |  |  |  |  |  | 95463 |  |
 | `$7464` | same | 12 | 40 | in `Boss19Hit`, enemy.c | 20 |  |  |  |  |  | 95463 |  |
-| `$748C` | same | 2 | 8 | in `Boss19Hit`, enemy.c | 20 |  |  |  |  |  | 95259 |  |
+| `$748C` `Boss19HaloOut` | same | 2 | 8 | in `Boss19Hit`, enemy.c | 20 |  |  |  |  |  | 95259 |  |
 | `$7494` | same | 16 | 60 | `TaskBoss19Halo`, enemy.c | 20 |  |  |  |  |  | 95260 |  |
-| `$74E4` | same | 2 | 8 | in `TaskBoss19Halo`, enemy.c | 20 |  |  |  |  |  | 95259 |  |
+| `$74E4` `Boss19HandLOut` | same | 2 | 8 | in `TaskBoss19Halo`, enemy.c | 20 |  |  |  |  |  | 95259 |  |
 | `$74EC` | same | 34 | 122 | `Boss19Hand`, enemy.c | 20 |  |  |  |  |  | 95260 |  |
 | `$756E` | same | 23 | 86 | `Boss19Shots`, enemy.c | 20 |  |  |  |  |  | 95634 |  |
 | `$75C4` | same | 4 | 12 | `Boss19WaitPose`, enemy.c | 20 |  |  |  |  |  | 95260 |  |
-| `$75D0` | same | 2 | 8 | in `Boss19WaitPose`, enemy.c | 20 |  |  |  |  |  | 95259 |  |
+| `$75D0` `Boss19HandROut` | same | 2 | 8 | in `Boss19WaitPose`, enemy.c | 20 |  |  |  |  |  | 95259 |  |
 | `$75D8` | same | 34 | 122 | `Boss19Hand`, enemy.c | 20 |  |  |  |  |  | 95260 |  |
-| `$768C` | same | 7 | 20 | in `Boss19Hand`, enemy.c | 20 |  |  |  |  |  | 95463 | 2 |
-| `$76A0` | same | 26 | 116 | `TaskBoss19D`, enemy.c | 20 |  |  |  |  |  | 96294 |  |
+| `$768C` `Boss19CTouch` | same | 7 | 20 | in `Boss19Hand`, enemy.c | 20 |  |  |  |  |  | 95463 | 2 |
+| `$76A0` `TaskBoss19D` | same | 26 | 116 | `TaskBoss19D`, enemy.c | 20 |  |  |  |  |  | 96294 |  |
 | `$7714` | same | 48 | 184 | `Boss19DThink`, enemy.c | 20 |  |  |  |  |  | 96294 | 4 |
 | `$77CC` | same | 13 | 44 | `Boss19Hit`, enemy.c | 20 |  |  |  |  |  | 96494 |  |
 | `$77F8` | same | 12 | 40 | in `Boss19Hit`, enemy.c | 20 |  |  |  |  |  | 96494 |  |

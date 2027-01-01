@@ -179,21 +179,24 @@ void ChannelNoiseOn(uint32_t channel)
 #define PSG_NOISE 6 /* the chip's register for how low the noise is */
 
 /* $EEF4. SpawnTaskFrame always has memory, so there's no way out for that. */
-void PlaySfx(uint16_t sound)
+uint16_t PlaySfx(uint16_t sound)
 {
     if (ORIGINAL(0xEEF4, D1, sound))
-        return;
+        return (uint16_t)cpu_reg(D0);
+    uint16_t prio = 100;
     uint32_t a3 = cpu_reg(A3), a4 = cpu_reg(A4);
     charge(0xEEF4, 28);
     if (sound < SFX_COUNT) {
         charge(0xEEFE, -4 + 184);
         IntsOff();
         wr16(SfxSerial, (uint16_t)(rd16(SfxSerial) + 1));
-        uint32_t channel = ChannelAlloc(100, rd16(SfxSerial) | 0x8000);
+        uint32_t channel = ChannelAlloc(prio, rd16(SfxSerial) | 0x8000);
         charge(0xEF24, 40);
+        prio = 0;
         if (channel) {
             charge(0xEF2C, -4 + 52);
-            uint32_t task = SpawnTaskFrame(127, 0x11C, rd32(SfxTable + 4u * sound));
+            prio = 127;
+            uint32_t task = SpawnTaskFrame((int16_t)prio, 0x11C, rd32(SfxTable + 4u * sound));
             charge(0xEF3A, 40);
             charge(0xEF42, -4 + 64);
             wr16(task + SFX_NOTE, 0);
@@ -206,6 +209,7 @@ void PlaySfx(uint16_t sound)
         IntsOn(0xEF58);
     }
     charge(0xEF62, 16);
+    return prio;
 }
 
 /* $EF68 */

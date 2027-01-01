@@ -535,8 +535,15 @@ void TaskBoss18Mouth(void);
 void TaskBoss18EyeLow(void);
 void TaskBoss18EyeHigh(void);
 void TaskBoss19(void);
+void TaskBoss19B(void);
+void TaskBoss19Spark(void);
+void TaskBoss19C(void);
+void TaskBoss19Part(void);
+void TaskBoss19Fall(void);
+void Boss19Parts(void);  /* it changes, by BossPose */
+void Boss19Beaten(void); /* for the last time, so the game is won */
 void TaskBossMinion(void);
-void BossHitFlash(void);
+uint16_t BossHitFlash(void); /* returns what PlaySfx does */
 void EnemyThink(void);
 bool EnemyFall(void); /* a pixel down, if there's nothing under it */
 /* Whether there's a ladder, a floor or one of them that far from the object, 6 pixels to both sides
@@ -660,7 +667,9 @@ void ChannelNoteSet(uint32_t channel, uint16_t note);
 void ChannelVolumeSet(uint32_t channel, uint8_t volume);
 void ChannelToneOff(uint32_t channel);
 void ChannelNoiseOn(uint32_t channel);
-void PlaySfx(uint16_t sound); /* from 13 on there's none */
+/* From 13 on there's none. It returns what's in D0 then: the priority of the sound's task, or 0 if
+   it gets no channel. */
+uint16_t PlaySfx(uint16_t sound);
 /* The running sound's channel. If that's somebody else's by now, they end the task. */
 uint32_t SfxCheck(void);
 uint32_t SfxWaitFrame(void);
@@ -758,6 +767,11 @@ void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uin
 bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at);
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
 void BankFreeAll(void);
-void Boss19Parts(void); /* it changes, by BossPose */
+/* The last boss's third form: what goes with it, a player who touches it, and a rod that hits it */
+void Boss19HaloOut(void);
+void Boss19HandLOut(void);
+void Boss19HandROut(void);
+void Boss19CTouch(void);
+void Boss19CHit(void);
 
 #endif

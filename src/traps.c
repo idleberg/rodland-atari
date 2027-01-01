@@ -88,7 +88,8 @@ static void channel_note_set(uint32_t *r) { ChannelNoteSet(r[A1], (uint16_t)r[D0
 static void channel_volume_set(uint32_t *r) { ChannelVolumeSet(r[A1], (uint8_t)r[D0]); }
 static void channel_tone_off(uint32_t *r) { ChannelToneOff(r[A1]); }
 static void channel_noise_on(uint32_t *r) { ChannelNoiseOn(r[A1]); }
-static void play_sfx(uint32_t *r) { PlaySfx((uint16_t)r[D1]); }
+static void play_sfx(uint32_t *r) { r[D0] = PlaySfx((uint16_t)r[D1]); }
+static void boss_hit_flash(uint32_t *r) { r[D0] = BossHitFlash(); }
 static void sfx_check(uint32_t *r) { r[A1] = SfxCheck(); }
 static void sfx_wait_frame(uint32_t *r) { r[A1] = SfxWaitFrame(); }
 static void sfx_end(uint32_t *r) { SfxEnd(r[A1]); }
@@ -324,6 +325,14 @@ const trap Traps[] = {
     {0x6AE6, 0x6B5C, TRAP_ROUTINE, LevelLadders, NULL},
     {0x6EDA, 0x6EEE, TRAP_PART, NULL, NULL},
     {0x6B5C, 0x6D92, TRAP_TASK, TaskBoss19, NULL},
+    {0x6D92, 0x6DA2, TRAP_ROUTINE, Boss19Beaten, NULL},
+    {0x6DA2, 0x6E32, TRAP_TASK, TaskBoss19Fall, NULL},
+    {0x6E38, 0x6E5C, TRAP_ROUTINE, Boss19Parts, NULL},
+    {0x6E9C, 0x6EDA, TRAP_TASK, TaskBoss19Part, NULL},
+    {0x71E6, 0x722C, TRAP_PART, NULL, NULL},
+    {0x6EEE, 0x71B4, TRAP_TASK, TaskBoss19B, NULL},
+    {0x71B4, 0x71E6, TRAP_TASK, TaskBoss19Spark, NULL},
+    {0x722C, 0x7438, TRAP_TASK, TaskBoss19C, NULL},
     {0x7EF2, 0x7EFC, TRAP_PART, NULL, NULL},
     {0x7F98, 0x7FA0, TRAP_PART, NULL, NULL},
     {0x801E, 0x8026, TRAP_PART, NULL, NULL},
@@ -335,7 +344,7 @@ const trap Traps[] = {
     {0x7EFC, 0x7F98, TRAP_TASK, TaskBoss18Mouth, NULL},
     {0x7FA0, 0x8008, TRAP_TASK, TaskBoss18EyeLow, NULL},
     {0x8026, 0x809C, TRAP_TASK, TaskBoss18EyeHigh, NULL},
-    {0x8104, 0x810E, TRAP_ROUTINE, BossHitFlash, NULL},
+    {0x8104, 0x810E, TRAP_ROUTINE, NULL, boss_hit_flash},
     {0x8454, 0x847E, TRAP_PART, NULL, NULL},
     {0x8508, 0x859A, TRAP_PART, NULL, NULL},
     {0x8122, 0x8380, TRAP_TASK, TaskBoss17, NULL},
@@ -599,4 +608,8 @@ bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at)
 }
 
 void BankFreeAll(void) { call_original(0xBF50); }
-void Boss19Parts(void) { call_original(0x6E38); }
+void Boss19HaloOut(void) { call_original(0x748C); }
+void Boss19HandLOut(void) { call_original(0x74E4); }
+void Boss19HandROut(void) { call_original(0x75D0); }
+void Boss19CTouch(void) { call_original(0x768C); }
+void Boss19CHit(void) { call_original(0x7438); }

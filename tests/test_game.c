@@ -2212,15 +2212,16 @@ static void test_the_sounds(void)
             if (!rnd(5)) {
                 set_word(IntsOffNest, rnd(2));
                 set_d(1, rnd(4) ? rnd(13) : rnd(15));
-                call(0xEEF4); /* PlaySfx */
+                call(0xEEF4);             /* PlaySfx */
+                store_d(1, RESULTS + 24); /* D0, which BossHitFlash's caller uses */
                 interrupts(0x2700);
                 store_a(0x18, RESULTS); /* A3 and A4 */
                 set_word(IntsOffNest, 1);
             }
             if (!rnd(12)) /* another owner, and another priority */
                 set_word(AudioChannels + 14 * rnd(3), rnd(0x10000));
-            if (!rnd(12))
-                set_word(AudioChannels + 14 * rnd(3) + 2, rnd(200));
+            if (!rnd(12)) /* often too high for a sound */
+                set_word(AudioChannels + 14 * rnd(3) + 2, rnd(400));
             call(0x5BBC); /* RunTaskListFrame */
             store_a(0x18, RESULTS + 8);
             checkpoint_here();
@@ -3174,6 +3175,109 @@ static void test_the_points(void)
     }
 }
 
+/* The last boss's second and third form, each from its start, with the parts that show it changing,
+   what's the original's of them, and players who touch it or have a rod there. In every second
+   round it moves by itself, and only gets a push now and then. In the others, it's put into any
+   state at any place all the time. The fourth form's end, which Boss19Beaten lets out, comes with
+   them. Now and then there's no channel for the sound of a hit, and then its spark has another
+   priority. */
+static void test_the_last_boss_changes(void)
+{
+    static const uint32_t routines[] = {0x6D92, 0x6DA2, 0x6E38, 0x6E9C, 0x6EEE, 0x71B4,
+                                        0x722C, 0x8104, 0xBEEA, 0xBF00, 0xEEF4, 0};
+    uint32_t sparks = 0;
+    for (int i = 0; i < 32; i++) {
+        bool alone = i % 2, third = i / 2 % 2;
+        uint32_t x = third ? 0x80 : 0x88, y = third ? 0x90 : 0x20, turns = alone ? 240 : 60;
+        begin_a_boss(25);
+        uint32_t program = Code;
+        Code = TASKS + 0x40;           /* a task before a spark in the list, but after one */
+        op_long(0x23D5, RESULTS + 24); /* without that priority. It keeps what comes next: */
+        call(0x5BC4);                  /* move.l (A5),RESULTS+24, and Yield */
+        op_long(0x4EF9, TASKS + 0x40);
+        Code = program;
+        spawn(0x5C84, 100, TASKS + 0x40);
+        for (uint32_t turn = 0; turn < 240; turn++) {
+            uint32_t tick = turn % turns;
+            if (tick == 0) {
+                uint32_t from = near(x, y);
+                set_word(EnemiesLeft, 1 + rnd(4));
+                set_word(PARENT + OBJ_FRAME, 25 << 8);
+                set_word(BossPose, third ? 10 : 9);
+                set_long(BossAt, from);
+                set_a(5, PARENT);
+                set_a(0, third ? 0x722C : 0x6EEE);
+                call(0x5DD2); /* ObjectSpawn */
+                set_a0_word(OBJ_X, from >> 16);
+                set_a0_word(OBJ_Y, from & 0xFFFF);
+                set_a0_word(0x170, 0x1919); /* how it's found */
+                set_a(5, PARENT);
+                call(0x6E38); /* Boss19Parts */
+            }
+            if (turn == 60 && !rnd(3)) {
+                set_a(5, PARENT);
+                call(0x6D92); /* Boss19Beaten */
+            }
+            if (tick > 2 && (alone ? tick == 30 || !rnd(40) : !rnd(4))) {
+                uint32_t skip = find_object(0x0C68, 0x1919, 0x170);
+                if (!alone) {
+                    x = ONE_OF(rnd(0x100), rnd(0x100), rnd(16), 0xF0 + rnd(16));
+                    y = ONE_OF(rnd(0xC0), 0x4E + rnd(4), 0xA9 + rnd(4));
+                    set_a0_long(OBJ_X, x << 16 | rnd(0x10000));
+                    set_a0_long(OBJ_Y, y << 16 | rnd(0x10000));
+                    set_a0_long(OBJ_DX, rnd(0x40001) - 0x20000);
+                    set_a0_long(OBJ_DY, rnd(0x60000) - 0x40000);
+                    set_a0_word(0x134, third ? ONE_OF(11, 11, 11, 12, 12, 9, 14, 0)
+                                             : ONE_OF(1, 1, 1, 1, 2, 2, 2, 9, 14, 0));
+                }
+                set_a0_word(0x136, ONE_OF(rnd(3), rnd(3), rnd(0x62), 0x149 + rnd(4)));
+                set_a0_word(0x140, 1 + rnd(rnd(2) ? 2 : 8)); /* hits */
+                set_a0_word(0x16E, rnd(3) ? 0 : rnd(10));
+                wr16(skip, (uint16_t)(Code - skip));
+            }
+            if (!rnd(4)) /* the next number has a 0 in its lower half: the third form goes away */
+                set_long(RandomSeed, 1 + rnd(0x7FFF));
+            for (uint32_t n = 0, v = rnd(2) ? 0 : 0xFFFF; n < 3 && turn % 10 == 0; n++)
+                set_word(AudioChannels + 14 * n + 2, v); /* their priorities */
+            set_player(rnd(2) ? Player1 : Player2, near(x, y), rnd(3) ? 0 : near(x, y));
+            keep_in_reach();
+            set_byte(FrameSkip, rnd(5) ? 0 : 0xFF);
+            if (tick == turns - 2) { /* as with the first one: the fourth form can be there, too */
+                set_word(EnemyEpoch, turn);
+                set_word(ObjectEpoch, turn);
+                set_byte(FrameSkip, 0);
+            }
+            run_tick();
+        }
+        if (i < 4)
+            compare_each("the last boss changes", routines);
+        else
+            compare("the last boss changes", EVERYTHING);
+        /* what's left of them: no other object has that frame and that priority */
+        for (uint32_t a = HEAP; a < HEAP + HEAP_SIZE; a += 8)
+            sparks += rd16(a + TASK_SIZE) == OBJ_SIZE && !rd16(a + TASK_PRIO) &&
+                      rd16(a + OBJ_FRAME) == (25 << 8 | 11);
+    }
+    assert(sparks);
+}
+
+/* The last boss changes once more, falls and lies there, or its time is over before that. */
+static void test_TaskBoss19Fall(void)
+{
+    for (int i = 0; i < 12; i++) {
+        begin();
+        wr16(EnemiesLeft, 2);
+        wr16(SongRequest, 7);
+        compare_task("TaskBoss19Fall", 0x6DA2, 0, false, (change){0, 0, 0},
+                     (change){(uint16_t)(i ? 2 + rnd(700) : 0xFFFF), ObjectEpoch + 1, 0x55});
+        compare_with_c("Boss19Parts", 0x6E38);
+        compare_with_c("TaskBoss19Part", 0x6E9C);
+        compare_with_c("TaskBoss19Fall", EVERYTHING);
+        assert(rd16(TaskCount) == 0 && rd16(EnemiesLeft) == 1 && !rd16(SongRequest));
+        assert(i || Count > 560);
+    }
+}
+
 int main(void)
 {
     static uint8_t file[4 << 20];
@@ -3247,5 +3351,7 @@ int main(void)
     test_the_extra_bonus();
     test_what_bonuses_shoot();
     test_the_points();
+    test_the_last_boss_changes();
+    test_TaskBoss19Fall();
     return 0;
 }
