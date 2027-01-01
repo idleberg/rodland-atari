@@ -22,7 +22,8 @@ static int SaveIn;                    /* frames until they can be, after a save 
 static uint8_t Hiscores[SECTOR_SIZE]; /* as they were last loaded or saved */
 
 /* The Atari's codes for the keys where a PC or a Mac has them. Help and Undo are Page Up and Page
-   Down on a keyboard without them. */
+   Down on a keyboard without them. The cursor keys and Shift aren't here, because they're a
+   joystick (joystick_key). */
 static const uint8_t AtariKey[SDL_SCANCODE_COUNT] = {
     [SDL_SCANCODE_ESCAPE] = 0x01,
     [SDL_SCANCODE_1] = 0x02,
@@ -66,7 +67,6 @@ static const uint8_t AtariKey[SDL_SCANCODE_COUNT] = {
     [SDL_SCANCODE_SEMICOLON] = 0x27,
     [SDL_SCANCODE_APOSTROPHE] = 0x28,
     [SDL_SCANCODE_GRAVE] = 0x29,
-    [SDL_SCANCODE_LSHIFT] = 0x2A,
     [SDL_SCANCODE_BACKSLASH] = 0x2B,
     [SDL_SCANCODE_Z] = 0x2C,
     [SDL_SCANCODE_X] = 0x2D,
@@ -78,7 +78,6 @@ static const uint8_t AtariKey[SDL_SCANCODE_COUNT] = {
     [SDL_SCANCODE_COMMA] = 0x33,
     [SDL_SCANCODE_PERIOD] = 0x34,
     [SDL_SCANCODE_SLASH] = 0x35,
-    [SDL_SCANCODE_RSHIFT] = 0x36,
     [SDL_SCANCODE_LALT] = 0x38,
     [SDL_SCANCODE_RALT] = 0x38,
     [SDL_SCANCODE_SPACE] = 0x39,
@@ -94,12 +93,8 @@ static const uint8_t AtariKey[SDL_SCANCODE_COUNT] = {
     [SDL_SCANCODE_F9] = 0x43,
     [SDL_SCANCODE_F10] = 0x44,
     [SDL_SCANCODE_HOME] = 0x47,
-    [SDL_SCANCODE_UP] = 0x48,
     [SDL_SCANCODE_KP_MINUS] = 0x4A,
-    [SDL_SCANCODE_LEFT] = 0x4B,
-    [SDL_SCANCODE_RIGHT] = 0x4D,
     [SDL_SCANCODE_KP_PLUS] = 0x4E,
-    [SDL_SCANCODE_DOWN] = 0x50,
     [SDL_SCANCODE_INSERT] = 0x52,
     [SDL_SCANCODE_DELETE] = 0x53,
     [SDL_SCANCODE_NONUSBACKSLASH] = 0x60,
@@ -131,6 +126,12 @@ static const uint8_t AtariKey[SDL_SCANCODE_COUNT] = {
    1.3 ms. A hook in the hybrid for the next one if that's ever felt. */
 static uint8_t Keys[64];
 static unsigned KeysIn, KeysOut;
+
+/* A byte of the joystick reply. Its bit 6 is always 0 there. Here it's the right Shift, because
+   fire is held until both are up. */
+enum { UP = 0x01, DOWN = 0x02, LEFT = 0x04, RIGHT = 0x08, FIRE_RSHIFT = 0x40, FIRE = 0x80 };
+static unsigned JoyKeys; /* what the keyboard holds of it, */
+static unsigned JoyTaps; /* and what was pressed since the last frame, if only for a moment */
 
 bool shell_open(void)
 {
@@ -204,8 +205,32 @@ static bool toggles_fullscreen(const SDL_KeyboardEvent *k)
            (k->scancode == SDL_SCANCODE_RETURN && k->mod & SDL_KMOD_ALT);
 }
 
-static void send_key(const SDL_KeyboardEvent *k)
+/* What a key is on the joystick, or 0. */
+static unsigned joystick_key(SDL_Scancode k)
 {
+    switch (k) {
+    case SDL_SCANCODE_UP:
+        return UP;
+    case SDL_SCANCODE_DOWN:
+        return DOWN;
+    case SDL_SCANCODE_LEFT:
+        return LEFT;
+    case SDL_SCANCODE_RIGHT:
+        return RIGHT;
+    case SDL_SCANCODE_LSHIFT:
+        return FIRE;
+    case SDL_SCANCODE_RSHIFT:
+        return FIRE_RSHIFT;
+    default:
+        return 0;
+    }
+}
+
+static void key_event(const SDL_KeyboardEvent *k)
+{
+    unsigned bit = joystick_key(k->scancode);
+    JoyKeys = k->down ? JoyKeys | bit : JoyKeys & ~bit;
+    JoyTaps |= k->down ? bit : 0;
     uint8_t code = k->scancode < SDL_SCANCODE_COUNT ? AtariKey[k->scancode] : 0;
     if (code && KeysIn - KeysOut < sizeof Keys)
         Keys[KeysIn++ % sizeof Keys] = k->down ? code : code | KEY_UP;
@@ -230,7 +255,7 @@ static bool events(void)
                 break;
             } /* fall through */
         case SDL_EVENT_KEY_UP:
-            send_key(&e.key);
+            key_event(&e.key);
             break;
         case SDL_EVENT_QUIT:
             return false;
@@ -238,10 +263,9 @@ static bool events(void)
     return true;
 }
 
-/* What a pad holds, as a byte of the joystick reply. */
-static uint8_t held(SDL_Gamepad *pad)
+/* What a pad holds of the joystick. */
+static unsigned held(SDL_Gamepad *pad)
 {
-    enum { UP = 0x01, DOWN = 0x02, LEFT = 0x04, RIGHT = 0x08, FIRE = 0x80 };
     static const struct {
         SDL_GamepadButton button;
         uint8_t bit;
@@ -259,6 +283,14 @@ static uint8_t held(SDL_Gamepad *pad)
     for (int i = 0; i < (int)SDL_arraysize(Buttons); i++)
         if (SDL_GetGamepadButton(pad, Buttons[i].button))
             bits |= Buttons[i].bit;
+    return bits;
+}
+
+/* The byte of the joystick reply for what's held, on whichever devices. */
+static uint8_t joystick(unsigned bits)
+{
+    if (bits & FIRE_RSHIFT)
+        bits = (bits | FIRE) & ~(unsigned)FIRE_RSHIFT;
     /* opposite directions are neither: the Atari's joystick can't do both */
     if ((bits & (UP | DOWN)) == (UP | DOWN))
         bits &= ~(unsigned)(UP | DOWN);
@@ -328,8 +360,9 @@ bool shell_frame(void)
     pace(); /* before the inputs, so the next frame has the latest */
     if (!events())
         return false;
-    Joystick[1] = held(Pads[0]);
-    Joystick[0] = held(Pads[1]);
+    Joystick[1] = joystick(held(Pads[0]));
+    Joystick[0] = joystick(held(Pads[1]) | JoyKeys | JoyTaps);
+    JoyTaps = 0;
     if (!Key && KeysOut != KeysIn)
         Key = Keys[KeysOut++ % sizeof Keys];
     return true;

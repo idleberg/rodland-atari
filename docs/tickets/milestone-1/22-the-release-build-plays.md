@@ -14,8 +14,8 @@ Status: ready-for-human
 
 - [x] It has no symbol of Musashi's.
 - [x] Played with the inputs of every run, it has the same memory as the hybrid in every frame.
-- [ ] The developer has played it to the ending, with sound.
-- [ ] `mise run test` passes, and CI on all systems.
+- [x] The developer has played it to the ending, with sound.
+- [x] `mise run test` passes, and CI on all systems.
 
 ## Comments
 

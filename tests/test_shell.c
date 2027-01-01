@@ -163,9 +163,8 @@ static void test_the_keyboard_is_the_ataris(void)
         unsigned code;
     } Keys[] = {
         {SDL_SCANCODE_P, 0x19},      {SDL_SCANCODE_M, 0x32},      {SDL_SCANCODE_SPACE, 0x39},
-        {SDL_SCANCODE_LEFT, 0x4B},   {SDL_SCANCODE_RIGHT, 0x4D},  {SDL_SCANCODE_UP, 0x48},
-        {SDL_SCANCODE_DOWN, 0x50},   {SDL_SCANCODE_LSHIFT, 0x2A}, {SDL_SCANCODE_RSHIFT, 0x36},
         {SDL_SCANCODE_F10, 0x44},    {SDL_SCANCODE_DELETE, 0x53}, {SDL_SCANCODE_KP_ENTER, 0x72},
+        {SDL_SCANCODE_HELP, 0x62},   {SDL_SCANCODE_PAGEUP, 0x62}, {SDL_SCANCODE_RETURN, 0x1C},
         {SDL_SCANCODE_ESCAPE, 0x01}, /* the game's key to give up, so it doesn't quit */
     };
     for (int i = 0; i < (int)SDL_arraysize(Keys); i++) {
@@ -183,15 +182,88 @@ static void test_the_keyboard_is_the_ataris(void)
 /* The keyboard controller sends one byte after the other, and none may get lost. */
 static void test_keys_pressed_together_come_one_by_one(void)
 {
-    press(SDL_SCANCODE_LEFT, 0, false);
-    press(SDL_SCANCODE_RSHIFT, 0, false);
-    release(SDL_SCANCODE_LEFT);
-    assert(shell_frame() && Key == 0x4B);
-    assert(shell_frame() && Key == 0x4B); /* the game hasn't taken it yet */
+    press(SDL_SCANCODE_P, 0, false);
+    press(SDL_SCANCODE_M, 0, false);
+    release(SDL_SCANCODE_P);
+    assert(shell_frame() && Key == 0x19);
+    assert(shell_frame() && Key == 0x19); /* the game hasn't taken it yet */
     Key = 0;
-    assert(next_key() == 0x36);
-    assert(next_key() == 0xCB);
+    assert(next_key() == 0x32);
+    assert(next_key() == 0x99);
     assert(next_key() == 0);
+    release(SDL_SCANCODE_M);
+    assert(next_key() == 0xB2);
+}
+
+static void test_the_cursor_keys_and_shift_are_player_2s_joystick(void)
+{
+    static const struct {
+        SDL_Scancode key;
+        unsigned bits;
+    } Keys[] = {
+        {SDL_SCANCODE_LEFT, LEFT}, {SDL_SCANCODE_RIGHT, RIGHT}, {SDL_SCANCODE_UP, UP},
+        {SDL_SCANCODE_DOWN, DOWN}, {SDL_SCANCODE_LSHIFT, FIRE}, {SDL_SCANCODE_RSHIFT, FIRE},
+    };
+    for (int i = 0; i < (int)SDL_arraysize(Keys); i++) {
+        press(Keys[i].key, 0, false);
+        expect(0, Keys[i].bits);
+        press(Keys[i].key, 0, true);
+        expect(0, Keys[i].bits);
+        release(Keys[i].key);
+        expect(0, 0);
+        assert(Key == 0); /* and the game gets no code for it */
+    }
+}
+
+static void test_keys_of_the_joystick_pressed_together_arrive_together(void)
+{
+    press(SDL_SCANCODE_UP, 0, false);
+    press(SDL_SCANCODE_RIGHT, 0, false);
+    press(SDL_SCANCODE_LSHIFT, 0, false);
+    expect(0, UP | RIGHT | FIRE);
+    press(SDL_SCANCODE_RSHIFT, 0, false);
+    release(SDL_SCANCODE_LSHIFT);
+    expect(0, UP | RIGHT | FIRE); /* the other Shift still holds it */
+    release(SDL_SCANCODE_RSHIFT);
+    expect(0, UP | RIGHT);
+    press(SDL_SCANCODE_LEFT, 0, false);
+    expect(0, UP); /* opposite directions are neither */
+    press(SDL_SCANCODE_DOWN, 0, false);
+    expect(0, 0);
+    release(SDL_SCANCODE_UP);
+    release(SDL_SCANCODE_RIGHT);
+    expect(0, DOWN | LEFT);
+    release(SDL_SCANCODE_DOWN);
+    release(SDL_SCANCODE_LEFT);
+    expect(0, 0);
+}
+
+/* As after a frame that took long. */
+static void test_a_key_that_is_up_again_by_the_next_frame_still_counts(void)
+{
+    press(SDL_SCANCODE_LSHIFT, 0, false);
+    release(SDL_SCANCODE_LSHIFT);
+    expect(0, FIRE);
+    expect(0, 0);
+}
+
+static void test_the_second_pad_and_the_keys_play_together(void)
+{
+    SDL_Joystick *a = plug_in(), *b = plug_in();
+    button(a, SDL_GAMEPAD_BUTTON_DPAD_DOWN, true);
+    button(b, SDL_GAMEPAD_BUTTON_DPAD_LEFT, true);
+    press(SDL_SCANCODE_UP, 0, false);
+    press(SDL_SCANCODE_LSHIFT, 0, false);
+    expect(DOWN, UP | LEFT | FIRE);
+    press(SDL_SCANCODE_RIGHT, 0, false);
+    expect(DOWN, UP | FIRE); /* against the pad's left */
+    release(SDL_SCANCODE_RIGHT);
+    release(SDL_SCANCODE_UP);
+    release(SDL_SCANCODE_LSHIFT);
+    expect(DOWN, LEFT);
+    unplug(a);
+    unplug(b);
+    expect(0, 0);
 }
 
 static bool fullscreen(void)
@@ -296,8 +368,7 @@ static void play(int frames)
     }
 }
 
-/* From the title on. Either pad starts a game for its player. So does the keyboard for player 2, by
-   the game's own keys, of which Shift is fire. */
+/* From the title on. Either pad starts a game for its player. So does Shift for player 2. */
 static void test_the_game_can_be_played(void)
 {
     SDL_Joystick *pads[2];
@@ -426,6 +497,10 @@ int main(int argc, char **argv)
     test_opposite_directions_are_neither();
     test_the_keyboard_is_the_ataris();
     test_keys_pressed_together_come_one_by_one();
+    test_the_cursor_keys_and_shift_are_player_2s_joystick();
+    test_keys_of_the_joystick_pressed_together_arrive_together();
+    test_a_key_that_is_up_again_by_the_next_frame_still_counts();
+    test_the_second_pad_and_the_keys_play_together();
     test_f11_and_alt_enter_are_the_shells();
     test_the_window_shows_the_picture();
     test_closing_the_window_quits();
