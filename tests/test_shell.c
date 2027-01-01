@@ -2,6 +2,8 @@
    test_shell data plays the game itself through it. It exits with 77 without RODLAND_DISK. */
 #undef NDEBUG /* the checks must run in every build type */
 #include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
@@ -10,8 +12,17 @@
 #include "disk.h"
 #include "host.h"
 #include "mem.h"
+#include "net.h"
 #include "sha256.h"
 #include "shell.h"
+
+#ifdef _WIN32
+#define popen _popen
+#define pclose _pclose
+#define COMMAND "\"\"%s\" joiner %s %s\"" /* cmd takes the outer quotes off */
+#else
+#define COMMAND "\"%s\" joiner %s %s"
+#endif
 
 #define UP 0x01
 #define DOWN 0x02
@@ -419,16 +430,19 @@ static char *pick(void)
     return path ? SDL_strdup(path) : NULL;
 }
 
-static const ShellPlaces Places = {FOLDER, PROGRAM, pick};
+static ShellPlaces Places = {FOLDER, PROGRAM, pick};
 
 #define STOP "there's no task and no handler at $000000"
+#define GONE "the other player has left"
+#define PARTED "the two games have parted, by frame "
 
 static void SDLCALL note(void *userdata, int category, SDL_LogPriority priority, const char *text)
 {
     if (strstr(text, "a gap in the sound")) /* in_a_hurry */
         return;
     SDL_strlcat(Said, text, sizeof Said);
-    if (strstr(text, STOP)) /* the player closes the window, after having seen it */
+    /* the player closes the window, after having seen it */
+    if (strstr(text, STOP) || strstr(text, GONE) || strstr(text, PARTED))
         quit();
     SDL_GetDefaultLogOutputFunction()(userdata, category, priority, text);
 }
@@ -662,16 +676,19 @@ static void game_over(void)
     SDL_SetLogOutputFunction(SDL_GetDefaultLogOutputFunction(), NULL);
 }
 
-/* Plays a game, or log if it isn't NULL, with the hash. The window is still open afterwards. */
-static bool play_empty(void (*player)(void), const char *log)
+/* Plays a game, a network game if net isn't NULL, or log if that isn't, with the hash. The window
+   is still open afterwards. */
+static bool play_in(Net *net, void (*player)(void), const char *log)
 {
     in_a_hurry(player);
     memset(ram, 0, RAM_SIZE);
     assert(shell_open());
-    bool ok = shell_play(log, log != NULL, &Places);
+    bool ok = shell_play(log, log != NULL, net, &Places);
     game_over();
     return ok;
 }
+
+static bool play_empty(void (*player)(void), const char *log) { return play_in(NULL, player, log); }
 
 /* Whether the shell has printed this frame with a hash of the memory as it is now. */
 static bool printed_hash(long frame, const uint8_t hash[32])
@@ -724,7 +741,7 @@ static void test_a_game_is_written_down(void)
 {
     assert(play_empty(a_game, NULL));
     shell_close();
-    assert(file_is(SESSION, GAME));
+    assert(file_is(SESSION, GAME) && !strstr(Said, "netplay"));
 }
 
 static void nobody(void)
@@ -834,16 +851,23 @@ static void a_game_that_stops(void)
     }
 }
 
-/* How many stops have left a log, and the path of one of them in path. */
-static int stop_logs(char path[256])
+/* How many stops have left a log like this pattern, and the path of one of them in path. */
+static int stop_logs(const char *pattern, char path[256])
 {
     int n = 0;
-    char **names = SDL_GlobDirectory(FOLDER, "stop-*.log", 0, &n);
+    char **names = SDL_GlobDirectory(FOLDER, pattern, 0, &n);
     assert(names);
     if (n)
         SDL_snprintf(path, 256, FOLDER "%s", names[0]);
     SDL_free(names);
     return n;
+}
+
+static void remove_stop_logs(void)
+{
+    char log[256];
+    while (stop_logs("stop-*.log", log))
+        assert(SDL_RemovePath(log));
 }
 
 /* How many pixels of the window have this colour, from line y0 of the Atari's up to y1. */
@@ -866,8 +890,7 @@ static void test_a_stop_shows_why_and_can_be_replayed(void)
 {
     uint8_t stopped[32];
     char log[256];
-    while (stop_logs(log)) /* of a test that failed */
-        assert(SDL_RemovePath(log));
+    remove_stop_logs(); /* of a test that failed */
     assert(SDL_SaveFile(SESSION, "the last one", 12));
 
     assert(!play_empty(a_game_that_stops, NULL));
@@ -877,14 +900,14 @@ static void test_a_stop_shows_why_and_can_be_replayed(void)
     assert(count_pixels(100, SCREEN_H, 255, 0, 0) == 3 * SCREEN_W * 3 * 100); /* the picture */
     shell_close();
 
-    assert(stop_logs(log) == 1 && strstr(Said, log));
+    assert(stop_logs("stop-*.log", log) == 1 && strstr(Said, log));
     assert(file_is(log, "# The input log of a game in the port, in the format of tools/capture.c\n"
                         "JOY 50 80 00\nJOY 51 00 00\nEND 52\n"));
     assert(file_is(SESSION, "the last one"));
     assert(!play_empty(firing_stops_it, log));
     shell_close();
     assert(strstr(Said, "frame 51: " STOP) && printed_hash(51, stopped));
-    assert(stop_logs(log) == 1); /* the replay has left none */
+    assert(stop_logs("stop-*.log", log) == 1); /* the replay has left none */
     SDL_RemovePath(log);
 }
 
@@ -1363,13 +1386,365 @@ static void test_the_launch_screen_makes_no_difference_to_the_game(void)
     press(SDL_SCANCODE_LSHIFT, 0, false);
     assert(launch_with_pad(Fire));
     assert(!SDL_WasInit(SDL_INIT_AUDIO)); /* the sound starts with the game */
-    assert(shell_play(NULL, false, &Places));
+    assert(shell_play(NULL, false, NULL, &Places));
     game_over();
     sha256(ram, RAM_SIZE, with);
     unplug(Pad);
     shell_close();
     assert(file_is(SESSION, Log));
     assert(!memcmp(with, without, sizeof with));
+}
+
+/* --- Network games. This process is the netplay host, and the joiner is another one of it, which
+   runs the function with the same name in Joiners. They need no disk image. --- */
+
+#define NET_TEST_PORT 47778 /* test_net has another one */
+#define QUOTED(number) QUOTED_AS_IT_IS(number)
+#define QUOTED_AS_IT_IS(number) #number
+#define NET_TEST_ADDRESS "127.0.0.1:" QUOTED(NET_TEST_PORT)
+
+static const char *Self;  /* this program */
+static uint8_t Noted[32]; /* a hash of the memory at a frame that both get to */
+static const uint8_t Packs[32] = {1, 2, 3};
+
+static void set_drop(const char *percent)
+{
+#ifdef _WIN32
+    _putenv_s("RODLAND_NET_DROP", percent);
+#else
+    setenv("RODLAND_NET_DROP", percent, 1);
+#endif
+}
+
+static Net *open_netplay_host(void)
+{
+    char err[200];
+    Net *n =
+        net_host(NET_TEST_PORT, 2, Packs, disk + HISCORE_SECTOR * SECTOR_SIZE, err, sizeof err);
+    if (!n)
+        SDL_Log("%s", err);
+    assert(n);
+    return n;
+}
+
+static Net *open_joiner(const uint8_t packs[32])
+{
+    char err[200];
+    Net *n = net_join(NET_TEST_ADDRESS, packs, err, sizeof err);
+    assert(n);
+    return n;
+}
+
+/* Starts the joiner's side of a test. */
+static FILE *start_joiner(const char *test, const char *drop)
+{
+    char command[2048];
+    SDL_snprintf(command, sizeof command, COMMAND, Self, test, drop);
+    FILE *joiner = popen(command, "r");
+    assert(joiner);
+    return joiner;
+}
+
+static const char *hex(const uint8_t hash[32])
+{
+    static char text[65];
+    for (int i = 0; i < 32; i++)
+        SDL_snprintf(text + 2 * i, 3, "%02x", hash[i]);
+    return text;
+}
+
+/* Waits until the joiner is through, and nothing of its own has failed. Whether it has noted the
+   same memory as this process. */
+static bool joiner_ends(FILE *joiner)
+{
+    char line[256];
+    bool same = fgets(line, sizeof line, joiner) && !strncmp(line, hex(Noted), 64);
+    while (fgets(line, sizeof line, joiner))
+        ;
+    assert(pclose(joiner) == 0);
+    return same;
+}
+
+/* One that doesn't come, because its process has failed, can't hold up the test for good. */
+static Uint32 SDLCALL too_long(void *userdata, SDL_TimerID id, Uint32 interval)
+{
+    (void)userdata, (void)id, (void)interval;
+    quit();
+    return 0;
+}
+
+static bool netplay_host_game(void (*player)(void))
+{
+    SDL_TimerID timer = SDL_AddTimer(60000, too_long, NULL);
+    bool ok = play_in(open_netplay_host(), player, NULL);
+    SDL_RemoveTimer(timer);
+    return ok;
+}
+
+/* On either side: a key and both pads, with these frames after the start, and the memory's hash.
+   The key for the game is pressed on both at once. */
+static void play_a_bit(long start, SDL_Scancode key)
+{
+    static SDL_Joystick *pads[2];
+    if (Frame == 1)
+        pads[0] = plug_in(), pads[1] = plug_in();
+    if (Frame == 20)
+        press(key, 0, false);
+    if (Frame == 24)
+        release(key);
+    switch (Frame - start) {
+    case 0:
+        press(SDL_SCANCODE_LSHIFT, 0, false);
+        break;
+    case 10:
+        release(SDL_SCANCODE_LSHIFT);
+        break;
+    case 20:
+        button(pads[0], SDL_GAMEPAD_BUTTON_DPAD_LEFT, true);
+        break;
+    case 24:
+        button(pads[1], SDL_GAMEPAD_BUTTON_DPAD_UP, true);
+        break;
+    case 30:
+        unplug(pads[0]);
+        unplug(pads[1]);
+    }
+    if (Frame == 140)
+        sha256(ram, RAM_SIZE, Noted);
+}
+
+/* What both have of that, two frames later */
+#define NET_GAME                                                                                   \
+    "# The input log of a game in the port, in the format of tools/capture.c\n"                    \
+    "KEY 22 19\nKEY 23 32\nKEY 26 99\nKEY 27 B2\n"                                                 \
+    "JOY 32 00 80\nJOY 36 80 80\nJOY 42 80 00\nJOY 46 00 00\n"                                     \
+    "JOY 52 00 04\nJOY 56 04 05\nJOY 60 05 05\nJOY 62 05 00\nJOY 66 00 00\nEND "
+
+static bool file_starts(const char *path, const char *text)
+{
+    char *file = SDL_LoadFile(path, NULL);
+    bool same = file && !strncmp(file, text, strlen(text));
+    SDL_Log("%s: %s", path, file ? file : SDL_GetError());
+    SDL_free(file);
+    return same;
+}
+
+static void netplay_hosts_bit(void)
+{
+    play_a_bit(30, SDL_SCANCODE_P);
+    if (Frame == 150)
+        quit();
+}
+
+static void joiners_bit(void) { play_a_bit(34, SDL_SCANCODE_M); }
+
+/* The netplay host's high scores in test_two_processes_play_the_same_game */
+#define NETPLAY_HOSTS_HISCORES 0x5A
+
+static void join_the_same_game(void)
+{
+    assert(!play_in(open_joiner(Packs), joiners_bit, NULL)); /* the netplay host quits first */
+    shell_close();
+    assert(strstr(Said, "delay 2 frames (40 ms)") && strstr(Said, GONE));
+    for (unsigned i = 0; i < SECTOR_SIZE; i++)
+        assert(disk[HISCORE_SECTOR * SECTOR_SIZE + i] == NETPLAY_HOSTS_HISCORES);
+    puts(hex(Noted));
+}
+
+/* The netplay host has the players swapped, and the joiner doesn't. */
+static void test_two_processes_play_the_same_game(const char *drop)
+{
+    char log[256];
+    remove_stop_logs();
+    start_with(true, false);
+    memset(disk + HISCORE_SECTOR * SECTOR_SIZE, NETPLAY_HOSTS_HISCORES, SECTOR_SIZE);
+    set_drop(drop);
+    FILE *joiner = start_joiner("play", drop);
+    assert(netplay_host_game(netplay_hosts_bit));
+    set_drop("0");
+    assert(joiner_ends(joiner));
+    shell_close();
+    assert(strstr(Said, "delay 2 frames (40 ms)") && !strstr(Said, GONE));
+    assert(file_starts(FOLDER "net-host.log", NET_GAME));
+    assert(stop_logs("stop-*.log", log) == 1 && stop_logs("stop-join-*.log", log) == 1);
+    assert(file_starts(log, NET_GAME));
+    remove_stop_logs();
+    SDL_RemovePath(FOLDER "net-host.log");
+    start_with(false, false);
+    SDL_Quit();
+}
+
+static void idle(void) {}
+
+/* Plays until the joiner's process has something happen, and looks at how the game has stopped for
+   both: with this reason, over the picture, and with a log for each. */
+static void both_stop(const char *test, void (*player)(void), const char *why)
+{
+    char log[256];
+    remove_stop_logs();
+    FILE *joiner = start_joiner(test, "0");
+    assert(!netplay_host_game(player));
+    assert(count_pixels(0, 40, 255, 255, 255) > 1000);
+    joiner_ends(joiner);
+    shell_close();
+    assert(strstr(Said, why));
+    assert(stop_logs("stop-host-*.log", log) == 1 && stop_logs("stop-join-*.log", log) == 1);
+    remove_stop_logs();
+}
+
+static void leave_at_100(void)
+{
+    if (Frame == 100)
+        quit();
+}
+
+static void join_and_leave(void)
+{
+    SDL_RemovePath(FOLDER "net-join.log");
+    assert(play_in(open_joiner(Packs), leave_at_100, NULL));
+    shell_close();
+    assert(file_starts(FOLDER "net-join.log", "# The input log of a game in the port, in the "
+                                              "format of tools/capture.c\nEND 100\n"));
+    SDL_RemovePath(FOLDER "net-join.log");
+}
+
+static void go_ones_own_way(void)
+{
+    if (Frame == 120)
+        ram[0x60000] ^= 1;
+}
+
+static void join_one_that_parts(void)
+{
+    assert(!play_in(open_joiner(Packs), idle, NULL));
+    shell_close();
+    assert(strstr(Said, PARTED "150"));
+}
+
+static void join_one_that_stops(void)
+{
+    assert(!play_in(open_joiner(Packs), a_game_that_stops, NULL));
+    shell_close();
+    assert(strstr(Said, STOP));
+}
+
+static void test_a_network_game_stops_for_both_with_the_reason(void)
+{
+    char log[256];
+    remove_stop_logs();
+    FILE *joiner = start_joiner("leave", "0");
+    assert(!netplay_host_game(idle));
+    joiner_ends(joiner);
+    shell_close();
+    assert(strstr(Said, GONE) && stop_logs("stop-*.log", log) == 1);
+    both_stop("part", go_ones_own_way, PARTED "150");
+    both_stop("stop", firing_stops_it, STOP);
+}
+
+static SDL_AtomicInt Pumping;
+
+/* A thread's: the other end of a connection, without a game */
+static int SDLCALL pump(void *net)
+{
+    while (SDL_GetAtomicInt(&Pumping)) {
+        net_pump(net, SDL_GetTicks());
+        SDL_Delay(1);
+    }
+    return 0;
+}
+
+static void test_a_joiner_that_is_turned_away_is_told_why(void)
+{
+    static const uint8_t other[32] = {9};
+    Net *netplay_host = open_netplay_host();
+    SDL_SetAtomicInt(&Pumping, 1);
+    SDL_Thread *thread = SDL_CreateThread(pump, "netplay host", netplay_host);
+    SDL_RemovePath(FOLDER "net-join.log");
+    assert(!play_in(open_joiner(other), idle, NULL));
+    SDL_SetAtomicInt(&Pumping, 0);
+    SDL_WaitThread(thread, NULL);
+    net_close(netplay_host, NULL);
+    shell_close();
+    assert(strstr(Said, "the host has another disk image"));
+    assert(!SDL_GetPathInfo(FOLDER "net-join.log", NULL)); /* there was no game */
+}
+
+static void test_the_window_works_while_it_waits_for_a_joiner(void)
+{
+    SDL_RemovePath(FOLDER "net-host.log");
+    headless("none");
+    assert(shell_open());
+    quit();
+    assert(shell_play(NULL, false, open_netplay_host(), &Places));
+    assert(count_pixels(0, 40, 255, 255, 255) > 1000); /* it says that it waits */
+    press(SDL_SCANCODE_F11, 0, false);
+    press(SDL_SCANCODE_Q, SDL_KMOD_LCTRL, false);
+    assert(shell_play(NULL, false, open_netplay_host(), &Places)); /* the port is free again */
+    assert(fullscreen());
+    shell_close();
+    assert(!SDL_GetPathInfo(FOLDER "net-host.log", NULL));
+    start_with(false, false);
+    SDL_Quit();
+}
+
+/* A thread's: a joiner that has no inputs, and a moment later the netplay host's player at the
+   window */
+static int SDLCALL hold_up(void *unused)
+{
+    Net *joiner = open_joiner(Packs);
+    Uint64 since = 0;
+    bool pressed = false;
+    (void)unused;
+    while (!net_over(joiner)) {
+        net_pump(joiner, SDL_GetTicks());
+        if (!since && net_connected(joiner))
+            since = SDL_GetTicks();
+        if (since && !pressed && SDL_GetTicks() - since > 300) {
+            press(SDL_SCANCODE_F11, 0, false);
+            quit();
+            pressed = true;
+        }
+        SDL_Delay(1);
+    }
+    net_close(joiner, NULL);
+    return 0;
+}
+
+static void test_the_window_works_while_the_game_waits_for_the_other_one(void)
+{
+    unsigned times = 0, all = 0, longest = 0;
+    SDL_Thread *joiner = SDL_CreateThread(hold_up, "joiner", NULL);
+    assert(netplay_host_game(idle) && fullscreen());
+    shell_close();
+    SDL_WaitThread(joiner, NULL);
+    const char *waits = strstr(Said, "waits for the other player: ");
+    assert(waits && SDL_sscanf(waits, "waits for the other player: %u, %u ms in all, %u ms at most",
+                               &times, &all, &longest) == 3);
+    assert(times == 1 && all > 0 && longest == all);
+    SDL_RemovePath(FOLDER "net-host.log");
+    start_with(false, false);
+    SDL_Quit();
+}
+
+static void join_a_real_game(void);
+
+static const struct {
+    const char *test;
+    void (*run)(void);
+} Joiners[] = {
+    {"play", join_the_same_game},  {"real", join_a_real_game},    {"leave", join_and_leave},
+    {"part", join_one_that_parts}, {"stop", join_one_that_stops},
+};
+
+static int run_joiner(const char *test, const char *drop)
+{
+    set_drop(drop);
+    for (int i = 0; i < (int)SDL_arraysize(Joiners); i++)
+        if (!strcmp(Joiners[i].test, test)) {
+            Joiners[i].run();
+            return 0;
+        }
+    return 1;
 }
 
 /* The program's exit code with these arguments, up to a NULL. */
@@ -1387,7 +1762,7 @@ static int run_main(void (*player)(void), const char *const *args)
 
 static void test_wrong_flags_print_the_usage(void)
 {
-    static const char *const Wrong[][6] = {
+    static const char *const Wrong[][7] = {
         {"--nothing"},
         {"--log"},
         {"--log", "--hash-at-end"},
@@ -1395,12 +1770,36 @@ static void test_wrong_flags_print_the_usage(void)
         {"--hash-at-end", BAD},
         {BAD, BAD},
         {"--log", SESSION, "--log", SESSION, BAD},
+        {"--host", "0"},
+        {"--host", "65536"},
+        {"--host", "99999999999999999999"},
+        {"--host", "7800", BAD, BAD},
+        {"--host", "--delay"},
+        {"--host", "--delay", "31"},
+        {"--host", "--delay", "-1"},
+        {"--host", "--delay", BAD},
+        {"--host", "--delay", "3", "--delay", "9", BAD},
+        {"--delay", "5", BAD},
+        {"--join"},
+        {"--join", "--delay", "5"},
+        /* these don't go together */
+        {"--host", "--join", "127.0.0.1", BAD},
+        {"--join", "127.0.0.1", "--delay", "5", BAD},
+        {"--join", "127.0.0.1", "--no-hiscores", BAD},
+        {"--host", "--log", SESSION, BAD},
+        {"--join", "127.0.0.1", "--log", SESSION, BAD},
+        {"--host", "--hash-at-end", BAD},
     };
-    static const char *const Right[][6] = {
+    static const char *const Right[][7] = {
         {BAD},
         {"--no-hiscores", BAD},
         {"--log", SESSION, BAD},
         {BAD, "--no-hiscores", "--hash-at-end", "--log", SESSION},
+        {"--host", BAD},
+        {"--host", "65535", "--delay", "0", "--no-hiscores", BAD},
+        {BAD, "--delay", "30", "--host"},
+        {"--join", "127.0.0.1", BAD},
+        {BAD, "--join", "[::1]:7800"},
     };
     for (int i = 0; i < (int)SDL_arraysize(Wrong); i++) {
         assert(run_main(nobody, Wrong[i]) == 2);
@@ -1510,24 +1909,32 @@ static bool saved(const uint8_t *sector)
     return same;
 }
 
+typedef struct {
+    long frame;
+    SDL_Scancode key;
+    bool down;
+} key_at;
+
+/* Presses and releases those that are for this frame. */
+static void type(const key_at *keys, int n)
+{
+    for (int i = 0; i < n; i++)
+        if (keys[i].frame == Frame)
+            keys[i].down ? press(keys[i].key, 0, false) : release(keys[i].key);
+}
+
 /* Del while the game starts has it write a new table of high scores. Then player 2 starts a game,
    and pauses it in the first level. */
 static void a_real_game(void)
 {
-    static const struct {
-        long frame;
-        SDL_Scancode key;
-        bool down;
-    } Keys[] = {
+    static const key_at Keys[] = {
         {1, SDL_SCANCODE_DELETE, true},    {1000, SDL_SCANCODE_DELETE, false},
         {1900, SDL_SCANCODE_RSHIFT, true}, {1908, SDL_SCANCODE_RSHIFT, false},
         {3700, SDL_SCANCODE_LEFT, true},   {3760, SDL_SCANCODE_LEFT, false},
         {3770, SDL_SCANCODE_LSHIFT, true}, {3774, SDL_SCANCODE_LSHIFT, false},
         {3790, SDL_SCANCODE_P, true},      {3794, SDL_SCANCODE_P, false},
     };
-    for (int i = 0; i < (int)SDL_arraysize(Keys); i++)
-        if (Keys[i].frame == Frame)
-            Keys[i].down ? press(Keys[i].key, 0, false) : release(Keys[i].key);
+    type(Keys, (int)SDL_arraysize(Keys));
     if (Frame == 3800) {
         assert(rd16(PLAYER_2_IN) == 0xFF00);
         press(SDL_SCANCODE_Q, SDL_KMOD_LCTRL, false);
@@ -1590,6 +1997,101 @@ static void test_a_replay_and_no_hiscores_leave_the_high_scores_alone(void)
     SDL_RemovePath(HISCORES);
 }
 
+/* --- A network game with the disk image, from the command line on both sides --- */
+
+static const char NetplayHostsTable[SECTOR_SIZE] = "the netplay host's high scores";
+
+/* On either side, in the first level, where the joiner has paused it */
+static void note_a_real_game(void)
+{
+    if (Frame != 3800)
+        return;
+    assert(rd16(PLAYER_1_IN) == 0xFF00 && rd16(PLAYER_2_IN) == 0xFF00);
+    sha256(ram, RAM_SIZE, Noted);
+}
+
+static void netplay_hosts_real_game(void)
+{
+    static const key_at Keys[] = {
+        {1900, SDL_SCANCODE_LSHIFT, true},
+        {1908, SDL_SCANCODE_LSHIFT, false},
+        {3700, SDL_SCANCODE_RIGHT, true},
+        {3760, SDL_SCANCODE_RIGHT, false},
+    };
+    type(Keys, (int)SDL_arraysize(Keys));
+    note_a_real_game();
+    if (Frame == 3810)
+        press(SDL_SCANCODE_Q, SDL_KMOD_LCTRL, false);
+}
+
+static void joiners_real_game(void)
+{
+    static const key_at Keys[] = {
+        {1, SDL_SCANCODE_DELETE, true},    {1000, SDL_SCANCODE_DELETE, false},
+        {1900, SDL_SCANCODE_RSHIFT, true}, {1908, SDL_SCANCODE_RSHIFT, false},
+        {3700, SDL_SCANCODE_LEFT, true},   {3760, SDL_SCANCODE_LEFT, false},
+        {3790, SDL_SCANCODE_P, true},      {3794, SDL_SCANCODE_P, false},
+    };
+    if (Frame == 1)
+        assert(!memcmp(disk + HISCORE_SECTOR * SECTOR_SIZE, NetplayHostsTable, SECTOR_SIZE));
+    type(Keys, (int)SDL_arraysize(Keys));
+    note_a_real_game();
+}
+
+#define JOINERS_FOLDER FOLDER "joiner/"
+
+static void join_a_real_game(void)
+{
+    static const char Mine[SECTOR_SIZE] = "the joiner's own";
+    const char *args[] = {"--join", NET_TEST_ADDRESS, SDL_getenv("RODLAND_DISK"), NULL};
+    size_t size;
+    Places.prefs = JOINERS_FOLDER;
+    assert(SDL_CreateDirectory(JOINERS_FOLDER));
+    assert(SDL_SaveFile(JOINERS_FOLDER "hiscores.dat", Mine, sizeof Mine));
+    assert(run_main(joiners_real_game, args) == 1);
+    assert(strstr(Said, GONE) && strstr(Said, "delay 2 frames") && !strstr(Said, "ping "));
+    void *file = SDL_LoadFile(JOINERS_FOLDER "hiscores.dat", &size);
+    assert(file && size == sizeof Mine && !memcmp(file, Mine, size));
+    SDL_free(file);
+    puts(hex(Noted));
+}
+
+/* Each side has keys for its own player. The joiner's Del has the game write a new table of high
+   scores on both, which is only for the netplay host's file. */
+static void test_a_real_network_game(void)
+{
+    const char *args[] = {"--host", QUOTED(NET_TEST_PORT), Image, NULL};
+    const uint8_t *sector = disk + HISCORE_SECTOR * SECTOR_SIZE;
+    assert(SDL_SaveFile(HISCORES, NetplayHostsTable, sizeof NetplayHostsTable));
+    FILE *joiner = start_joiner("real", "0");
+    assert(run_main(netplay_hosts_real_game, args) == 0);
+    assert(strstr(Said, "ping ") && strstr(Said, "delay 2 frames")); /* it has measured */
+    assert(joiner_ends(joiner));
+    assert(!memcmp(sector + 10, "\x00\x01\x86\xA0", 4) && saved(sector)); /* 100,000 */
+    SDL_RemovePath(HISCORES);
+}
+
+/* The reason is for the player, and the exit code is 1. The last one takes 5 seconds. */
+static void test_a_network_game_that_cant_start_says_why(void)
+{
+    static const struct {
+        const char *flag, *value, *why;
+    } Tries[] = {
+        {"--host", QUOTED(NET_TEST_PORT), "UDP port " QUOTED(NET_TEST_PORT) " is taken by another"},
+        {"--join", "nobody.invalid", "can't find nobody.invalid"},
+        {"--join", "127.0.0.1:0", "the port has to be from 1 to 65535"},
+        {"--join", "127.0.0.1:47779", "no answer from the host"},
+    };
+    Net *other = open_netplay_host();
+    SDL_RemovePath(SESSION);
+    for (int i = 0; i < (int)SDL_arraysize(Tries); i++) {
+        const char *args[] = {Tries[i].flag, Tries[i].value, Image, NULL};
+        assert(run_main(idle, args) == 1 && strstr(Said, Tries[i].why));
+    }
+    net_close(other, NULL);
+    assert(!SDL_GetPathInfo(SESSION, NULL)); /* and no other game has started */
+}
+
 /* With a folder where the new file goes first. It's tried again after a while, and when the shell
    closes. */
 static void test_high_scores_last_though_a_save_fails(void)
@@ -1615,6 +2117,9 @@ static void test_high_scores_last_though_a_save_fails(void)
 int main(int argc, char **argv)
 {
     assert(SDL_CreateDirectory(PROGRAM));
+    Self = argv[0];
+    if (argc > 3 && !strcmp(argv[1], "joiner"))
+        return run_joiner(argv[2], argv[3]);
     if (argc > 1 && !strcmp(argv[1], "data")) {
         Image = SDL_getenv("RODLAND_DISK");
         if (!Image || !*Image)
@@ -1633,6 +2138,8 @@ int main(int argc, char **argv)
         test_high_scores_last_though_a_save_fails();
         test_quit_leaves_no_session_log();
         test_a_replay_and_no_hiscores_leave_the_high_scores_alone();
+        test_a_real_network_game();
+        test_a_network_game_that_cant_start_says_why();
         return 0;
     }
     static const char *const Drivers[] = {"none", "dummy"}; /* SDL's timer paces, and the device */
@@ -1686,6 +2193,12 @@ int main(int argc, char **argv)
     test_options_that_couldnt_be_saved_are_saved_when_the_shell_closes();
     test_a_replay_doesnt_depend_on_the_swap();
     test_the_launch_screen_makes_no_difference_to_the_game();
+    test_two_processes_play_the_same_game("0");
+    test_two_processes_play_the_same_game("20");
+    test_a_network_game_stops_for_both_with_the_reason();
+    test_a_joiner_that_is_turned_away_is_told_why();
+    test_the_window_works_while_it_waits_for_a_joiner();
+    test_the_window_works_while_the_game_waits_for_the_other_one();
     test_wrong_flags_print_the_usage();
     return 0;
 }

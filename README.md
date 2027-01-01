@@ -18,7 +18,7 @@ The port needs the game's disk image, an `.stx` file, and reads all graphics, so
 
 If the file on the command line can't be used, the port says why and exits.
 
-High scores are saved in a file of their own, `hiscores.dat`, next to the port's settings: in `~/Library/Application Support/rodland-atari` on macOS, `%APPDATA%\rodland-atari` on Windows and `~/.local/share/rodland-atari` on Linux. Delete it to get the disk's own back. With `--no-hiscores`, the game starts with the disk's own and doesn't save any.
+High scores are saved in a file of their own, `hiscores.dat`, next to the port's settings: in `~/Library/Application Support/rodland-atari` on macOS, `%APPDATA%\rodland-atari` on Windows and `~/.local/share/rodland-atari` on Linux. Delete it to get the disk's own back. With `--no-hiscores`, the game starts with the disk's own and doesn't save any. In [a network game](#netplay), both players start with the host's, and only the host saves them.
 
 ## Building
 
@@ -36,7 +36,7 @@ mise run extract  # writes the entry image and every pack to out/, for the rever
 
 The port opens on a launch screen. PLAY starts the game, OPTIONS opens [the options](#options), and QUIT ends the port. The cursor keys, a gamepad's D-pad or the mouse move between them. Return, Space, the gamepad's bottom face button or Start, or a click picks one. Escape or the gamepad's right face button goes back, and on the first screen it quits. F11, Alt+Enter and Ctrl+Q do the same as in the game.
 
-With `--log`, the port goes straight to [the replay](#replaying-a-game).
+With `--log`, the port goes straight to [the replay](#replaying-a-game), and with `--host` and `--join` to [the network game](#netplay).
 
 ### Options
 
@@ -60,6 +60,47 @@ The first gamepad is player 1's joystick and the second is player 2's, with the 
 
 The last two are the port's own.
 
+In [a network game](#netplay), the keyboard and both gamepads all play the player of the machine that they're on, whether the players are swapped or not.
+
+## Netplay
+
+Two players can play one game on two machines. The host is player 1 and the other one, who joins, is player 2. Both need the port and the disk image. The host starts first:
+
+```sh
+rodland --host
+```
+
+Then the other one joins with the host's address, which can be a name, an IPv4 address or an IPv6 address:
+
+```sh
+rodland --join 192.168.1.20
+rodland --join '[2001:db8::20]:7800'
+```
+
+On macOS, the program is `Rod-Land.app/Contents/MacOS/Rod-Land`, and `mise run play -- --host` works too. To try it on one machine, start both there and join `127.0.0.1`.
+
+The host measures the connection for 2 seconds, and picks how long after a key is pressed it counts for both games. Then the game starts for both, and both print that delay, such as `rodland: netplay: delay 2 frames (40 ms)`. P, M and the other keys work on either machine, and for both.
+
+- **The port** is UDP 7777. For another one, the host gives it after `--host`, and the other player after the address: `--host 7800` and `--join 192.168.1.20:7800`.
+- **The delay** can be set by hand with `--delay <frames>` on the host, from 0 to 30. A frame is 20 ms. Try a longer one if the game keeps waiting for the other player.
+- **Over the internet**, the host's router has to forward the port with IPv4, or let it through with IPv6. A VPN such as Tailscale works too.
+- **Both need the same disk image** and a port with the same version of netplay. Otherwise the host turns the other one away, and waits on. It can't be played with the Amiga port.
+- **It stops for both** if a player quits, if nothing comes from the other machine for 5 seconds, or if the two games have parted, which they should never do. The window then shows why.
+
+At the end, the port prints how often the game had to wait for the other player, and for how long. On a good connection, that's hardly ever.
+
+The [input logs](#replaying-a-game) of a network game are `net-host.log` and `net-join.log`, or `stop-host-<date>-<time>.log` and `stop-join-<date>-<time>.log` if it stopped.
+
+### Wi-Fi between Macs
+
+On Wi-Fi, AWDL, a Mac's radio link for AirDrop and Handoff, can hold up everything else for up to a quarter of a second, several times a second. The game then stutters on both machines, even on a fast network. `ping <the other machine's address>` shows it: times that jump above 50 ms, and shrink over the next few pings. When AWDL is on, the port says so at the start of a network game. Each Mac only checks itself.
+
+- **Use a channel that AWDL is on itself**, so that the radio doesn't have to leave it. That keeps AirDrop and Handoff working. In the router's settings, that's 44 or 149 at 5 GHz (44 is common in Europe, 149 in the US), or 6 at 2.4 GHz.
+- **Or turn AWDL off** on both Macs, with `sudo ifconfig awdl0 down`. macOS turns it on again when something asks for it. To prevent that, turn off Handoff, AirPlay Receiver and Universal Control in System Settings, and set AirDrop to "No One". `sudo ifconfig awdl0 up` or a restart brings it back.
+- **Or use a cable** for one of the two.
+
+With AWDL on, the host picks a longer delay by itself. If the game still stutters, set a longer one with `--delay`.
+
 ## Replaying a game
 
 The port writes down the inputs of every game as an input log, next to the high scores. `last-session.log` is the last game's, and the next one replaces it. A game that's killed, such as with Ctrl+C in the terminal, leaves none.
@@ -79,7 +120,7 @@ With `--hash-at-end`, the port also prints the frame and a hash of the game's me
 A replay can part from the game that was played in two cases:
 
 - **The log was recorded in Hatari.** Loads don't take exactly as long in the port, so later inputs come at other moments. The port's own logs don't have this problem.
-- **The game had other high scores.** A replay starts with the disk image's own, so the two can part where a name is entered.
+- **The game had other high scores.** A replay starts with the disk image's own, so the two can part where a name is entered. In a network game, both had the host's.
 
 ## Development
 
@@ -95,6 +136,8 @@ TOS_ROM = "/path/to/the/system/rom" # default: the one that comes with Hatari
 GHIDRA_HOME = "/path/to/ghidra"     # the folder with ghidraRun
 JAVA_HOME = "/path/to/jdk"          # for Ghidra
 ```
+
+With `RODLAND_NET_DROP=<percent>` in the environment, [a network game](#netplay) loses that many of the packets it sends, to see how it copes.
 
 ### Reading the original
 

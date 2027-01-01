@@ -9,6 +9,7 @@
 #include "inputlog.h"
 #include "launcher.h"
 #include "mem.h"
+#include "net.h"
 #include "sha256.h"
 #include "video.h"
 
@@ -29,6 +30,9 @@ static bool Unsaved;                  /* the last try to save it has failed */
 static char *HiscoresFile;            /* or NULL: they aren't saved */
 static bool Replaying;                /* an input log, and it hasn't run out */
 static bool HashAtEnd;                /* print_hash still has to */
+static Net *Netplay;                  /* the connection of a network game, or NULL */
+static unsigned Waits;                /* how often that has held up the game, */
+static Uint64 Waited, LongestWait;    /* and for how many milliseconds */
 static int SaveIn;                    /* frames until they can be, after a save that failed */
 static uint8_t Hiscores[SECTOR_SIZE]; /* as they were last loaded or saved */
 
@@ -132,11 +136,27 @@ static const uint8_t AtariKey[SDL_SCANCODE_COUNT] = {
 };
 #define KEY_UP 0x80
 
-/* The codes that the game hasn't got yet.
+/* Codes that wait for their frame.
    ponytail: one a frame, so of keys pressed at once the second comes 20 ms late. On the Atari it's
    1.3 ms. A hook in the hybrid for the next one if that's ever felt. */
-static uint8_t Keys[64];
-static unsigned KeysIn, KeysOut;
+typedef struct {
+    uint8_t codes[64];
+    unsigned in, out;
+} key_queue;
+static key_queue Typed;  /* on this machine */
+static key_queue Shared; /* in a network game, on either one. Both have the same */
+
+static void put_key(key_queue *q, uint8_t code)
+{
+    if (code && q->in - q->out < sizeof q->codes)
+        q->codes[q->in++ % sizeof q->codes] = code;
+}
+
+/* The next one, or 0 */
+static uint8_t take_key(key_queue *q)
+{
+    return q->in == q->out ? 0 : q->codes[q->out++ % sizeof q->codes];
+}
 
 /* A byte of the joystick reply. Its bit 6 is always 0 there. Here it's the right Shift, because
    fire is held until both are up. */
@@ -168,31 +188,31 @@ bool shell_open(void)
     return true;
 }
 
-/* Why the game can't go on, over the top of the picture. */
-static void draw_stop(const char *why)
+/* A line, and more text below it, over the top of the picture. */
+static void draw_message(const char *line, const char *more)
 {
     enum {
         CHAR = SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE,
         LINE = CHAR + 2,
         COLUMNS = SCREEN_W / CHAR - 2
     };
-    int length = (int)SDL_strlen(why), lines = 1 + (length + COLUMNS - 1) / COLUMNS;
+    int length = (int)SDL_strlen(more), lines = 1 + (length + COLUMNS - 1) / COLUMNS;
     SDL_FRect box = {0, 0, SCREEN_W, (float)(CHAR + lines * LINE + CHAR)};
     SDL_RenderFillRect(Renderer, &box);
     SDL_SetRenderDrawColor(Renderer, 255, 255, 255, 255);
-    SDL_RenderDebugText(Renderer, CHAR, CHAR, "The game has stopped:");
-    for (int i = 1; i < lines; i++, why += COLUMNS)
-        SDL_RenderDebugTextFormat(Renderer, CHAR, (float)(CHAR + i * LINE), "%.*s", COLUMNS, why);
+    SDL_RenderDebugText(Renderer, CHAR, CHAR, line);
+    for (int i = 1; i < lines; i++, more += COLUMNS)
+        SDL_RenderDebugTextFormat(Renderer, CHAR, (float)(CHAR + i * LINE), "%.*s", COLUMNS, more);
     SDL_SetRenderDrawColor(Renderer, 0, 0, 0, 255);
 }
 
-/* The last picture that there was time for, and if the game has stopped, why. */
-static void present(const char *why)
+/* The last picture that there was time for, and a message, unless line is NULL. */
+static void present(const char *line, const char *more)
 {
     SDL_RenderClear(Renderer);
     SDL_RenderTexture(Renderer, Screen, NULL, NULL);
-    if (why)
-        draw_stop(why);
+    if (line)
+        draw_message(line, more);
     SDL_RenderPresent(Renderer);
 }
 
@@ -201,7 +221,7 @@ static void draw(const video_line picture[SCREEN_H])
     static uint32_t px[SCREEN_H][SCREEN_W];
     video_draw(picture, px);
     SDL_UpdateTexture(Screen, NULL, px, sizeof px[0]);
-    present(NULL);
+    present(NULL, NULL);
 }
 
 static void show(void)
@@ -283,8 +303,7 @@ static void key_event(const SDL_KeyboardEvent *k)
     JoyKeys = k->down ? JoyKeys | bit : JoyKeys & ~bit;
     JoyTaps |= k->down ? bit : 0;
     uint8_t code = AtariKey[k->scancode];
-    if (code && KeysIn - KeysOut < sizeof Keys)
-        Keys[KeysIn++ % sizeof Keys] = k->down ? code : code | KEY_UP;
+    put_key(&Typed, code && !k->down ? code | KEY_UP : code);
 }
 
 typedef enum { NOT_OURS, TAKEN, QUITS } outcome;
@@ -356,6 +375,13 @@ static unsigned held_in_game(int p)
     unsigned bits = held(Pads[p]);
     HeldOver[p] &= bits;
     return bits & ~HeldOver[p];
+}
+
+/* What's held on the pads now doesn't reach the game. */
+static void hold_over(void)
+{
+    for (int p = 0; p < 2; p++)
+        HeldOver[p] = held(Pads[p]);
 }
 
 /* The byte of the joystick reply for what's held, on whichever devices. */
@@ -460,6 +486,47 @@ static void print_hash(void)
     SDL_Log("rodland: frame %ld: memory %s", Frame, hex);
 }
 
+/* Sends this machine's inputs to the other one, and gives the game both players' for Frame. Waits
+   for those if they aren't there yet. False if the player has quit, or the network game is over.
+   ponytail: nothing answers the other one while the window's system holds up the program, as
+   Windows does while it's dragged, and after 5 seconds it gives up. A thread for it if that ever
+   happens. */
+static bool network_frame(void)
+{
+    /* every device on this machine is its player's, whatever the swap */
+    NetInput mine = {joystick(held_in_game(0) | held_in_game(1) | JoyKeys | JoyTaps),
+                     take_key(&Typed)},
+             both[2];
+    JoyTaps = 0;
+    if (Frame % NET_HASH_EVERY == 0)
+        net_hash(Netplay, (uint32_t)Frame, ram, RAM_SIZE);
+    net_send(Netplay, (uint32_t)Frame, mine);
+    Uint64 from = SDL_GetTicks();
+    bool quits = false, waits = false;
+    while (net_pump(Netplay, SDL_GetTicks()),
+           !net_over(Netplay) && !net_inputs(Netplay, (uint32_t)Frame, both)) {
+        if ((quits = !events()))
+            break;
+        waits = true;
+        if (SDL_GetTicks() - from > 100) /* not for a moment: it waits for VSync, and then the
+                                            inputs do too */
+            present(NULL, NULL);
+        SDL_Delay(1);
+    }
+    if (waits) {
+        Uint64 waited = SDL_GetTicks() - from;
+        Waits++, Waited += waited;
+        LongestWait = SDL_max(LongestWait, waited);
+    }
+    if (quits || net_over(Netplay))
+        return false;
+    for (int p = 0; p < 2; p++) {
+        Joystick[!p] = both[p].joystick; /* player 1's is in port 1 */
+        put_key(&Shared, both[p].key);
+    }
+    return true;
+}
+
 bool shell_frame(void)
 {
     audio_frame(); /* before show, which waits for VSync */
@@ -471,16 +538,20 @@ bool shell_frame(void)
     if (Replaying && !(Replaying = replay_frame()))
         print_hash();
     if (Replaying) { /* and what's pressed meanwhile isn't for the game */
-        KeysOut = KeysIn, JoyTaps = 0;
+        Typed.out = Typed.in, JoyTaps = 0;
         return true;
     }
-    /* player 1's is in port 1 */
-    Joystick[!Swapped] = joystick(held_in_game(0));
-    Joystick[Swapped] = joystick(held_in_game(1) | JoyKeys | JoyTaps);
-    JoyTaps = 0;
+    if (Netplay) {
+        if (!network_frame())
+            return false;
+    } else { /* player 1's is in port 1 */
+        Joystick[!Swapped] = joystick(held_in_game(0));
+        Joystick[Swapped] = joystick(held_in_game(1) | JoyKeys | JoyTaps);
+        JoyTaps = 0;
+    }
     uint8_t key = 0;
-    if (!Key && KeysOut != KeysIn)
-        Key = key = Keys[KeysOut++ % sizeof Keys];
+    if (!Key)
+        Key = key = take_key(Netplay ? &Shared : &Typed);
     record_frame(key);
     return true;
 }
@@ -537,14 +608,22 @@ bool config_save(const char *file, const ShellConfig *config)
 
 #define NEEDS_DISK "Rod-Land needs the game's disk image"
 
+#define NO_NETPLAY "Rod-Land can't start the network game"
+
+/* What the player has to know before there's a game */
+static void tell(const char *title, const char *text)
+{
+    SDL_Log("rodland: %s", text);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, NULL);
+}
+
 /* A file that the player or the config named can't be "used" or "played": says why. */
 static void complain(const char *title, const char *path, const char *what, const char *why)
 {
     char *text;
-    SDL_Log("rodland: %s can't be %s: %s", path, what, why);
     if (SDL_asprintf(&text, "%s can't be %s: %s", path, what, why) < 0)
         return;
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, NULL);
+    tell(title, text);
     SDL_free(text);
 }
 
@@ -719,23 +798,60 @@ bool shell_launch(void)
         } while (SDL_PollEvent(&e));
     }
     save_options();
-    for (int p = 0; p < 2; p++)
-        HeldOver[p] = held(Pads[p]);
+    hold_over();
     return wants == LAUNCH_PLAY;
 }
 
-/* A stop's log has a name of its own, so that no other game's replaces it. */
+/* Waits until the two have found each other, and starts both games alike. False if the player has
+   quit, or there's nobody to play with. */
+static bool wait_for_peer(void)
+{
+    SDL_Event e;
+    bool quits = false, redraw = true;
+    draw(Picture); /* black, because nothing has run yet */
+    while (!quits && !net_over(Netplay) && !net_connected(Netplay)) {
+        if (redraw) /* and no more than that: it waits for VSync, and a ping would too */
+            present(net_is_host(Netplay) ? "Waiting for the other player"
+                                         : "Connecting to the host",
+                    "");
+        redraw = false;
+        while (SDL_PollEvent(&e)) {
+            quits |= own_event(&e) == QUITS;
+            redraw |= e.type == SDL_EVENT_WINDOW_EXPOSED;
+        }
+        net_pump(Netplay, SDL_GetTicks());
+        SDL_Delay(1);
+    }
+    if (quits || net_over(Netplay))
+        return false;
+    hold_over();
+    SDL_memcpy(disk + HISCORE_SECTOR * SECTOR_SIZE, net_hiscores(Netplay), SECTOR_SIZE);
+    int delay = net_delay(Netplay);
+    uint32_t median, p95;
+    if (net_ping(Netplay, &median, &p95))
+        SDL_Log("rodland: netplay: ping %u ms (95%%: %u ms)", (unsigned)median, (unsigned)p95);
+    SDL_Log("rodland: netplay: delay %d frames (%d ms)", delay, delay * NET_FRAME_MS);
+    if (net_interface_up("awdl0")) /* only Macs have it */
+        SDL_Log("rodland: netplay: AWDL, which is for AirDrop and Handoff, is on. Over Wi-Fi it "
+                "can hold up the game: see \"Wi-Fi between Macs\" in the README");
+    return true;
+}
+
+/* A stop's log has a name of its own, so that no other game's replaces it. So have the logs of the
+   two peers of a network game, which may be on one machine. */
 static void save_log(const ShellPlaces *places, bool stopped)
 {
-    char name[40] = "last-session.log", *folder = prefs(places), *path = NULL;
+    const char *side = !Netplay ? "" : net_is_host(Netplay) ? "host" : "join";
+    char name[48] = "last-session.log", *folder = prefs(places), *path = NULL;
     SDL_Time now = 0;
     SDL_DateTime t = {0};
     if (stopped) {
         if (SDL_GetCurrentTime(&now))
             SDL_TimeToDateTime(now, &t, true);
-        SDL_snprintf(name, sizeof name, "stop-%04d%02d%02d-%02d%02d%02d.log", t.year, t.month,
-                     t.day, t.hour, t.minute, t.second);
-    }
+        SDL_snprintf(name, sizeof name, "stop-%s%s%04d%02d%02d-%02d%02d%02d.log", side,
+                     *side ? "-" : "", t.year, t.month, t.day, t.hour, t.minute, t.second);
+    } else if (*side)
+        SDL_snprintf(name, sizeof name, "net-%s.log", side);
     if (folder && SDL_asprintf(&path, "%s%s", folder, name) >= 0 && record_save(path))
         SDL_Log("rodland: the game's input log is %s", path);
     else
@@ -744,12 +860,29 @@ static void save_log(const ShellPlaces *places, bool stopped)
     SDL_free(folder);
 }
 
-bool shell_play(const char *log, bool hash_at_end, const ShellPlaces *places)
+/* Ends the network game for the other player too. why is NULL if this one has quit. */
+static void leave(const char *why)
+{
+    net_close(Netplay, why);
+    Netplay = NULL;
+}
+
+bool shell_play(const char *log, bool hash_at_end, Net *net, const ShellPlaces *places)
 {
     char err[1024];
     bool ok;
     Replaying = log;
     HashAtEnd = hash_at_end;
+    Netplay = net;
+    Waits = 0, Waited = LongestWait = 0;
+    SDL_zero(Shared);
+    if (net && !wait_for_peer()) {
+        ok = !net_over(net);
+        if (!ok)
+            tell(NO_NETPLAY, net_over(net));
+        leave(NULL);
+        return ok;
+    }
     if (!log)
         record_start();
     else if (!replay_start(log, err, sizeof err)) {
@@ -761,24 +894,60 @@ bool shell_play(const char *log, bool hash_at_end, const ShellPlaces *places)
     host_init();
     while ((ok = host_run(Frame + 1, err, sizeof err)) && shell_frame())
         ;
+    if (ok && net && net_over(net)) {
+        SDL_strlcpy(err, net_over(net), sizeof err);
+        ok = false;
+    }
     if (!ok) {
         SDL_Log("rodland: %s", err);
         print_hash();
     }
     if (!log)
         save_log(places, !ok);
+    if (net) {
+        SDL_Log("rodland: netplay: waits for the other player: %u, %u ms in all, %u ms at most",
+                Waits, (unsigned)Waited, (unsigned)LongestWait);
+        leave(ok ? NULL : err);
+    }
     if (!ok)
         do {
-            present(err);
+            present("The game has stopped:", err);
             SDL_Delay(20);
         } while (events()); /* the sound ends by itself, with what's queued */
     return ok;
 }
 
+/* Opens the connection for a network game, as the joiner if join isn't NULL. NULL, with the reason
+   shown, if that can't be done. */
+static Net *open_netplay(const char *join, uint16_t port, int delay)
+{
+    /* The game loads whole sectors, so what's in the last one after its pack counts too. */
+    const size_t sectors = (PACKS_END - PACKS_START + SECTOR_SIZE - 1) / SECTOR_SIZE;
+    const uint8_t *hiscores = disk + HISCORE_SECTOR * SECTOR_SIZE;
+    uint8_t packs[32];
+    char err[300];
+    sha256(disk + PACKS_START, sectors * SECTOR_SIZE, packs);
+    Net *n = join ? net_join(join, packs, err, sizeof err)
+                  : net_host(port, delay, packs, hiscores, err, sizeof err);
+    if (!n)
+        tell(NO_NETPLAY, err);
+    return n;
+}
+
+static bool is_number(const char *s)
+{
+    size_t digits = 0;
+    while (SDL_isdigit(s[digits]))
+        digits++;
+    return digits && !s[digits];
+}
+
 int shell_main(int argc, char **argv, const ShellPlaces *places)
 {
-    const char *image = NULL, *log = NULL;
-    bool hash_at_end = false, hiscores = true, wrong = false;
+    const char *image = NULL, *log = NULL, *join = NULL;
+    bool hash_at_end = false, hiscores = true, netplay_host = false, wrong = false;
+    long port = NET_PORT, delay = NET_AUTO_DELAY;
+    Net *net = NULL;
     for (int i = 1; i < argc; i++)
         if (!SDL_strcmp(argv[i], "--log") && !log && i + 1 < argc && *argv[i + 1] != '-')
             log = argv[++i];
@@ -786,18 +955,37 @@ int shell_main(int argc, char **argv, const ShellPlaces *places)
             hash_at_end = true;
         else if (!SDL_strcmp(argv[i], "--no-hiscores"))
             hiscores = false;
+        else if (!SDL_strcmp(argv[i], "--host") && !netplay_host) {
+            netplay_host = true;
+            if (i + 1 < argc && is_number(argv[i + 1]))
+                port = SDL_strtol(argv[++i], NULL, 10);
+        } else if (!SDL_strcmp(argv[i], "--delay") && delay == NET_AUTO_DELAY && i + 1 < argc &&
+                   is_number(argv[i + 1]))
+            delay = SDL_strtol(argv[++i], NULL, 10);
+        else if (!SDL_strcmp(argv[i], "--join") && !join && i + 1 < argc && *argv[i + 1] != '-')
+            join = argv[++i];
         else if (*argv[i] != '-' && !image)
             image = argv[i];
         else
             wrong = true;
-    if (wrong || (hash_at_end && !log)) {
+    wrong |= port < 1 || port > 65535 || delay > NET_MAX_DELAY;
+    wrong |=
+        (log && netplay_host) || (log && join) || (netplay_host && join); /* just one of these */
+    wrong |=
+        (hash_at_end && !log) || (delay != NET_AUTO_DELAY && !netplay_host) || (!hiscores && join);
+    if (wrong) {
         SDL_Log(
-            "usage: rodland [--log <input log> [--hash-at-end]] [--no-hiscores] [<disk image>]");
+            "usage: rodland [--log <input log> [--hash-at-end]] [--no-hiscores] [<disk image>]\n"
+            "       rodland --host [<port>] [--delay <frames>] [--no-hiscores] [<disk image>]\n"
+            "       rodland --join <address>[:<port>] [<disk image>]\n"
+            "       rodland --join [<ipv6>]:<port> [<disk image>]");
         return 2;
     }
-    bool ok = shell_disk(image, places, hiscores && !log) && shell_open();
-    if (ok && (log || shell_launch()))
-        ok = shell_play(log, hash_at_end, places);
+    bool ok = shell_disk(image, places, hiscores && !log && !join) && shell_open();
+    if (ok && (netplay_host || join))
+        ok = (net = open_netplay(join, (uint16_t)port, (int)delay));
+    if (ok && (log || net || shell_launch()))
+        ok = shell_play(log, hash_at_end, net, places);
     shell_close();
     return !ok;
 }

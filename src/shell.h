@@ -3,6 +3,8 @@
 
 #include <stdbool.h>
 
+#include "net.h"
+
 /* The shell (ADR 0010): the window, the sound, the inputs and the pace around the game. */
 
 /* Where the shell keeps its files and looks for the disk image, and how it asks for one. What's
@@ -17,11 +19,17 @@ typedef struct {
 /* The whole program, and its exit code:
 
    rodland [--log <input log> [--hash-at-end]] [--no-hiscores] [<disk image>]
+   rodland --host [<port>] [--delay <frames>] [--no-hiscores] [<disk image>]
+   rodland --join <address>[:<port>] [<disk image>]
+   rodland --join [<ipv6>]:<port> [<disk image>]
 
    The launch screen comes first (shell_launch). With --log, that log is played instead
-   (shell_play), and --hash-at-end goes with it. Without --log and --no-hiscores, the high scores
-   are kept (shell_disk). Anything else is 2, with the usage logged. 1 is for a disk image or a log
-   that can't be used, and for a game that has stopped. QUIT on the launch screen is 0. */
+   (shell_play), and --hash-at-end goes with it. With --host and --join, it's a network game
+   (net.h), as the netplay host or as the joiner. Without --log, --join and --no-hiscores, the high
+   scores are kept (shell_disk). Anything else is 2, with the usage logged. 1 is for a disk image or
+   a log that can't be used, for a network game that can't start, and for a game that has stopped.
+   QUIT on the launch screen is 0, and so is closing the window while it waits for the other
+   player. */
 int shell_main(int argc, char **argv, const ShellPlaces *places);
 
 /* Loads the disk image from the first of these that has it:
@@ -60,14 +68,21 @@ bool shell_launch(void);
    once it has run out, the player's. Nothing is saved then. With hash_at_end, the frame and a hash
    of the game's memory are logged where that was, or where the game stopped before.
 
-   If the game stops, its last picture stays, with the reason over it, until the player quits. False
-   then, and if log can't be played, with the reason shown. */
-bool shell_play(const char *log, bool hash_at_end, const ShellPlaces *places);
+   If net isn't NULL, it's a network game, and log is. That waits for the other player first, and
+   then the game starts with the netplay host's high scores. The input logs are net-host.log or
+   net-join.log, and stop-host- or stop-join-<date>-<time>.log. net is closed afterwards.
+
+   If the game stops, its last picture stays, with the reason over it, until the player quits. A
+   network game also stops when the other player has left. False then, and if log can't be played or
+   there's nobody to play with, with the reason shown. */
+bool shell_play(const char *log, bool hash_at_end, Net *net, const ShellPlaces *places);
 
 /* Comes at the start of each frame, right after host_run: shows and plays what the last frame did,
    waits for the next one's time, and reads the inputs for it. The first gamepad plays player 1, and
-   the keyboard and the second gamepad play player 2, or with the swap, the other way round. False
-   if the player has quit. Needs audio_open, as shell_play has done. */
+   the keyboard and the second gamepad play player 2, or with the swap, the other way round. In a
+   network game, all of them play this machine's player, and it waits until the other one's inputs
+   are there. False if the player has quit, or the network game is over. Needs audio_open, as
+   shell_play has done. */
 bool shell_frame(void);
 
 /* What the config has */

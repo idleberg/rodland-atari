@@ -160,9 +160,16 @@ if(NOT WIN32)
   set_target_properties(fixrand PROPERTIES SUFFIX .so)
 endif()
 
+# Netplay (ADR 0011). It has no SDL, so its test links nothing else.
+add_library(net STATIC src/net.c)
+target_include_directories(net PUBLIC src)
+if(WIN32)
+  target_link_libraries(net PUBLIC ws2_32)
+endif()
+
 # The shell (ADR 0010), around the game on whichever host the program links.
 add_library(shell STATIC src/shell.c src/launcher.c src/inputlog.c src/audio.c)
-target_link_libraries(shell PUBLIC disk video SDL3::SDL3-static PRIVATE ym)
+target_link_libraries(shell PUBLIC disk video net SDL3::SDL3-static PRIVATE ym)
 
 # The game in a window: dev play, on the hybrid, and rodland, which is what ships.
 add_executable(rodland_dev src/main.c)
@@ -218,6 +225,9 @@ if(NOT MSVC)
   target_link_libraries(test_ym PRIVATE m)
 endif()
 add_test(NAME ym COMMAND test_ym)
+add_executable(test_net tests/test_net.c)
+target_link_libraries(test_net PRIVATE net)
+add_test(NAME net COMMAND test_net)
 add_executable(test_shell tests/test_shell.c)
 target_link_libraries(test_shell PRIVATE shell release)
 add_test(NAME shell COMMAND test_shell)

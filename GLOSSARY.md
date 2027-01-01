@@ -87,7 +87,7 @@ The port's own record of a run's inputs: both bytes of the joystick reply for ea
 _Avoid_: recording, replay file
 
 **Session log**:
-The input log that the shell writes of every game that's played in the window, but not of a replay: `last-session.log`, or `stop-<date>-<time>.log` if the game stopped. Never committed.
+The input log that the shell writes of every game that's played in the window, but not of a replay: `last-session.log`, or `stop-<date>-<time>.log` if the game stopped. In a network game, each peer writes one, `net-host.log` or `net-join.log`, or `stop-host-` and `stop-join-<date>-<time>.log`. Never committed.
 _Avoid_: recording, save, crash log
 
 **Reference dump**:
@@ -125,7 +125,7 @@ _Avoid_: desync, drift
 ### Shell
 
 **Host**:
-What the translated game runs on in place of the Atari. There are two, and a program has one of them: the hybrid, which runs untranslated code on Musashi, and the release build's, which has nothing of the original.
+What the translated game runs on in place of the Atari. There are two, and a program has one of them: the hybrid, which runs untranslated code on Musashi, and the release build's, which has nothing of the original. It has nothing to do with the netplay host.
 _Avoid_: platform, backend, runtime
 
 **Shell**:
@@ -139,3 +139,25 @@ _Avoid_: menu, title screen (the game has its own), launcher (except in names)
 **Swap**:
 The choice in OPTIONS that gives player 1 the keyboard and the second gamepad, and player 2 the first gamepad. Without it, it's the other way round. The game doesn't know of it: an input log has the joysticks as the game gets them.
 _Avoid_: controls, key bindings, mapping
+
+### Netplay
+
+**Netplay host**:
+The peer that waits for the other one, with `--host`. It's player 1, picks the input delay, and both play with its high scores. Players only see it called the host.
+_Avoid_: host (alone, in the docs and the code: that's what the game runs on), server
+
+**Joiner**:
+The peer that connects to the netplay host, with `--join`. It's player 2.
+_Avoid_: client, guest
+
+**Peer**:
+Either of the two machines in a network game, as the other one sees it. Players see it called the other player.
+_Avoid_: remote, opponent
+
+**Input delay**:
+How many frames after it was read an input is played, on both machines. It gives the input time to reach the other peer, and it's the same for the whole game.
+_Avoid_: lag, latency, ping
+
+**Parted**:
+Two games that should be the same and no longer are: the peers of a network game with different memory at the same frame, or a replay and the game it was recorded from.
+_Avoid_: desync, drift, diverged
