@@ -6,7 +6,8 @@
 
 #include <SDL3/SDL.h>
 
-#include "hybrid.h"
+#include "disk.h"
+#include "host.h"
 #include "mem.h"
 #include "shell.h"
 
@@ -276,6 +277,10 @@ static void test_the_config_keeps_the_disk_images_path(void)
 /* The game's: $FF00 for a player who's in */
 #define PLAYER_1_IN 0x1358C
 #define PLAYER_2_IN 0x135DC
+#define HISCORE_LIST 0x136B4 /* its first entry, whose score is at $12 */
+
+#define FOLDER "test_shell_files/" /* and not the developer's own config and high scores */
+#define HISCORES FOLDER "hiscores.dat"
 
 static void run_to(long frame)
 {
@@ -296,10 +301,10 @@ static void play(int frames)
 static void test_the_game_can_be_played(void)
 {
     SDL_Joystick *pads[2];
-    assert(shell_disk(NULL) && shell_open()); /* RODLAND_DISK's */
+    assert(shell_disk(NULL, FOLDER) && shell_open()); /* RODLAND_DISK's */
     pads[0] = plug_in(), pads[1] = plug_in();
     for (int with = 0; with < 3; with++) {
-        assert(shell_disk(NULL)); /* the game has changed the memory */
+        assert(shell_disk(NULL, FOLDER)); /* the game has changed the memory */
         host_init();
         run_to(900);
         assert(!rd16(PLAYER_1_IN) && !rd16(PLAYER_2_IN));
@@ -316,14 +321,93 @@ static void test_the_game_can_be_played(void)
     shell_close();
 }
 
+/* From the start of the game until it has its high scores, after the title. */
+static void start_and_load_hiscores(void)
+{
+    host_init();
+    play(4);
+    run_to(1800);
+    play(1);
+}
+
+/* Del while the game starts has it write a new table: ten entries, from 100,000 points down, each
+   16 bytes from its name on, with the score at 10. */
+static void test_high_scores_last(void)
+{
+    static uint8_t images[SECTOR_SIZE]; /* the disk image's own */
+    uint8_t *sector = disk + HISCORE_SECTOR * SECTOR_SIZE, *file;
+    size_t size;
+    SDL_RemovePath(HISCORES);
+    assert(shell_disk(NULL, FOLDER) && shell_open());
+    memcpy(images, sector, SECTOR_SIZE);
+    press(SDL_SCANCODE_DELETE, 0, false);
+    start_and_load_hiscores();
+    release(SDL_SCANCODE_DELETE);
+    file = SDL_LoadFile(HISCORES, &size);
+    assert(file && size == SECTOR_SIZE && !memcmp(file + 10, "\x00\x01\x86\xA0", 4));
+    assert(memcmp(file, images, SECTOR_SIZE) != 0);
+
+    memcpy(file + 10, "\x00\x0F\x42\x3F", 4); /* 999,999 */
+    assert(SDL_SaveFile(HISCORES, file, size));
+    SDL_free(file);
+    assert(shell_disk(NULL, FOLDER));
+    start_and_load_hiscores();
+    assert(rd32(rd32(HISCORE_LIST) + 0x12) == 999999);
+
+    assert(SDL_SaveFile(HISCORES, "cut short", 9));
+    assert(shell_disk(NULL, FOLDER));
+    assert(!memcmp(sector, images, SECTOR_SIZE));
+    assert(!SDL_GetPathInfo(HISCORES, NULL)); /* the next save would have replaced it */
+    file = SDL_LoadFile(HISCORES ".bad", &size);
+    assert(file && size == 9);
+    SDL_free(file);
+    SDL_RemovePath(HISCORES ".bad");
+    shell_close();
+}
+
+static bool saved(const uint8_t *sector)
+{
+    size_t size;
+    void *file = SDL_LoadFile(HISCORES, &size);
+    bool same = file && size == SECTOR_SIZE && !memcmp(file, sector, size);
+    SDL_free(file);
+    return same;
+}
+
+/* With a folder where the new file goes first. It's tried again after a while, and when the shell
+   closes. */
+static void test_high_scores_last_though_a_save_fails(void)
+{
+    uint8_t *sector = disk + HISCORE_SECTOR * SECTOR_SIZE;
+    SDL_RemovePath(HISCORES);
+    assert(shell_disk(NULL, FOLDER) && shell_open());
+    for (int closes = 0; closes < 2; closes++) {
+        assert(SDL_CreateDirectory(HISCORES ".part"));
+        sector[10]++; /* as the game does */
+        assert(shell_frame() && !saved(sector));
+        assert(SDL_RemovePath(HISCORES ".part"));
+        for (int i = 0; !closes && i < 150 && !saved(sector); i++)
+            assert(shell_frame());
+        if (closes)
+            shell_close();
+        assert(saved(sector));
+    }
+    SDL_RemovePath(HISCORES);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "data")) {
         const char *path = SDL_getenv("RODLAND_DISK");
         if (!path || !*path)
             return 77;
+        assert(SDL_CreateDirectory(FOLDER));
         headless("none");
         test_the_game_can_be_played();
+        headless("none");
+        test_high_scores_last();
+        headless("none");
+        test_high_scores_last_though_a_save_fails();
         return 0;
     }
     static const char *const Drivers[] = {"none", "dummy"}; /* SDL's timer paces, and the device */

@@ -1,6 +1,6 @@
 # The hybrid dev build runs untranslated routines on Musashi
 
-The dev build and the parity runner start the original at its entry point on Musashi (MIT), a 68000 core, over the port's own memory, and hand each translated routine to C by its address. The whole game runs from the first day, and each routine is checked in context against a reference dump. Leaf routines also get a differential test: Musashi runs the original and C runs the translation on the same memory, and the results are compared. Musashi never ships: the release build is all C.
+The dev build and the parity runner start the original at its entry point on Musashi (MIT), a 68000 core, over the port's own memory, and hand each translated routine to C by its address. The whole game runs from the first day, and each routine is checked in context against a reference dump. Leaf routines also get a differential test: Musashi runs the original and C runs the translation on the same memory, and the results are compared. Musashi never ships: the release build is all C, and a test looks for its names there.
 
 This is the arcade port's arrangement (its ADRs 0005 and 0009). We rejected the Amiga port's, which stops at the first untranslated call and keeps Musashi for tests, because nothing would be playable until the start of the game was translated.
 
@@ -8,7 +8,7 @@ Two things are harder here than on the arcade board. The game's tasks each have 
 
 ## How it works
 
-`src/traps.c` has a table with the address of everything that's in C. When Musashi gets to one, C takes over, and at its end the original goes on at the return address. The other way around, C calls an untranslated routine through a small function in the same file, which puts the parameters in registers and runs Musashi until the routine returns. There are four kinds of trap:
+`src/traps.c` has a table with the address of everything that's in C. When Musashi gets to one, C takes over, and at its end the original goes on at the return address. The other way around, C calls an untranslated routine through a small function in `src/original.c`, which puts the parameters in registers and runs Musashi until the routine returns. There are four kinds of trap:
 
 - **A routine** gives back its results in registers. In the others it can leave something else than the original does.
 - **A task** is in C from its start to its end. It's told by its address in the original, whoever spawns it. `MainInit` and `MainLoop` count as tasks too, because they never return either.
@@ -34,5 +34,7 @@ Code that a routine gets to, but that's somewhere else in the original and has n
 **C reaches the hardware through the same registers as Musashi** (`hw_rd8` and the others). The access counts from the start of the last charge. Where the moment matters, with the keyboard controller and the sound chip, the instruction with the access starts a charge of its own.
 
 **The C frontier is where Musashi first runs an instruction.** The hybrid keeps the frame and the address, and `parity` prints both at the end of each run. `DiskIo` doesn't count, because it never runs.
+
+**The release build has a host of its own** (`src/release.c`), which is all C. Both hosts share `src/machine.c`, with the clock, the hardware's registers, the interrupts and the disk, so what differs is only the CPU. The release build's is a few registers, and an interrupt pushes what the 68000 would, because that stays in memory and new objects can find it there (ADR 0006). It looks up tasks and handlers in the table of `src/traps.c`, too. `tests/test_release.c` plays every run on both, and wants the same memory, clock, hardware, sound and picture in every frame. There are no stacks or registers to mask, as there are against Hatari. What only the hybrid does, such as `--original`, has nothing behind it in the release build.
 
 **A differential test** (`tests/test_game.c`) calls the routine from a small program of its own, on the game's memory, once in C and once on Musashi. Memory has to be the same afterwards, except for the stacks, and so do the clock, the hardware's registers and the sound chip's. It doesn't compare registers, so a test of a routine that returns something has to store that. What never returns is tested with the start of the game itself, up to the first load.

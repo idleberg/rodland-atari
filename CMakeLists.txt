@@ -128,12 +128,16 @@ FetchContent_Declare(minicoro
   DOWNLOAD_NO_EXTRACT TRUE)
 FetchContent_MakeAvailable(minicoro)
 
-# The hybrid dev build (ADR 0005), with the translated game, and the parity runner. Never shipped.
-add_library(hybrid STATIC src/hybrid.c src/timing.c src/traps.c src/sched.c src/core.c
+# The translated game, and the Atari around its CPU (src/machine.h), which both hosts have.
+add_library(game OBJECT src/machine.c src/traps.c src/sched.c src/core.c
   src/frame.c src/bank.c src/flow.c src/level.c src/object.c src/player.c src/enemy.c src/bonus.c src/hud.c src/gfx.c src/music.c)
-target_include_directories(hybrid PUBLIC src)
-target_include_directories(hybrid SYSTEM PRIVATE ${minicoro_SOURCE_DIR})
+target_include_directories(game SYSTEM PRIVATE ${minicoro_SOURCE_DIR})
+# The two hosts (src/host.h). A program links one of them: the hybrid dev build's (ADR 0005), which
+# never ships, or the release build's, which is all C.
+add_library(hybrid STATIC src/hybrid.c src/original.c src/timing.c $<TARGET_OBJECTS:game>)
 target_link_libraries(hybrid PUBLIC disk musashi video)
+add_library(release STATIC src/release.c $<TARGET_OBJECTS:game>)
+target_link_libraries(release PUBLIC disk video)
 # Counts the charges of translated code (ADR 0008).
 add_executable(charges tools/charges.c src/timing.c)
 target_include_directories(charges PRIVATE src)
@@ -156,13 +160,23 @@ if(NOT WIN32)
   set_target_properties(fixrand PROPERTIES SUFFIX .so)
 endif()
 
-# The shell (ADR 0010), around the game on its host.
+# The shell (ADR 0010), around the game on whichever host the program links.
 add_library(shell STATIC src/shell.c src/audio.c)
-target_link_libraries(shell PUBLIC hybrid SDL3::SDL3-static PRIVATE ym)
-# Dev play. The release build, rodland, comes back once nothing calls Musashi, and with it
-# src/Info.plist.in.
+target_link_libraries(shell PUBLIC disk video SDL3::SDL3-static PRIVATE ym)
+
+# The game in a window: dev play, on the hybrid, and rodland, which is what ships.
 add_executable(rodland_dev src/main.c)
-target_link_libraries(rodland_dev PRIVATE shell)
+target_link_libraries(rodland_dev PRIVATE shell hybrid)
+add_executable(rodland WIN32 MACOSX_BUNDLE src/main.c)
+target_link_libraries(rodland PRIVATE shell release)
+if(APPLE)
+  # the app has the notices inside, so that they travel with it
+  set(NOTICES THIRD-PARTY-NOTICES.txt LICENSE.md)
+  target_sources(rodland PRIVATE ${NOTICES})
+  set_source_files_properties(${NOTICES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  set_target_properties(rodland PROPERTIES OUTPUT_NAME Rod-Land
+    MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/src/Info.plist.in)
+endif()
 
 enable_testing()
 add_executable(test_mem tests/test_mem.c)
@@ -205,7 +219,7 @@ if(NOT MSVC)
 endif()
 add_test(NAME ym COMMAND test_ym)
 add_executable(test_shell tests/test_shell.c)
-target_link_libraries(test_shell PRIVATE shell)
+target_link_libraries(test_shell PRIVATE shell release)
 add_test(NAME shell COMMAND test_shell)
 add_test(NAME shell_data COMMAND test_shell data)
 add_executable(test_hybrid tests/test_hybrid.c)
@@ -213,7 +227,7 @@ target_link_libraries(test_hybrid PRIVATE hybrid)
 add_test(NAME hybrid COMMAND test_hybrid)
 add_test(NAME hybrid_data COMMAND test_hybrid data)
 # with tasks of its own, in place of src/traps.c
-add_executable(test_sched tests/test_sched.c src/hybrid.c src/timing.c src/sched.c)
+add_executable(test_sched tests/test_sched.c src/hybrid.c src/machine.c src/timing.c src/sched.c)
 target_include_directories(test_sched PRIVATE src)
 target_include_directories(test_sched SYSTEM PRIVATE ${minicoro_SOURCE_DIR})
 target_link_libraries(test_sched PRIVATE disk musashi video)
@@ -224,6 +238,25 @@ target_link_libraries(test_game PRIVATE hybrid)
 foreach(part RANGE 7)
   add_test(NAME game_data_${part} COMMAND test_game ${part} 8)
   set_tests_properties(game_data_${part} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
+# Nothing of Musashi's is in what ships. Its names all start with m68k.
+if(NOT MSVC)
+  add_test(NAME release_symbols COMMAND ${CMAKE_NM} $<TARGET_FILE:rodland>)
+  set_tests_properties(release_symbols PROPERTIES FAIL_REGULAR_EXPRESSION "m68k")
+endif()
+# The release build's host against the hybrid: in an empty memory, and with the inputs of every run.
+add_executable(frames_hybrid tests/test_release.c)
+target_link_libraries(frames_hybrid PRIVATE hybrid)
+add_executable(test_release tests/test_release.c)
+target_link_libraries(test_release PRIVATE release)
+add_test(NAME release_empty COMMAND test_release --against $<TARGET_FILE:frames_hybrid>)
+file(GLOB logs CONFIGURE_DEPENDS tests/fixtures/*.log)
+foreach(log ${logs})
+  get_filename_component(run ${log} NAME_WE)
+  add_test(NAME release_${run}
+    COMMAND test_release --against $<TARGET_FILE:frames_hybrid> ${log} work/ref/${run}
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(release_${run} PROPERTIES SKIP_RETURN_CODE 77 PROCESSORS 2)
 endforeach()
 # The game against a reference (ADR 0007), over 3,000 frames. The second one changes a byte at a
 # frame that isn't settled, and wants it named at the next that is. 77: no disk image or no

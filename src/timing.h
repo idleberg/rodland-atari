@@ -3,8 +3,8 @@
 
 /* 68000 cycles (ADR 0008): Musashi's, corrected for the instructions that it counts wrong, and
    rounded up as the Atari does. The hybrid times untranslated code with them, and the charges of
-   translated code are counted with the same ones. The waits for the hardware are in hybrid.c. Never
-   shipped. */
+   translated code are counted with the same ones. The waits for the hardware are in machine.c.
+   Never shipped. */
 
 #include <stdbool.h>
 #include <stdint.h>

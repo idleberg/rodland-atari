@@ -10,6 +10,7 @@
 /* What's on the disk: 2 sides of 80 tracks of 10 sectors, all of side 0 first. */
 #define DISK_SIZE (2 * 80 * 10 * SECTOR_SIZE)
 extern uint8_t disk[DISK_SIZE];
+#define HISCORE_SECTOR 0x31Fu /* the game's high scores, and all that it ever writes */
 
 /* The packs are between these offsets, each from the start of a sector. The first is the main
    program. Before them there's only the disk's own loader. */

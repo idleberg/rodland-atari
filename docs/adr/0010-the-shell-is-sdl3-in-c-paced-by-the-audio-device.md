@@ -10,4 +10,4 @@ We rejected running at the display's rate, because at 60 Hz the game would be 20
 
 **The keyboard is the Atari's.** Keys go to the game as the codes of the Atari's own keys, so what the original does with them works as it is, Escape included. So Escape doesn't close the window. The first gamepad is the joystick in port 1, player 1's, and the second is port 0's. The original also gives player 2 the cursor keys and Shift, so one pad and the keyboard are enough for two players.
 
-**What the game writes to the disk stays in memory.** The player's file is only ever read. Saved high scores come with the options, in a file of the port's own.
+**What the game writes to the disk stays in memory.** The player's file is only ever read. The one thing that the game writes is a sector with its high scores, and the shell saves that as `hiscores.dat`, next to the config in SDL's preferences folder. At the next launch it replaces the disk image's sector in memory, before the game starts, so the game loads its high scores as it always does. Parity and the tests of the game don't have the shell, so they always start with the disk image's own (ADR 0001).

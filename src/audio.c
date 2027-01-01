@@ -3,7 +3,7 @@
 
 #include <SDL3/SDL.h>
 
-#include "hybrid.h"
+#include "host.h"
 #include "ym.h"
 
 #define FRAME_SAMPLES (FRAME_CYCLES / YM_CYCLES)

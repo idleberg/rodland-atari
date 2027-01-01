@@ -11,6 +11,7 @@
 #include "disk.h"
 #include "hybrid.h"
 #include "m68k.h"
+#include "machine.h"
 #include "mem.h"
 #include "video.h"
 

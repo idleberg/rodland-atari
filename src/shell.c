@@ -5,17 +5,21 @@
 
 #include "audio.h"
 #include "disk.h"
-#include "hybrid.h"
+#include "host.h"
 #include "video.h"
 
 #define DEAD_ZONE 16384 /* of 32767: how far the left stick goes before it's a direction */
+#define SAVE_AGAIN 100  /* frames from a save of the high scores that failed to the next try */
 #define FRAME_NS (FRAME_CYCLES * SDL_NS_PER_SECOND / CPU_HZ)
 
 static SDL_Window *Window;
 static SDL_Renderer *Renderer;
 static SDL_Texture *Screen;
-static SDL_Gamepad *Pads[2]; /* each player's, or NULL */
-static Uint64 Due;           /* when the frame now running should have ended */
+static SDL_Gamepad *Pads[2];          /* each player's, or NULL */
+static Uint64 Due;                    /* when the frame now running should have ended */
+static char *HiscoresFile;            /* or NULL: they aren't saved */
+static int SaveIn;                    /* frames until they can be, after a save that failed */
+static uint8_t Hiscores[SECTOR_SIZE]; /* as they were last loaded or saved */
 
 /* The Atari's codes for the keys where a PC or a Mac has them. Help and Undo are Page Up and Page
    Down on a keyboard without them. */
@@ -149,8 +153,6 @@ bool shell_open(void)
     return true;
 }
 
-void shell_close(void) { SDL_Quit(); }
-
 static void show(void)
 {
     static uint32_t px[SCREEN_H][SCREEN_W];
@@ -265,10 +267,64 @@ static uint8_t held(SDL_Gamepad *pad)
     return (uint8_t)bits;
 }
 
+/* The saved high scores over the disk image's, from the file in folder, which is where they're
+   saved from now on. A file that can't be used is kept under another name, because the next save
+   would replace it. */
+static void load_hiscores(const char *folder)
+{
+    size_t size = 0;
+    if (!folder || SDL_asprintf(&HiscoresFile, "%shiscores.dat", folder) < 0)
+        SDL_Log("rodland: high scores won't be saved: %s", SDL_GetError());
+    void *file = HiscoresFile ? SDL_LoadFile(HiscoresFile, &size) : NULL;
+    uint8_t *sector = disk + HISCORE_SECTOR * SECTOR_SIZE;
+    if (file && size == SECTOR_SIZE)
+        SDL_memcpy(sector, file, size);
+    else if (HiscoresFile && SDL_GetPathInfo(HiscoresFile, NULL)) {
+        char *bad = NULL;
+        bool kept =
+            SDL_asprintf(&bad, "%s.bad", HiscoresFile) >= 0 && SDL_RenamePath(HiscoresFile, bad);
+        SDL_Log("rodland: %s isn't a file of %u bytes that can be read: %s %s", HiscoresFile,
+                SECTOR_SIZE, kept ? "it's now" : "can't rename it,", kept ? bad : SDL_GetError());
+        SDL_free(bad);
+    }
+    SDL_free(file);
+    SDL_memcpy(Hiscores, sector, SECTOR_SIZE);
+}
+
+/* If the game has written them. They go into a file of their own first, so one that's cut short
+   leaves the last one whole. */
+static void save_hiscores(void)
+{
+    const uint8_t *sector = disk + HISCORE_SECTOR * SECTOR_SIZE;
+    char *part = NULL;
+    if (!HiscoresFile || !SDL_memcmp(Hiscores, sector, SECTOR_SIZE))
+        return;
+    if (SaveIn) {
+        SaveIn--;
+        return;
+    }
+    if (SDL_asprintf(&part, "%s.part", HiscoresFile) >= 0 &&
+        SDL_SaveFile(part, sector, SECTOR_SIZE) && SDL_RenamePath(part, HiscoresFile)) {
+        SDL_memcpy(Hiscores, sector, SECTOR_SIZE);
+    } else {
+        SDL_Log("rodland: can't save the high scores: %s", SDL_GetError());
+        SaveIn = SAVE_AGAIN;
+    }
+    SDL_free(part);
+}
+
+void shell_close(void)
+{
+    SaveIn = 0; /* the last try */
+    save_hiscores();
+    SDL_Quit();
+}
+
 bool shell_frame(void)
 {
     audio_frame(); /* before show, which waits for VSync */
     show();
+    save_hiscores();
     pace(); /* before the inputs, so the next frame has the latest */
     if (!events())
         return false;
@@ -351,7 +407,7 @@ static char *choose(void)
 }
 
 /* False, with the reason in err, if the file at path isn't the disk image. It's only read: what the
-   game writes stays in memory. */
+   game writes stays in memory, but for the high scores, which have a file of their own. */
 static bool load(const char *path, char *err, size_t errlen)
 {
     size_t size;
@@ -363,7 +419,7 @@ static bool load(const char *path, char *err, size_t errlen)
     return ok;
 }
 
-bool shell_disk(const char *path)
+bool shell_disk(const char *path, const char *folder)
 {
     SDL_SetAppMetadata("Rod-Land", NULL, NULL);
     /* else Ctrl+C is an event too, and one that waits until the game asks for it */
@@ -372,10 +428,12 @@ bool shell_disk(const char *path)
         SDL_Log("rodland: %s", SDL_GetError());
         return false;
     }
-    char *pref = SDL_GetPrefPath("", "rodland-atari"), *config = NULL;
+    char *pref = folder ? SDL_strdup(folder) : SDL_GetPrefPath("", "rodland-atari"), *config = NULL;
+    SDL_free(HiscoresFile);
+    HiscoresFile = NULL; /* until there's a disk image */
+    SaveIn = 0;
     if (pref)
         SDL_asprintf(&config, "%sconfig.txt", pref);
-    SDL_free(pref);
 
     if (!path)
         path = SDL_getenv("RODLAND_DISK");
@@ -397,6 +455,9 @@ bool shell_disk(const char *path)
     }
     if (ok && picked && !config_save_disk(config, from))
         SDL_Log("rodland: can't save the disk image's path: %s", SDL_GetError());
+    if (ok)
+        load_hiscores(pref);
+    SDL_free(pref);
     SDL_free(from);
     SDL_free(config);
     return ok;

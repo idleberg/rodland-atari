@@ -121,7 +121,6 @@
 #define TableShown 0x136BCu   /* TaskHiScoreReveal is through */
 #define EntryRunning 0x136BDu /* somebody types a name */
 #define HiScoreBuf 0x136BEu   /* a sector, while they're loaded or saved */
-#define HISCORE_SECTOR 0x31Fu
 #define PictureEntry 0x136C2u /* where the story's picture that's loaded is in the table */
 #define PictureSize 0x136C8u
 #define PictureBlock 0x136CCu /* or 0 */
@@ -289,7 +288,7 @@
 #define P_STREAM_AT 0x4A   /* where it is in one: an input, and how many frames that's for */
 #define P_STREAM_LEFT 0x4F /* of those */
 
-/* --- What the host does (hybrid.c) --- */
+/* --- What the host does (machine.c, and hybrid.c or release.c) --- */
 
 /* Translated code calls this at the top of each basic block, with the block's address in the
    original and the cycles that tools/charges.c gives it (ADR 0008). Interrupts come here, before
@@ -350,10 +349,6 @@ void hw_clear(uint32_t a, uint8_t bits);
 /* movep.w to the sound chip: selects one of its registers, and writes it. */
 void psg_write(uint8_t reg, uint8_t v);
 
-/* What an interrupt found in the original's registers, as movem.l saves it: bit 0 of regs is D0,
-   and bit 14 is A6. They're all as they were when a handler in C returns. */
-void cpu_store(uint32_t a, uint16_t regs);
-
 /* A routine that C calls starts with this, because parity --original can leave it to the original
    all the same. It has the routine's address, and each register that a parameter is in with its
    value. If it's true, the original has run, and its result is in cpu_reg. */
@@ -371,6 +366,15 @@ static inline void cpu_push(uint32_t v)
     wr32(cpu_sp(), v);
 }
 static inline void cpu_drop(uint32_t bytes) { cpu_set_sp(cpu_sp() + bytes); }
+
+/* What an interrupt found in the original's registers, as movem.l saves it: bit 0 of regs is D0,
+   and bit 14 is A6. They're all as they were when a handler in C returns. */
+static inline void cpu_store(uint32_t a, uint16_t regs)
+{
+    for (int r = D0; r <= A6; r++)
+        if (regs >> r & 1)
+            wr32(a, cpu_reg(r)), a += 4;
+}
 
 /* The original's critical sections. IntsOff is within a block, and at is the address of the subq.w
    that IntsOn starts with. */
@@ -767,7 +771,7 @@ void SpriteDraw32(int16_t x, int16_t spare, uint16_t rows, uint32_t list, uint32
 void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uint32_t list,
                     uint32_t mask, uint32_t data, uint32_t at);
 
-/* --- From the host (traps.c) --- */
+/* --- From the host (original.c or release.c) --- */
 
 /* DiskIo, which waits until the load is over. flags has 0 to read and 1 to write, and maybe
    DISK_MOTOR_OFF, for when it's over. It returns whether it has failed, which it never does here.

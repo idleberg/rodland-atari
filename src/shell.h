@@ -7,8 +7,13 @@
 
 /* Loads the disk image at path if it's not NULL, else from RODLAND_DISK, else from the path in the
    config, whichever is there first. With none, or if it doesn't load, asks for a file until one
-   does, and saves its path in the config. False if the player cancels. Comes before shell_open. */
-bool shell_disk(const char *path);
+   does, and saves its path in the config. False if the player cancels. Comes before shell_open.
+
+   The config and the high scores are files in folder, which ends with a separator, or if it's NULL
+   in SDL's preferences folder. The disk image is never written to: saved high scores replace those
+   on it here, and shell_frame saves the ones that the game writes. If it can't, it tries again, and
+   so does shell_close. */
+bool shell_disk(const char *path, const char *folder);
 
 /* Opens the window, and the sound for a game that's about to start (host_init). False, with the
    reason logged, if there can't be a window. */

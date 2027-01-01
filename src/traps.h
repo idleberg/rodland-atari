@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-/* Where the original goes on in C (ADR 0005). Never shipped. */
+/* Where the original goes on in C (ADR 0005). */
 typedef struct {
     uint32_t addr, end; /* of the original's code */
     enum {
@@ -26,6 +26,8 @@ static inline const trap *trap_whole(const trap *t)
         t++;
     return t;
 }
+
+/* --- The hybrid's alone --- */
 
 /* Runs a routine of the original for C, from the registers and on the stack that are there. */
 void call_original(uint32_t addr);

@@ -7,43 +7,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "disk.h"
 #include "game.h"
 #include "m68k.h"
+#include "machine.h"
 #include "mem.h"
 #include "scheduler.h"
 #include "timing.h"
 #include "traps.h"
 
-#define ENTRY_POINT 0x004EB4u
 #define PROGRAM 0x001000u /* no code is below it */
 
 #define TASK_EXIT 0x005BD0u
 
-#define IRQ_ENTRY 56 /* from an interrupt to its handler's first instruction */
-#define RTS 16       /* cycles */
-#define RTE 0x4E73   /* the instruction */
-
-/* The picture: 200 lines of 512 cycles, after 63 without one. Timer B counts the end of each, and
-   its handler starts 468 cycles into the line, as measured in Hatari. */
-#define LINE 512
-#define LINE_END (63 * LINE + 468 - IRQ_ENTRY)
-
-/* On the port's own clock (ADR 0008), all measured in Hatari. */
-#define KEYBOARD_BYTE 10240      /* 10 bits at 7,812.5 a second, both ways. One more can wait */
-#define VBL_AT (128 - IRQ_ENTRY) /* after a frame's start */
-#define ASK_JOYSTICKS 0x16
-#define REPLY 0xFDu    /* its first byte, before port 0's and port 1's */
-#define REPLY_AT 27200 /* after the question: 25,600 to 28,700, and it's never the same */
-
-/* DiskIo's own clock, from the 21 loads in 5,500 frames of the attract mode. The disk turns 5 times
-   a second with 10 sectors on a track, and it takes about 6 frames to get to the first. With bit 15
-   of D3 set, it also waits for 800,000 turns of a loop at $FA14.
-   ponytail: no wait for the motor to get to speed, which is another 60 frames after such a load */
-#define LOAD_SECTOR 160425
-#define LOAD_SEEK (6 * FRAME_CYCLES)
-#define LOAD_MOTOR_OFF 16000000
-#define DRIVE_ON 1000 /* about, from its first instruction until it selects the drive */
+#define RTE 0x4E73 /* the instruction */
 
 /* How far from the reference's cycle an event is looked for: what the port's clock can be off by.
    A VBL's place is told by all of the registers and stacks, so it can't be mistaken for another. A
@@ -52,44 +28,20 @@
 #define KEYBOARD_WINDOW 1000
 #define NOT_YET -1
 #define NOWHERE INT64_MAX
-#define WAIT_STEP 16 /* the clock's step while DiskIo waits */
-#define NO_BLOCK -1  /* cycles, for an instruction of the original's */
+#define NO_BLOCK -1 /* cycles, for an instruction of the original's */
 
 hybrid_sync Sync;
-hybrid_load Load;
 hybrid_own_vbl OwnVbl;
-long Frame, Misplaced[3];
-int64_t Clock;
-void (*VblHook)(void);
+long Misplaced[3];
 void (*TaskExitHook)(uint32_t task);
-int64_t (*LoadEndHook)(void);
-void (*PsgHook)(unsigned reg, uint8_t value);
 uint32_t LeftOut;
 hybrid_frontier Frontier;
-uint8_t Joystick[2], Key, Io[IO_SIZE], Psg[16];
-video_line Picture[SCREEN_H];
 
-static bool VblPending, TimerBPending, KeyboardPending;
-static int Wait;          /* the cycles that the hardware has added to an instruction */
-static uint8_t Received;  /* the keyboard controller's last byte */
-static long Last;         /* host_run's */
-static size_t Next;       /* of Sync.events */
-static bool AtNext;       /* and that comes right before the next instruction */
-static bool LookingAhead; /* nothing that happens now counts */
+static size_t Next;      /* of Sync.events */
+static bool AtNext;      /* and that comes right before the next instruction */
 static int64_t VblThere; /* where Sync's EVENT_VBL comes on the port's clock. NOT_YET: not looked */
 static int64_t OwnThere; /* where the port's own clock has it. The same */
 static int64_t Nearest;  /* how far VblThere is from the reference's cycle */
-static int64_t NextVbl;  /* on the port's own clock, like the next three */
-static int64_t NextReply;   /* the reply's next byte... */
-static int ReplyLeft;       /* ...and how many there are left */
-static int64_t LoadEnd;     /* when the load is over */
-static int64_t DriveOn;     /* when the drive is selected for it */
-static int64_t SentAt;      /* when the last byte to the keyboard controller is out */
-static int64_t LineEnd;     /* the next end of a line of the picture... */
-static int Line;            /* ...and which one that is */
-static uint32_t ScreenAt;   /* the frame's screen address */
-static uint8_t TimerBCount; /* lines to go */
-static char Stop[200];      /* why host_run can't go on */
 /* What C left in D0-A6 (leave_garbage). A register is garbage while bit r of regs is set, and as
    far as it still has the value in was. */
 typedef struct {
@@ -99,13 +51,12 @@ static garbage Garbage;
 #define MAX_NESTED 8
 static garbage Interrupted[MAX_NESTED]; /* what it was when each of the handlers at work came */
 static int Nested;
-static unsigned LoadRegs[15];     /* what DiskIo found in D0-A6... */
+static uint32_t LoadRegs[16];     /* what DiskIo found in D0-A6... */
 static garbage LoadGarbage;       /* ...and in Garbage */
 static uint16_t Pushed[RAM_SIZE]; /* garbage on a stack: the byte, and $100 */
 #define MAX_PUSHED 0x4000
 static uint32_t PushedAt[MAX_PUSHED]; /* where that's set */
 static int PushedCount;
-static int Charged;                      /* the last charge */
 static const trap *TrapAt[RAM_SIZE / 2]; /* by address */
 static const trap *CodeOf[RAM_SIZE / 2]; /* the one with the instruction there */
 
@@ -113,55 +64,10 @@ static bool Ran[RAM_SIZE / 2]; /* the blocks that C has charged in this process 
 
 static unsigned reg(int r) { return m68k_get_reg(NULL, (m68k_register_t)r); }
 static void set_reg(int r, unsigned v) { m68k_set_reg((m68k_register_t)r, v); }
+/* The register that regs[r] is of, in a hybrid_event and wherever there are 16. */
+static int event_reg(int r) { return r < 15 ? M68K_REG_D0 + r : M68K_REG_SR; }
 
 /* --- The bus --- */
-
-/* The cycles that a byte of the hardware's keeps the CPU waiting, as measured in Hatari. The
-   keyboard controller has a clock of its own, so there it's 8 to 12. clr is 4 short here: on a
-   68000 it reads first. */
-static int wait_states(uint32_t a)
-{
-    if (a >= MFP_START && a < MFP_END)
-        return 4;
-    if (a >= ACIA_CTRL && a < ACIA_END)
-        return 12;
-    return a == PSG_SELECT || a == PSG_WRITE ? 2 : 0; /* movep.w has two of them */
-}
-
-static uint8_t io_read(uint32_t a)
-{
-    Wait += wait_states(a);
-    if (a == ACIA_CTRL)
-        return (uint8_t)(KeyboardPending | (Clock >= SentAt - KEYBOARD_BYTE) << 1);
-    if (a == ACIA_DATA) {
-        KeyboardPending = false;
-        return Received;
-    }
-    if (a == ACIA_MIDI_DATA) /* never in a game, but a test puts a byte there */
-        Io[ACIA_MIDI_CTRL] &= 0x7F;
-    return Io[a];
-}
-
-static void io_write(uint32_t a, uint8_t v)
-{
-    Wait += wait_states(a);
-    if (a == MFP_ISRA || a == MFP_ISRB)
-        v &= Io[a]; /* a handler clears its bit, and nothing can set one */
-    Io[a] = v;
-    if (a == MFP_TBDR && !Io[MFP_TBCR])
-        TimerBCount = v;
-    else if (a == MFP_IERA && !(v & TIMER_B))
-        TimerBPending = false;
-    else if (a == PSG_WRITE) {
-        Psg[Io[PSG_SELECT] & 15] = v;
-        if (PsgHook && !LookingAhead)
-            PsgHook(Io[PSG_SELECT] & 15, v);
-    } else if (a == ACIA_DATA) {
-        SentAt = (SentAt > Clock ? SentAt : Clock) + KEYBOARD_BYTE;
-        if (v == ASK_JOYSTICKS)
-            NextReply = Clock + REPLY_AT, ReplyLeft = 3;
-    }
-}
 
 static unsigned bus_read(uint32_t a, int n)
 {
@@ -197,71 +103,37 @@ unsigned int m68k_read_disassembler_32(unsigned int a) { return rd32(a); }
 
 /* --- DiskIo --- */
 
-/* DiskIo, at its first instruction: D1 is the first sector, D2 how many there are, and A0 where
-   they go to or come from. D3's low byte says what to do: 0 reads and 1 writes. All of it is on
-   side 0. It's over when the reference has it so, or at LoadEnd, and until then the PC stays in
-   DiskIo and the interrupts go on. */
+/* DiskIo, at its first instruction: D1 is the first sector, D2 how many there are, A0 where they go
+   to or come from, and D3 the flags. It's over when the reference has it so, or at Load.end, and
+   until then the PC stays in DiskIo and the interrupts go on. */
 static void disk_io(void)
 {
-    unsigned count = reg(M68K_REG_D2) & 0xFFFF, first = reg(M68K_REG_D1) & 0xFFFF;
-    uint32_t to = reg(M68K_REG_A0) & 0xFFFFFF, op = reg(M68K_REG_D3) & 0xFF;
-    if (op > 1 || first + count > DISK_SIZE / SECTOR_SIZE / 2 || to > RAM_SIZE ||
-        count * SECTOR_SIZE > RAM_SIZE - to) {
-        stop("DiskIo can't do %X with %u sectors from %u on, at $%06X", (unsigned)op, count, first,
-             (unsigned)to);
-    }
     for (int r = 0; r < 15; r++)
         LoadRegs[r] = reg(M68K_REG_D0 + r);
     LoadGarbage = Garbage;
-    Load.on = true;
-    Load.sp = reg(M68K_REG_A7);
-    Load.to = to, Load.size = op ? 0 : count * SECTOR_SIZE;
-    LoadEnd = Clock + LOAD_SEEK + (int64_t)count * LOAD_SECTOR +
-              (reg(M68K_REG_D3) & 0x8000 ? LOAD_MOTOR_OFF : 0);
-    if (LoadEndHook)
-        LoadEnd = LoadEndHook();
-    wr8(Vars + 0x6A, 0xFF);
-    DriveOn = Clock + DRIVE_ON;
+    load_start((uint16_t)LoadRegs[D1], (uint16_t)LoadRegs[D2], (uint16_t)LoadRegs[D3],
+               LoadRegs[A0] & 0xFFFFFF);
 }
 
-/* Drive A while DiskIo has it, and none before and after. At $F92C it lets go of the drive, and the
-   reference's PC may be in what's left then: the end of $F904, of $F52E and of DiskIo itself. */
-static void select_drive(void)
+/* At $F92C, DiskIo lets go of the drive, and the reference's PC may be in what's left then: the end
+   of $F904, of $F52E and of DiskIo itself. */
+static bool disk_io_over(uint32_t pc)
 {
-    uint32_t pc = reg(M68K_REG_PC);
-    bool over = (pc >= 0xF930 && pc < 0xF93C) || (pc >= 0xF630 && pc < 0xF63A) ||
-                (pc >= 0xF528 && pc < 0xF52E);
-    Psg[14] = (Psg[14] & 0xF8) | (Clock >= DriveOn && !over ? 5 : 7);
+    return (pc >= 0xF930 && pc < 0xF93C) || (pc >= 0xF630 && pc < 0xF63A) ||
+           (pc >= 0xF528 && pc < 0xF52E);
 }
 
-/* The end of DiskIo. It always finds the disk, so it returns 0. */
+/* The end of DiskIo. */
 static void disk_io_end(void)
 {
-    unsigned count = LoadRegs[M68K_REG_D2] & 0xFFFF, first = LoadRegs[M68K_REG_D1] & 0xFFFF;
-    uint8_t *sectors = disk + first * SECTOR_SIZE,
-            *memory = ram + (LoadRegs[M68K_REG_A0] & 0xFFFFFF);
-    if (LoadRegs[M68K_REG_D3] & 0xFF)
-        memcpy(sectors, memory, count * SECTOR_SIZE);
-    else
-        memcpy(memory, sectors, count * SECTOR_SIZE);
-    wr16(0xFA1A, (uint16_t)((first + (count ? count - 1 : 0)) / 10 * 2)); /* where the head is */
-    Psg[14] |= 7;
-    LoadRegs[M68K_REG_D0] = 0;
-    LoadRegs[M68K_REG_A1] = rd32(DiskTrackBuf);
-    for (int r = 0; r < 15; r++)
-        set_reg(M68K_REG_D0 + r, LoadRegs[r]);
+    LoadRegs[SR] = reg(M68K_REG_SR);
+    set_reg(M68K_REG_PC, load_finish(LoadRegs));
+    for (int r = 0; r < 16; r++)
+        set_reg(event_reg(r), LoadRegs[r]);
     Garbage = LoadGarbage;
-    set_reg(M68K_REG_SR, (reg(M68K_REG_SR) & 0xFF00) | 4);
-    set_reg(M68K_REG_PC, rd32(Load.sp));
-    set_reg(M68K_REG_A7, Load.sp + 4);
-    Clock += RTS;
-    Load.on = false;
 }
 
 /* --- Interrupts --- */
-
-/* The register that a hybrid_event's regs[r] is of. */
-static int event_reg(int r) { return r < 15 ? M68K_REG_D0 + r : M68K_REG_SR; }
 
 static void push(unsigned v, int n)
 {
@@ -270,18 +142,7 @@ static void push(unsigned v, int n)
     set_reg(M68K_REG_A7, sp);
 }
 
-/* The vector of the interrupt that comes next, or 0. */
-static uint32_t deliverable(void)
-{
-    unsigned mask = reg(M68K_REG_SR) >> 8 & 7;
-    if (mask < 6 && !(Io[MFP_ISRA] & TIMER_B)) {
-        if (TimerBPending && Io[MFP_IMRA] & TIMER_B)
-            return VEC_TIMER_B;
-        if (KeyboardPending && Io[MFP_IERB] & Io[MFP_IMRB] & ~Io[MFP_ISRB] & KEYBOARD)
-            return VEC_KEYBOARD;
-    }
-    return mask < 4 && VblPending ? VEC_VBL : 0;
-}
+static uint32_t deliverable(void) { return interrupt_due(reg(M68K_REG_SR)); }
 
 /* Takes an interrupt as the 68000 does: here and not through Musashi, so a handler in C is entered
    as any other trap. */
@@ -293,25 +154,13 @@ static void take(uint32_t vector)
     Interrupted[Nested++] = Garbage;
     push(reg(M68K_REG_PC), 4);
     push(sr, 2);
-    set_reg(M68K_REG_SR, (sr & 0xFF) | (vector == VEC_VBL ? 0x2400 : 0x2600));
+    set_reg(M68K_REG_SR, interrupt_sr(vector, sr));
     set_reg(M68K_REG_PC, rd32(vector));
-    Clock += IRQ_ENTRY;
-    if (vector == VEC_TIMER_B) {
-        TimerBPending = false;
-        Io[MFP_ISRA] |= TIMER_B;
-    } else if (vector == VEC_KEYBOARD) {
-        Io[MFP_ISRB] |= KEYBOARD;
-    } else {
-        VblPending = false;
-        Frame++;
+    if (vector == VEC_VBL) {
         Next = 0;
         VblThere = NOT_YET;
-        ScreenAt = (uint32_t)Io[IO_SCREEN_HIGH] << 16 | (uint32_t)Io[IO_SCREEN_MID] << 8;
-        if (VblHook)
-            sched_outside(VblHook);
-        while (Frame >= Last)
-            sched_outside(NULL);
     }
+    interrupt_taken(vector);
 }
 
 /* After its rte. The registers are as they were before, so what's garbage is, too. */
@@ -319,56 +168,6 @@ static void handler_over(void)
 {
     if (Nested)
         Garbage = Interrupted[--Nested];
-}
-
-static void receive(uint8_t byte)
-{
-    Received = byte;
-    KeyboardPending = true;
-}
-
-/* Keeps the line that has just been shown. */
-static void show_line(void)
-{
-    video_line *l = &Picture[Line];
-    for (unsigned i = 0; i < sizeof l->planes; i++)
-        l->planes[i] = rd8(ScreenAt + (unsigned)Line * sizeof l->planes + i);
-    memcpy(l->palette, Io + IO_PALETTE, sizeof l->palette);
-}
-
-/* The ends of the picture's lines up to now, which Timer B counts. */
-static void count_lines(void)
-{
-    while (Clock >= LineEnd) {
-        if (!LookingAhead)
-            show_line();
-        if (Io[MFP_TBCR] == 8 && !--TimerBCount) {
-            TimerBCount = Io[MFP_TBDR];
-            TimerBPending = Io[MFP_IERA] & TIMER_B;
-        }
-        LineEnd += LINE;
-        if (++Line == SCREEN_H)
-            Line = 0, LineEnd += FRAME_CYCLES - SCREEN_H * LINE;
-    }
-}
-
-/* What the port's own clock has come here. */
-static void schedule(bool waiting)
-{
-    if (Clock >= NextVbl) { /* the first has been pending since before the entry point */
-        VblPending = true;
-        NextVbl = NextVbl ? NextVbl + FRAME_CYCLES : frame_start(2) + VBL_AT;
-    }
-    if (ReplyLeft && Clock >= NextReply) {
-        receive(ReplyLeft == 3 ? REPLY : Joystick[2 - ReplyLeft]);
-        ReplyLeft--;
-        NextReply += KEYBOARD_BYTE;
-    } else if (Key && !ReplyLeft && !KeyboardPending) {
-        receive(Key);
-        Key = 0;
-    }
-    if (waiting && Clock >= LoadEnd)
-        disk_io_end();
 }
 
 static bool in_disk_io(uint32_t pc) { return pc >= DISK_IO && pc < DISK_IO_END; }
@@ -569,10 +368,6 @@ static int cycles_to(const hybrid_event *e, uint32_t pc, int cycles)
     return !Sync.tasks_there || Sync.tasks_there() ? into : -1;
 }
 
-/* Where the port's own clock has the VBL of frame n. The first has been pending since before the
-   entry point. */
-static int64_t own_vbl_cycle(long n) { return n < 2 ? 0 : frame_start(n) + VBL_AT; }
-
 /* All that a step changes while LookingAhead, for look_ahead to put back, but for the coroutines. A
    variable that's missing here makes parity change what it measures. Pushed is large and mostly
    empty, so copy_state only keeps what's set in it. */
@@ -584,14 +379,7 @@ static const struct {
     {Io, sizeof Io},
     {Psg, sizeof Psg},
     {&Clock, sizeof Clock},
-    {&TimerBPending, sizeof TimerBPending},
-    {&KeyboardPending, sizeof KeyboardPending},
-    {&NextReply, sizeof NextReply},
-    {&ReplyLeft, sizeof ReplyLeft},
-    {&SentAt, sizeof SentAt},
-    {&LineEnd, sizeof LineEnd},
-    {&Line, sizeof Line},
-    {&TimerBCount, sizeof TimerBCount},
+    {&Machine, sizeof Machine},
     {&TimingLeftOver, sizeof TimingLeftOver},
     {&Garbage, sizeof Garbage},
     {Interrupted, sizeof Interrupted},
@@ -742,7 +530,7 @@ static int sync(uint32_t pc, int cycles, bool waiting)
     Next++;
     if (e->what == EVENT_VBL) {
         Clock = e->cycle - IRQ_ENTRY;
-        VblPending = true;
+        Machine.vbl = true;
     } else if (e->what == EVENT_KEYBOARD) {
         receive(e->byte);
     } else {
@@ -762,8 +550,11 @@ static int arrive(uint32_t pc, int cycles, bool waiting)
         look(&Sync.events[Next], pc, cycles);
     else if (Next < Sync.count)
         return sync(pc, cycles, waiting);
-    else if (!Sync.count)
-        schedule(waiting);
+    else if (!Sync.count) {
+        schedule();
+        if (waiting && Clock >= Load.end)
+            disk_io_end();
+    }
     return 0;
 }
 
@@ -845,7 +636,9 @@ static void step(void)
     bool waiting = Load.on && in_disk_io(pc);
     arrive(pc, NO_BLOCK, waiting);
     if (waiting && Load.on)
-        select_drive();
+        load_select_drive(disk_io_over(reg(M68K_REG_PC)));
+    else if (waiting) /* it's over, and DiskIo has returned */
+        sp = reg(M68K_REG_A7);
     if (deliverable()) {
         if (sched_c_stack(sp)) {
             run_handler();
@@ -872,7 +665,7 @@ static void step(void)
     }
     if (!Frontier.pc && !LookingAhead)
         Frontier = (hybrid_frontier){pc, Frame > 1 ? Frame - 1 : 0};
-    Wait = 0;
+    Machine.wait = 0;
     if (pc == TASK_EXIT) /* left out */
         task_ends(reg(M68K_REG_A5));
     unsigned op = rd16(pc), list = rd16(pc + 2);
@@ -885,7 +678,7 @@ static void step(void)
     if (garbage)
         Garbage.was[changed] =
             (Garbage.was[changed] & ~garbage) | (reg(M68K_REG_D0 + changed) & garbage);
-    Clock += (Wait + 3) & ~3;
+    Clock += (Machine.wait + 3) & ~3;
 }
 
 /* A task of the original's, or MainLoop. */
@@ -920,37 +713,7 @@ void charge(uint32_t block, int cycles)
         set_reg(M68K_REG_A6, a6); /* Unpack has something else than Vars there */
     }
     Clock += cycles;
-    Charged = cycles;
-}
-
-/* C's instructions with the hardware come after their charge, but Musashi's before theirs. */
-static void start_access(void) { Clock -= Charged, Wait = 0; }
-static void end_access(void) { Clock += Charged + ((Wait + 3) & ~3); }
-
-uint8_t hw_rd8(uint32_t a)
-{
-    start_access();
-    uint8_t v = io_read(a);
-    end_access();
-    return v;
-}
-
-void hw_wr8(uint32_t a, uint8_t v)
-{
-    start_access();
-    io_write(a, v);
-    end_access();
-}
-
-void hw_set(uint32_t a, uint8_t bits) { hw_wr8(a, hw_rd8(a) | bits); }
-void hw_clear(uint32_t a, uint8_t bits) { hw_wr8(a, (uint8_t)(hw_rd8(a) & ~bits)); }
-
-void psg_write(uint8_t r, uint8_t v)
-{
-    start_access();
-    io_write(PSG_SELECT, r);
-    io_write(PSG_WRITE, v);
-    end_access();
+    Machine.charged = cycles;
 }
 
 bool original(const uint32_t *call, size_t n)
@@ -963,13 +726,6 @@ bool original(const uint32_t *call, size_t n)
     return true;
 }
 uint32_t cpu_reg(int r) { return reg(event_reg(r)); }
-
-void cpu_store(uint32_t a, uint16_t regs)
-{
-    for (int r = 0; r < 15; r++)
-        if (regs >> r & 1)
-            wr32(a, cpu_reg(r)), a += 4;
-}
 
 void cpu_mask(unsigned level) { set_reg(M68K_REG_SR, (reg(M68K_REG_SR) & 0xF8FF) | level << 8); }
 uint32_t cpu_sp(void) { return reg(M68K_REG_A7); }
@@ -1033,7 +789,7 @@ void stop(const char *format, ...)
 {
     va_list args;
     va_start(args, format);
-    vsnprintf(Stop, sizeof Stop, format, args);
+    stop_reason(format, args);
     va_end(args);
     if (LookingAhead)
         sched_outside(stop_looking);
@@ -1064,27 +820,13 @@ void host_init(void)
             atexit(save_coverage);
     }
     ready = true;
-    /* as the system ROM and the disk's loader leave it */
-    memset(Io, 0, sizeof Io);
-    Io[IO_SCREEN_HIGH] = 0x07, Io[IO_SCREEN_MID] = 0x80;
-    Io[MFP_IERB] = Io[MFP_IMRB] = KEYBOARD;
-    memset(Psg, 0, sizeof Psg);
-    Psg[7] = 0xC0, Psg[14] = 0x27;
-
-    Clock = SentAt = 0;
-    Frame = 0;
+    machine_init();
     memset(Misplaced, 0, sizeof Misplaced);
-    VblPending = TimerBPending = KeyboardPending = false;
-    NextVbl = 0;
-    LineEnd = frame_start(2) + LINE_END;
-    Line = ReplyLeft = 0;
-    Load.on = false;
     Frontier.pc = 0;
     Next = 0;
     AtNext = false;
     VblThere = NOT_YET;
     OwnVbl = (hybrid_own_vbl){0};
-    Stop[0] = 0;
     Garbage.regs = 0;
     Nested = 0;
     memset(Pushed, 0, sizeof Pushed);
@@ -1106,15 +848,4 @@ void host_init(void)
     set_reg(M68K_REG_A7, MainStack + 0x100); /* MainInit's, from its first instruction on */
     set_reg(M68K_REG_SR, 0x2700);
     set_reg(M68K_REG_PC, ENTRY_POINT);
-}
-
-bool host_run(long last, char *err, size_t errlen)
-{
-    if (Frame < last && !Stop[0]) {
-        Last = last;
-        sched_run();
-    }
-    if (Stop[0])
-        snprintf(err, errlen, "frame %ld: %s", Frame, Stop);
-    return !Stop[0];
 }

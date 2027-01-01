@@ -39,6 +39,7 @@
 #include "game.h"
 #include "hybrid.h"
 #include "m68k.h"
+#include "machine.h"
 #include "mem.h"
 #include "ref.h"
 #include "scheduler.h"

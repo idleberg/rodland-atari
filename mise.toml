@@ -45,6 +45,14 @@ description = "Write the entry image and every pack to out/"
 depends = ["build"]
 run = 'build/extract "${RODLAND_DISK:?set it to your disk image in mise.local.toml}" out'
 
+[tasks.play]
+description = "Play the release build: play [the disk image]"
+depends = ["build"]
+run = '''
+app=build/rodland
+[ "$(uname)" != Darwin ] || app=build/Rod-Land.app/Contents/MacOS/Rod-Land
+"$app"'''
+
 [tasks.play-dev]
 description = "Play the hybrid dev build (ADR 0005): play-dev [the disk image]"
 depends = ["build"]

@@ -2,14 +2,14 @@
 
 A native port of the Atari ST version of *Rod-Land* to macOS, Windows and Linux. The game code is translated to C, routine by routine, from the original 68000 program, and it runs on SDL3.
 
-The game can be played already, but on a development build: nothing is translated yet, and the original program runs on a 68000 core. No release will have that. [docs/tickets/](docs/tickets/) has what's next.
+The whole game is translated, and nothing of the original program runs any more. A development build still has a 68000 core, to check the C against the original. [docs/tickets/](docs/tickets/) has what's next.
 
 > [!NOTE]
 > This is an unofficial fan project. It isn't affiliated with or endorsed by Jaleco or any other rights holder of *Rod-Land*, and it doesn't include any game data.
 
 ## Game data
 
-The port needs the game's disk image, an `.stx` file, and reads all graphics, sound and levels from it. It asks for the file the first time, unless it's on the command line or in `RODLAND_DISK`, and then remembers where it is. It never writes to it, so high scores are lost when you quit.
+The port needs the game's disk image, an `.stx` file, and reads all graphics, sound and levels from it. It asks for the file the first time, unless it's on the command line or in `RODLAND_DISK`, and then remembers where it is. It never writes to it. High scores are saved in a file of their own, `hiscores.dat`, next to the port's settings: in `~/Library/Application Support/rodland-atari` on macOS, `%APPDATA%\rodland-atari` on Windows and `~/.local/share/rodland-atari` on Linux. Delete it to get the disk's own back.
 
 ## Building
 
@@ -18,7 +18,8 @@ You need [mise](https://mise.jdx.dev) and a C and C++ compiler. mise provides CM
 ```sh
 mise run build    # builds everything into build/
 mise run test     # builds and runs the tests
-mise run play-dev # builds and starts the game
+mise run play     # builds and starts the game
+mise run play-dev # the same on the development build
 mise run extract  # writes the entry image and every pack to out/, for the reverse-engineering tools
 ```
 

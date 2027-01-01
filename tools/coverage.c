@@ -19,8 +19,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "hybrid.h"
 #include "m68k.h"
+#include "machine.h"
 #include "mem.h"
 #include "timing.h"
 #include "traps.h"

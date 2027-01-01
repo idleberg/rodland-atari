@@ -1,17 +1,11 @@
-/* Between the original on Musashi and the translated game: how each routine gets its parameters
-   from the registers, and C's way to DiskIo and to a FreeMem that's left out. Never shipped. */
+/* The translated game by its addresses in the original, and how each routine gets its parameters
+   from the registers. The release build has it for the tasks and the interrupts' handlers, which
+   the game keeps by address. */
 #include "traps.h"
 
 #include <stddef.h>
 
 #include "game.h"
-#include "hybrid.h"
-#include "m68k.h"
-#include "scheduler.h"
-
-static void set(int r, uint32_t v) { m68k_set_reg((m68k_register_t)(M68K_REG_D0 + r), v); }
-
-/* --- C, for the original --- */
 
 static void wait_ticks(uint32_t *r) { WaitTicks((int16_t)r[D0]); }
 static void yield_n(uint32_t *r) { YieldN((uint16_t)r[D0]); }
@@ -596,32 +590,3 @@ const trap Traps[] = {
     {0x101A6, 0x101C2, TRAP_ROUTINE, NULL, music_cmd_end},
 };
 const int TrapCount = sizeof Traps / sizeof *Traps;
-
-/* --- The original, for C --- */
-
-void FreeMemOnNext(uint32_t addr, uint32_t size)
-{
-    uint32_t sp = cpu_sp();
-    if (LeftOut != 0x5ACC) {
-        coroutine *next = &Coroutines[Current];
-        uint32_t before = next->c_stack;
-        leave_garbage();
-        if (!before) /* this runs in C on the original's stack, and an interrupt can come in it */
-            next->c_stack = sp;
-        FreeMem(addr, size);
-        next->c_stack = before;
-        return;
-    }
-    set(A0, addr);
-    set(D0, size);
-    jump_original(0x5ACC, sp + 4);
-    cpu_set_sp(sp);
-}
-
-bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at)
-{
-    set(D1, sector), set(D2, count), set(D3, flags);
-    set(A0, at);
-    call_original(DISK_IO);
-    return cpu_reg(D0) != 0;
-}
