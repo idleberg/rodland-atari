@@ -386,10 +386,18 @@ const trap Traps[] = {
     {0xA800, 0xA87E, TRAP_TASK, TaskBonusBlast, NULL},
     {0xA87E, 0xA922, TRAP_TASK, TaskBonusBeam, NULL},
     {0xA92A, 0xAA1A, TRAP_TASK, TaskBonusBall, NULL},
-    {0xAA22, 0xAA8A, TRAP_TASK, TaskBonus6, NULL},
-    {0xAB48, 0xAB8E, TRAP_TASK, TaskBonus4, NULL},
+    {0xAA22, 0xAAE6, TRAP_TASK, TaskBonus6, NULL},
+    {0xAAE6, 0xAB48, TRAP_TASK, TaskBonusBolt, NULL},
+    {0xAB48, 0xABB4, TRAP_TASK, TaskBonus4, NULL},
+    {0xABB4, 0xAC9A, TRAP_TASK, TaskBonusBall4, NULL},
+    {0xAD10, 0xAD4C, TRAP_PART, NULL, NULL},
+    {0xACA0, 0xAD0C, TRAP_TASK, TaskBonus5, NULL},
+    {0xAD4C, 0xADB0, TRAP_TASK, TaskBonusSpark, NULL},
+    {0xADB0, 0xAE28, TRAP_TASK, TaskBonusSpread, NULL},
+    {0xAE28, 0xAE6E, TRAP_TASK, TaskBonusHalf, NULL},
     {0xAE72, 0xAF3E, TRAP_ROUTINE, BonusOut, NULL},
     {0xAF3E, 0xB03E, TRAP_TASK, TaskBonusExtra, NULL},
+    {0xB03E, 0xB0D6, TRAP_TASK, TaskBonusPoints, NULL},
     {0xB0E0, 0xB10E, TRAP_ROUTINE, NULL, score_popup},
     {0xB10E, 0xB156, TRAP_TASK, TaskScorePopup, NULL},
     {0xB180, 0xB186, TRAP_TASK, TaskLadderDown, NULL},
@@ -543,6 +551,8 @@ const trap Traps[] = {
     {0xF380, 0xF3BC, TRAP_TASK, TaskSfxBonusTaken, NULL},
     {0xF3BC, 0xF3E8, TRAP_TASK, TaskSfxLiftShot, NULL},
     {0xF3E8, 0xF41E, TRAP_TASK, TaskSfxBlast, NULL},
+    {0xF41E, 0xF44C, TRAP_TASK, TaskSfxBossHit, NULL},
+    {0xF44C, 0xF478, TRAP_TASK, TaskSfxRebound, NULL},
     {0xF478, 0xF4A8, TRAP_TASK, TaskSfxBounce, NULL},
     {0xF4A8, 0xF4DA, TRAP_TASK, TaskSfxLadder, NULL},
     {0xF4DA, 0xF4EA, TRAP_ROUTINE, DiskInit, NULL},
@@ -590,14 +600,3 @@ bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at)
 
 void BankFreeAll(void) { call_original(0xBF50); }
 void Boss19Parts(void) { call_original(0x6E38); }
-void BonusBolt(uint32_t place)
-{
-    set(A1, place);
-    call_original(0xAA8A);
-}
-void BonusBall4(uint32_t place, int16_t dx, int16_t dy)
-{
-    set(A1, place);
-    set(D0, (uint16_t)dx), set(D1, (uint16_t)dy);
-    call_original(0xAB8E);
-}

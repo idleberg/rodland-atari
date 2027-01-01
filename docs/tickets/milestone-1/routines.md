@@ -276,7 +276,7 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$E7E2` `PictureShowImage` | same, 1 constant | 7 | 26 | `PictureShowImage`, flow.c | 05 | 2396 | 1121 | 1121 | 1121 | 643 | 1200 |  |
 | `$E7FC` `PictureShowText` | same | 8 | 32 | `PictureShowText`, flow.c | 05 | 2397 | 1122 | 1122 | 1122 | 644 | 1201 |  |
 | `$F346` `TaskSfxLastSmash` | near | 6 | 16 | `TaskSfxLastSmash`, music.c | 11 |  | 3211 | 3031 | 8876 | 2093 | 3275 |  |
-| `$F44C` `TaskSfxB` | near | 6 | 16 | `TaskBurst`, flow.c | 17 |  |  |  |  |  | 23637 |  |
+| `$F44C` `TaskSfxRebound` | near | 6 | 16 | `TaskSfxRebound`, music.c | 17 |  |  |  |  |  | 23637 |  |
 
 ## Levels and maps
 
@@ -515,25 +515,25 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$A92A` `TaskBonusBall` | same | 66 | 240 | `TaskBonusBall`, bonus.c | 12 |  |  |  | 8876 |  | 7646 |  |
 | `$AA22` `TaskBonus6` | near | 30 | 104 | `TaskBonus6`, bonus.c | 15 |  |  |  | 19629 |  | 46659 |  |
 | `$AA8A` `BonusBolt` | same | 17 | 50 | `BonusBolt`, bonus.c | 17 |  |  |  |  |  | 46705 |  |
-| `$AABC` | same | 14 | 42 | `BoltAim`, bonus.c | 17 |  |  |  |  |  | 46705 |  |
-| `$AAE6` | same | 26 | 98 | `TaskBonusBolt`, bonus.c | 17 |  |  |  |  |  | 46707 |  |
+| `$AABC` `BoltAim` | same | 14 | 42 | `BoltAim`, bonus.c | 17 |  |  |  |  |  | 46705 |  |
+| `$AAE6` `TaskBonusBolt` | same | 26 | 98 | `TaskBonusBolt`, bonus.c | 17 |  |  |  |  |  | 46707 |  |
 | `$AB48` `TaskBonus4` | same | 21 | 70 | `TaskBonus4`, bonus.c | 16 |  |  |  | 31552 |  | 23538 |  |
 | `$AB8E` `BonusBall4` | same | 12 | 38 | in `TaskBonus4`, bonus.c | 17 |  |  |  |  |  | 23633 |  |
-| `$ABB4` | same, 4 constants | 60 | 192 | `TaskBonusBall4`, bonus.c | 17 |  |  |  |  |  | 23633 |  |
-| `$AC74` | same | 14 | 38 | `BallWall`, bonus.c | 17 |  |  |  |  |  | 23633 |  |
+| `$ABB4` `TaskBonusBall4` | same, 4 constants | 60 | 192 | `TaskBonusBall4`, bonus.c | 17 |  |  |  |  |  | 23633 |  |
+| `$AC74` `BallWall` | same | 14 | 38 | `BallWall`, bonus.c | 17 |  |  |  |  |  | 23633 |  |
 | `$ACA0` `TaskBonus5` | same | 31 | 108 | `TaskBonus5`, bonus.c | 17 |  |  |  |  |  | 24779 |  |
-| `$AD10` | same | 20 | 60 | `BonusSpark`, bonus.c | 17 |  |  |  |  |  | 24863 |  |
-| `$AD4C` | same | 27 | 100 | `TaskBonusSpark`, bonus.c | 17 |  |  |  |  |  | 24865 |  |
+| `$AD10` `BonusSpark` | same | 20 | 60 | `BonusSpark`, bonus.c | 17 |  |  |  |  |  | 24863 |  |
+| `$AD4C` `TaskBonusSpark` | same | 27 | 100 | `TaskBonusSpark`, bonus.c | 17 |  |  |  |  |  | 24865 |  |
 | `$ADB0` `TaskBonusSpread` | same | 23 | 86 | `TaskBonusSpread`, bonus.c | 17 |  |  |  |  |  | 8816 |  |
-| `$AE06` | same | 10 | 34 | `BonusHalf`, bonus.c | 17 |  |  |  |  |  | 8956 |  |
+| `$AE06` `BonusHalf` | same | 10 | 34 | `BonusHalf`, bonus.c | 17 |  |  |  |  |  | 8956 |  |
 | `$AE28` `TaskBonusHalf` | same | 20 | 70 | `TaskBonusHalf`, bonus.c | 17 |  |  |  |  |  | 8957 |  |
 | `$AE72` `BonusOut` | same | 41 | 120 | `BonusOut`, bonus.c | 11 |  | 3211 | 3031 | 8876 |  | 7646 |  |
 | `$AEEA` `BonusTaken` | same | 26 | 84 | `BonusTaken`, bonus.c | 11 |  | 3237 | 3057 | 8901 |  | 7672 |  |
 | `$AF3E` `TaskBonusExtra` | same | 40 | 126 | `TaskBonusExtra`, bonus.c | 18 |  |  |  |  | 2093 | 3275 |  |
 | `$AFBC` `ExtraShow` | same | 17 | 70 | `ExtraShow`, bonus.c | 18 |  |  |  |  | 2119 | 3301 |  |
 | `$B002` `ExtraTaken` | same, 1 constant | 19 | 60 | `ExtraTaken`, bonus.c | 18 |  |  |  |  | 2119 | 3301 |  |
-| `$B03E` | same | 38 | 118 | `TaskBonusPoints`, bonus.c | 17 |  |  |  |  |  | 7949 |  |
-| `$B0B4` | same, 1 constant | 11 | 34 | `PointsTaken`, bonus.c | 17 |  |  |  |  |  | 7949 |  |
+| `$B03E` `TaskBonusPoints` | same | 38 | 118 | `TaskBonusPoints`, bonus.c | 17 |  |  |  |  |  | 7949 |  |
+| `$B0B4` `PointsTaken` | same, 1 constant | 11 | 34 | `PointsTaken`, bonus.c | 17 |  |  |  |  |  | 7949 |  |
 
 ## HUD and text
 
@@ -597,9 +597,9 @@ What milestone 1 has to translate (`spec.md`), counted on 2026-12-30 by followin
 | `$F390` `SfxTakenRun` | new | 10 | 28 |  | 12 | 3915 |  |  | 7585 | 1437 | 2553 |  |
 | `$F3BC` `TaskSfxLiftShot` | new | 13 | 44 |  | 12 | 3814 |  |  | 6089 |  | 10152 |  |
 | `$F3E8` `TaskSfxBlast` | new | 17 | 54 |  | 14 |  |  |  | 15354 |  | 7733 |  |
-| `$F41E` `TaskSfx9` | new | 16 | 46 |  | 17 |  |  |  |  |  | 18458 |  |
-| `$F45C` | new | 6 | 20 |  | 17 |  |  |  |  |  | 23637 |  |
-| `$F470` | same | 2 | 8 | `SfxEnd`, music.c | 17 |  |  |  |  |  | 23637 |  |
+| `$F41E` `TaskSfxBossHit` | new | 16 | 46 | `TaskSfxBossHit`, music.c | 17 |  |  |  |  |  | 18458 |  |
+| `$F45C` `SfxReboundRun` | new | 6 | 20 | `SfxReboundRun`, music.c | 17 |  |  |  |  |  | 23637 |  |
+| `$F470` | same | 2 | 8 | in `SfxReboundRun`, music.c | 17 |  |  |  |  |  | 23637 |  |
 | `$F478` `TaskSfxBounce` | new | 14 | 48 |  | 14 |  |  |  | 15310 |  | 7694 |  |
 | `$F4A8` `TaskSfxLadder` | new | 16 | 50 |  | 10 | 7314 | 2792 | 2793 | 2695 | 1396 | 2512 |  |
 | `$FD0A` `TaskMusic` | near | 33 | 112 | `TaskMusic`, music.c | 03 | 2 | 2 | 2 | 2 | 2 | 2 | 14 |

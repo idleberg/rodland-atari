@@ -1606,7 +1606,7 @@ void LevelPlay(void)
         }
     }
     charge(0x540A, 16);
-    wr16(0x1366E, 0); /* meaning unknown */
+    wr16(PointsCount, 0);
     charge(0x540E, 16);
     wr8(InGame, 0xFF);
     charge(0x5412, 16);

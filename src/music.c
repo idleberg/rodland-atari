@@ -431,6 +431,63 @@ void TaskSfxBlast(void)
     SfxEnd(channel);
 }
 
+/* $F41E: a boss is hit. 16 notes, a frame each: up to the seventh, and then down. */
+void TaskSfxBossHit(void)
+{
+    charge(0xF41E, 20);
+    uint32_t channel = SfxCheck();
+    charge(0xF422, 24);
+    ChannelVolumeSet(channel, 15);
+    charge(0xF428, 12);
+    for (uint16_t n = 16; n; n--) {
+        charge(0xF42C, 24);
+        if (n <= 10)
+            charge(0xF432, -4 + 4);
+        charge(0xF434, 44);
+        ChannelNoteSet(channel, (uint16_t)((n <= 10 ? n : 20 - n) << 6));
+        charge(0xF43E, 20);
+        channel = SfxWaitFrame();
+        charge(0xF442, 24);
+    }
+    charge(0xF446, -4 + 20);
+    SfxEnd(channel);
+}
+
+/* $F470: a note for a frame */
+static uint32_t note_frame(uint32_t channel, uint16_t note)
+{
+    charge(0xF470, 20);
+    ChannelNoteSet(channel, note);
+    charge(0xF474, 12);
+    return SfxWaitFrame();
+}
+
+/* $F45C: three notes, a frame each */
+static uint32_t SfxReboundRun(uint32_t channel, uint8_t volume)
+{
+    charge(0xF45C, 20);
+    ChannelVolumeSet(channel, volume);
+    charge(0xF460, 28);
+    channel = note_frame(channel, 0x430);
+    charge(0xF466, 28);
+    channel = note_frame(channel, 0x3C0);
+    charge(0xF46C, 8);
+    return note_frame(channel, 0x300);
+}
+
+/* $F44C: a ball turns around at a wall. The same three notes twice. */
+void TaskSfxRebound(void)
+{
+    charge(0xF44C, 20);
+    uint32_t channel = SfxCheck();
+    charge(0xF450, 24);
+    channel = SfxReboundRun(channel, 12);
+    charge(0xF454, 24);
+    channel = SfxReboundRun(channel, 10);
+    charge(0xF458, 12);
+    SfxEnd(channel);
+}
+
 /* $F478: a bounce. The same two notes 15 times, less and less loud. */
 void TaskSfxBounce(void)
 {

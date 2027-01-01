@@ -1509,8 +1509,9 @@ static void test_the_throws(void)
    What they shoot hits something now and then. And any points, also those that have no frame. */
 static void test_a_bonus(void)
 {
-    static const uint32_t routines[] = {0x999A, 0xA800, 0xA87E, 0xA92A, 0xAA22,
-                                        0xAB48, 0xAE72, 0xB0E0, 0xB10E, 0};
+    static const uint32_t routines[] = {0x999A, 0xA800, 0xA87E, 0xA92A, 0xAA22, 0xAAE6,
+                                        0xAB48, 0xABB4, 0xACA0, 0xAD4C, 0xADB0, 0xAE28,
+                                        0xAE72, 0xB0E0, 0xB10E, 0};
     for (int i = 0; i < 8; i++) {
         uint32_t x[2] = {60, 180}, floor = 0;
         begin();
@@ -1535,7 +1536,7 @@ static void test_a_bonus(void)
             }
             set_a(5, PARENT);
             if (turn % 10 == 0) {
-                set_a(0, ONE_OF(0xA800, 0xA87E, 0xA92A, 0xAA22, 0xAB48));
+                set_a(0, ONE_OF(0xA800, 0xA87E, 0xA92A, 0xAA22, 0xAB48, 0xACA0, 0xADB0));
                 call(0x5DD2); /* ObjectSpawn */
                 set_a0_long(OBJ_X, (x[p] + rnd(24) - 12) << 16);
                 set_a0_long(OBJ_Y, (16 * floor + 10 - rnd(50)) << 16);
@@ -1578,7 +1579,7 @@ static void run_tick(void)
 /* A bonus that shoots bolts, until it has none left, the level is over or the bonus is. */
 static void test_the_bolts(void)
 {
-    static const uint32_t routines[] = {0x5B7C, 0xAA22, 0xAE72, 0};
+    static const uint32_t routines[] = {0x5B7C, 0xAA22, 0xAAE6, 0xAE72, 0};
     for (uint32_t i = 0; i < 3; i++) {
         uint32_t end = 80 + rnd(300);
         begin();
@@ -1594,7 +1595,7 @@ static void test_the_bolts(void)
         set_long(Player1 + P_X, 100 << 16 | 96);
         for (uint32_t turn = 0; turn < 640; turn++) {
             if (turn > 60 && !rnd(4))
-                set_long(Player1 + P_X, rnd(256) << 16 | rnd(0xC0));
+                set_long(Player1 + P_X, rnd(256) << 16 | rnd(0xF0)); /* or below the level */
             if (turn == end && i)
                 set_word(i == 1 ? LevelOver : ShotEpoch, 0xFFFF);
             run_tick();
@@ -2193,13 +2194,14 @@ static void test_a_channel(void)
     }
 }
 
-/* Any sound at any time, though most are those that are in C. Each goes on until it's over, or its
-   channel is somebody else's. A sound also lets a VBL in, if nothing else keeps it out. */
+/* Any sound at any time, and now and then one that there isn't. Each goes on until it's over, or
+   its channel is somebody else's. A sound also lets a VBL in, if nothing else keeps it out. */
 static void test_the_sounds(void)
 {
-    static const uint32_t routines[] = {
-        0x5CA8, 0xEEF4, 0xEF64, 0xEF68, 0xEF78, 0xEFDE, 0xEFF2, 0xF078, 0xF210, 0xF236, 0xF24C,
-        0xF278, 0xF2A4, 0xF2CC, 0xF306, 0xF346, 0xF380, 0xF3BC, 0xF3E8, 0xF478, 0xF4A8, 0};
+    static const uint32_t routines[] = {0x5CA8, 0xEEF4, 0xEF64, 0xEF68, 0xEF78, 0xEFDE,
+                                        0xEFF2, 0xF078, 0xF210, 0xF236, 0xF24C, 0xF278,
+                                        0xF2A4, 0xF2CC, 0xF306, 0xF346, 0xF380, 0xF3BC,
+                                        0xF3E8, 0xF41E, 0xF44C, 0xF478, 0xF4A8, 0};
     LastFrame = 20;
     for (int i = 0; i < 4; i++) {
         begin();
@@ -2209,7 +2211,7 @@ static void test_the_sounds(void)
             set_a(3, rnd(0x80000)), set_a(4, rnd(0x80000));
             if (!rnd(5)) {
                 set_word(IntsOffNest, rnd(2));
-                set_d(1, rnd(4) ? ONE_OF(0, 1, 2, 3, 4, 5, 6, 7, 8, 11) : rnd(15));
+                set_d(1, rnd(4) ? rnd(13) : rnd(15));
                 call(0xEEF4); /* PlaySfx */
                 interrupts(0x2700);
                 store_a(0x18, RESULTS); /* A3 and A4 */
@@ -3083,6 +3085,95 @@ static void test_TaskFlowersAll(void)
     }
 }
 
+/* The bonuses that shoot or fly off, one in each round, until all of it is gone. There are walls
+   for the balls, and a hit now and then, which makes a place free. */
+static void test_what_bonuses_shoot(void)
+{
+    static const uint32_t bonuses[] = {0xA92A, 0xAB48, 0xACA0, 0xADB0};
+    static const uint32_t routines[] = {0xA92A, 0xAB48, 0xABB4, 0xACA0, 0xAD4C, 0xADB0, 0xAE28, 0};
+    for (uint32_t i = 0; i < 12; i++) {
+        uint32_t end = 80 + rnd(200), ground = i % 4 ? 14 : 13; /* only TaskBonusBall has one */
+        begin();
+        wr32(RandomSeed, rnd(0x1000000));
+        begin_tasks();
+        call(0xEF80); /* AudioInit */
+        spawn_recorder(0x5C84, TASKS, RESULTS);
+        set_byte(Player1, 0xFF);
+        set_a(0, bonuses[i % 4]);
+        call(0x5DD2); /* ObjectSpawn */
+        set_a0_long(OBJ_X, 100 << 16);
+        set_a0_long(OBJ_Y, 100 << 16);
+        for (uint32_t row = 0; row < 14; row++)
+            set_word(FloorMap + 2 * row, row == 7 ? 0xFFFF : 0);
+        set_long(Player1 + P_X, 100 << 16 | 96);
+        for (uint32_t turn = 0; turn < 400; turn++) {
+            /* the player has it by now. Without any walls, the balls get to the level's edges */
+            for (uint32_t row = 0; turn == 60 && row < 14; row++)
+                set_word(FloorMap + 2 * row, row == ground     ? 0xFFFF
+                                             : i < 4 || rnd(3) ? 0
+                                                               : rnd(0x10000));
+            if (i >= 4 && turn > 60 && !rnd(20))
+                set_long(Beams + 10 + 4 * rnd(4), 0);
+            if (i >= 8 && turn == end)
+                set_word(ShotEpoch, 0xFFFF);
+            run_tick();
+        }
+        compare_each("what bonuses shoot", routines);
+        assert(rd16(TaskCount) == 1 && !rd8(Beams));
+    }
+}
+
+/* Points rise, and fall to a floor until a player takes them or they're over. */
+static void test_the_points(void)
+{
+    static const uint32_t routines[] = {0x5B88, 0x999A, 0xB03E, 0xB0E0, 0};
+    for (uint32_t i = 0; i < 5; i++) {
+        uint32_t floor = 0, x[3] = {0};
+        begin();
+        set_screens();
+        write_frames();
+        begin_tasks();
+        call(0xEF80); /* AudioInit */
+        spawn_recorder(0x5C84, TASKS, RESULTS);
+        set_a(5, PARENT);
+        if (!i) { /* only the first ones, and they rise into a player */
+            set_a(0, 0xB03E);
+            call(0x5DD2); /* ObjectSpawn */
+            set_a0_long(OBJ_X, 100 << 16);
+            set_a0_long(OBJ_Y, 100 << 16);
+            set_byte(Player1, 0xFF);
+            set_long(Player1 + P_X, 100 << 16 | 75);
+        }
+        for (uint32_t turn = 0; turn < 400; turn++) {
+            uint32_t player = rnd(2) ? Player1 : Player2, phase = turn % 100;
+            if (i && phase == 0) {
+                floor = 4 + rnd(9);
+                for (uint32_t row = 0; row < 14; row++)
+                    set_word(FloorMap + 2 * row, row == floor ? 0xFFFF : 0);
+                for (int n = 0; n < 3; n++) {
+                    set_a(0, 0xB03E);
+                    call(0x5DD2); /* ObjectSpawn */
+                    x[n] = rnd(256);
+                    set_a0_long(OBJ_X, x[n] << 16);
+                    set_a0_long(OBJ_Y, (16 * floor + 10 - rnd(50)) << 16);
+                }
+            }
+            if (i && !rnd(20)) {
+                set_byte(player, rnd(4) ? 0xFF : 0);
+                set_long(player + P_X, x[rnd(3)] << 16 | (16 * floor - 20 + rnd(9)));
+            }
+            if (i && !rnd(i & 1 ? 50 : 500)) /* over early, or they get to fall */
+                set_word(ShotEpoch, turn);
+            if (i && !rnd(200)) /* a new level */
+                set_word(PointsCount, 0);
+            run_tick();
+        }
+        compare_each("the points", routines);
+        if (!i) /* taken in each of the last 11 steps up, and once after them */
+            assert(rd32(Player1 + P_SCORE) == 12 * 500 && rd16(PointsCount) == 1);
+    }
+}
+
 int main(void)
 {
     static uint8_t file[4 << 20];
@@ -3154,5 +3245,7 @@ int main(void)
     test_TaskFlowersAll();
     test_a_letter();
     test_the_extra_bonus();
+    test_what_bonuses_shoot();
+    test_the_points();
     return 0;
 }

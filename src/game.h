@@ -78,6 +78,7 @@
 #define PlayersAlive 0x1362Cu /* how many have an object */
 #define Beams 0x1362Eu        /* two records of 26 bytes, of a bonus */
 #define Lifts 0x13662u        /* two records of 6 bytes */
+#define PointsCount 0x1366Eu  /* TaskBonusPoints in the level, up to 4 */
 #define HurryOn 0x13670u      /* enemies are in a hurry (TaskHurry) */
 #define HurryPaused 0x13671u  /* the time to that isn't counted */
 #define HiScoreReset 0x13672u /* Del was pressed: HiScoreInit saves the new list */
@@ -187,9 +188,10 @@
 #define SongLevel 0x13C20u
 #define MusicVolume 0x13C22u /* up to 200, for all of it */
 #define MusicOff 0x13C24u
-#define SineTable 0x650Au /* a word for each of 256 angles, with 256 for 1 */
-#define SongTable 0xFDA6u /* the four tracks of each of the 10 songs */
-#define PackTable 0xFBA2u /* 8 bytes a pack: its sector, how many there are, and its size */
+#define SineTable 0x650Au   /* a word for each of 256 angles, with 256 for 1 */
+#define PointsTable 0xB0D6u /* what each of TaskBonusPoints is worth */
+#define SongTable 0xFDA6u   /* the four tracks of each of the 10 songs */
+#define PackTable 0xFBA2u   /* 8 bytes a pack: its sector, how many there are, and its size */
 
 /* A task's block, $116 bytes or more. The head of a list is one too. */
 #define TASK_NEXT 0x0
@@ -558,8 +560,15 @@ void TaskBonusBlast(void);
 void TaskBonusBeam(void);
 void TaskBonusBall(void);
 void TaskBonus4(void);
+void TaskBonusBall4(void);
+void TaskBonus5(void);
+void TaskBonusSpark(void);
 void TaskBonus6(void);
+void TaskBonusBolt(void);
+void TaskBonusSpread(void);
+void TaskBonusHalf(void);
 void TaskBonusExtra(void);
+void TaskBonusPoints(void);
 /* flow.c */
 void TaskGameFlow(void);
 void TitleScreen(void);
@@ -664,6 +673,8 @@ void TaskSfxLastSmash(void);
 void TaskSfxBonusTaken(void);
 void TaskSfxLiftShot(void);
 void TaskSfxBlast(void);
+void TaskSfxBossHit(void);
+void TaskSfxRebound(void);
 void TaskSfxBounce(void);
 void TaskSfxLadder(void);
 void TaskMusic(void);
@@ -747,8 +758,6 @@ void SpriteDrawWide(int16_t x, uint16_t words, int16_t spare, uint16_t rows, uin
 bool DiskIo(uint16_t sector, uint16_t count, uint16_t flags, uint32_t at);
 void FreeMemOnNext(uint32_t addr, uint32_t size); /* what TaskExit has left to do */
 void BankFreeAll(void);
-void Boss19Parts(void);         /* it changes, by BossPose */
-void BonusBolt(uint32_t place); /* one of a record in Beams, if it's free. It takes 3 ticks */
-void BonusBall4(uint32_t place, int16_t dx, int16_t dy); /* there, and it goes that way */
+void Boss19Parts(void); /* it changes, by BossPose */
 
 #endif
